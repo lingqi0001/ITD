@@ -42,3 +42,40 @@ jobs:
         with:
           name: build-log
           path: build.log
+
+  ipa:
+    # Unsigned device build, packaged as .ipa for re-signing with Sideloadly / AltStore.
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"
+
+      - name: Build for iPhone (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project TodoReminders.xcodeproj \
+            -target TodoReminders \
+            -sdk iphoneos \
+            -configuration Release \
+            SYMROOT="$PWD/build" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            | tee ipa-build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" ipa-build.log
+
+      - name: Package IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/Release-iphoneos/TodoReminders.app Payload/
+          zip -qry TodoReminders.ipa Payload
+          ls -lh TodoReminders.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: TodoReminders-ipa
+          path: TodoReminders.ipa
