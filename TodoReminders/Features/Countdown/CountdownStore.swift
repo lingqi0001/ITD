@@ -1,0 +1,362 @@
+import SwiftUI
+import ImageIO
+import UIKit
+
+/// Countdowns ("days until" / "days since"). Persists to Documents/countdowns.json in the same
+/// JSON shape as Android CountdownStore ({"reminders":[...],"meta":[...]}); the page settings
+/// (hidden rows, pinned imported rows, source lists) live in UserDefaults like Android prefs.
+@MainActor
+final class CountdownStore: ObservableObject {
+    @Published private(set) var items: [CountdownItem] = []
+    /// Hidden countdown ids and imported row ids (Android "hidden" set).
+    @Published private(set) var hiddenIds: Set<String> = []
+    /// Imported rows the user pinned (Android "pinned" set).
+    @Published private(set) var pinnedImportedIds: Set<String> = []
+    /// Reminder lists excluded from the "From Reminders" section (Android source_lists_off).
+    @Published private(set) var excludedListIds: Set<String> = []
+    /// Show hidden rows too (Android "showHidden").
+    @Published var showHidden: Bool = false {
+        didSet { defaults.set(showHidden, forKey: Keys.showHidden) }
+    }
+
+    private let fileURL: URL
+    private let defaults: UserDefaults
+    private var saveTask: Task<Void, Never>?
+
+    private enum Keys {
+        static let hidden = "countdown.hidden"
+        static let pinnedImported = "countdown.pinnedImported"
+        static let showHidden = "countdown.showHidden"
+        static let listsOff = "countdown.sourceListsOff"
+    }
+
+    /// How far ahead the page looks for dated reminders (Android IMPORT_HORIZON_MILLIS).
+    static let importHorizon: TimeInterval = 180 * 24 * 60 * 60
+
+    init() {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        self.fileURL = docs.appendingPathComponent("countdowns.json")
+        self.defaults = .standard
+        hiddenIds = Set(defaults.stringArray(forKey: Keys.hidden) ?? [])
+        pinnedImportedIds = Set(defaults.stringArray(forKey: Keys.pinnedImported) ?? [])
+        excludedListIds = Set(defaults.stringArray(forKey: Keys.listsOff) ?? [])
+        showHidden = defaults.bool(forKey: Keys.showHidden)
+        load()
+        items.forEach { NotificationScheduler.shared.schedule($0.reminder) }
+    }
+
+    // MARK: - Queries
+
+    func item(id: String) -> CountdownItem? { items.first { $0.id == id } }
+
+    func isHidden(_ id: String) -> Bool { hiddenIds.contains(id) }
+
+    /// Items the page shows (hidden ones only while Show Hidden Items is on).
+    var visibleItems: [CountdownItem] { items.filter { showHidden || !hiddenIds.contains($0.id) } }
+
+    /// Pinned countdowns, in stored order (ended ones stay pinned too, as on Android).
+    func pinnedItems() -> [CountdownItem] { visibleItems.filter(\.pinned) }
+
+    /// Unpinned countdowns that still have a future occurrence (or no date), in stored order.
+    func upcomingItems(now: Date = Date()) -> [CountdownItem] {
+        visibleItems.filter { !$0.pinned && !$0.isEnded(now: now) }
+    }
+
+    /// "Days Since": ended countdowns, most recently ended first. Never auto-deleted.
+    func endedItems(now: Date = Date()) -> [CountdownItem] {
+        visibleItems.filter { !$0.pinned && $0.isEnded(now: now) }
+            .sorted { ($0.reminder.dueAt ?? .distantPast) > ($1.reminder.dueAt ?? .distantPast) }
+    }
+
+    var hasHiddenItems: Bool { !hiddenIds.isEmpty }
+
+    func isListIncluded(_ listId: String) -> Bool { !excludedListIds.contains(listId) }
+
+    /// Upcoming dated, open reminders from the included lists as read-only rows, soonest first.
+    /// Reminders already linked to a countdown are left out (they show inside that countdown).
+    func importedItems(from lists: [ReminderList], now: Date = Date()) -> [CountdownImportedItem] {
+        let horizon = now.addingTimeInterval(Self.importHorizon)
+        var out: [(Date, CountdownImportedItem)] = []
+        for list in lists where !list.isGroup && isListIncluded(list.id) {
+            for r in list.reminders {
+                guard !r.completed, r.dateEnabled, r.dueAt != nil, r.countdownId == nil else { continue }
+                var copy = r
+                copy.id = "\(CountdownImportedItem.idPrefix)r:\(list.id):\(r.id)"
+                let id = copy.id
+                let item = CountdownItem(
+                    reminder: copy,
+                    pinned: pinnedImportedIds.contains(id),
+                    icon: "checklist",
+                    colorArgb: list.colorArgb
+                )
+                guard let target = item.targetDate(now: now), target <= horizon else { continue }
+                if !showHidden && hiddenIds.contains(id) { continue }
+                out.append((target, CountdownImportedItem(item: item, listId: list.id, reminderId: r.id)))
+            }
+        }
+        return out.sorted { $0.0 < $1.0 }.map(\.1)
+    }
+
+    /// Reminders linked to a countdown (Reminder.countdownId), open first, then by due date.
+    func linkedReminders(for countdownId: String, in lists: [ReminderList]) -> [ReminderRef] {
+        lists.filter { !$0.isGroup }
+            .flatMap { l in l.reminders.filter { $0.countdownId == countdownId }.map { ReminderRef(listId: l.id, reminder: $0) } }
+            .sorted { a, b in
+                if a.reminder.completed != b.reminder.completed { return !a.reminder.completed }
+                return (a.reminder.dueAt ?? .distantFuture) < (b.reminder.dueAt ?? .distantFuture)
+            }
+    }
+
+    /// Whole-day distance between today and the target's local day (negative = past).
+    nonisolated static func daysUntil(_ target: Date, now: Date = Date(), calendar: Calendar = .current) -> Int {
+        let from = calendar.startOfDay(for: now)
+        let to = calendar.startOfDay(for: target)
+        return calendar.dateComponents([.day], from: from, to: to).day ?? 0
+    }
+
+    /// Every local day (start of day in `calendar`) a countdown lands on within `from...to`,
+    /// its first date plus repeats. Capped so daily/hourly rules stay cheap (Android countdownOccurrenceDates).
+    nonisolated static func occurrenceDays(of item: CountdownItem, from: Date, to: Date, calendar: Calendar = .current) -> Set<Date> {
+        let r = item.reminder
+        guard r.dateEnabled, let due = r.dueAt, from <= to else { return [] }
+        let startDay = calendar.startOfDay(for: from)
+        let endDay = calendar.startOfDay(for: to)
+        var dayCal = calendar
+        if !r.timeEnabled { dayCal.timeZone = r.timeZone }
+        func dayOf(_ d: Date) -> Date {
+            // Date-only items keep their own calendar day; timed ones use the display zone.
+            let comps = dayCal.dateComponents([.year, .month, .day], from: d)
+            return calendar.date(from: comps).map { calendar.startOfDay(for: $0) } ?? calendar.startOfDay(for: d)
+        }
+        guard let rule = r.repeatRule, rule.isActive else {
+            let d = dayOf(due)
+            return (d >= startDay && d <= endDay) ? [d] : []
+        }
+        var result = Set<Date>()
+        var cursor = due
+        var guardCount = 0
+        while guardCount < 1500 {
+            guardCount += 1
+            let d = dayOf(cursor)
+            if d > endDay { break }
+            if d >= startDay { result.insert(d) }
+            guard let next = RepeatEngine.nextOccurrence(for: r, from: cursor, now: cursor), next > cursor else { break }
+            cursor = next
+        }
+        return result
+    }
+
+    /// Local day -> countdowns landing on it, for a calendar overlay.
+    func countdownsByDay(from: Date, to: Date, calendar: Calendar = .current) -> [Date: [CountdownItem]] {
+        var map: [Date: [CountdownItem]] = [:]
+        for item in items {
+            for d in Self.occurrenceDays(of: item, from: from, to: to, calendar: calendar) {
+                map[d, default: []].append(item)
+            }
+        }
+        return map
+    }
+
+    // MARK: - Mutations
+
+    /// Adds or replaces a countdown. New ones land in date order among the unpinned ones.
+    func save(_ item: CountdownItem) {
+        var item = item
+        item.reminder.urgent = false
+        item.reminder.countdownId = nil
+        item.reminder.completed = false
+        item.reminder.completedAt = nil
+        if let i = items.firstIndex(where: { $0.id == item.id }) {
+            items[i] = item
+        } else {
+            let due = item.reminder.dueAt ?? .distantFuture
+            if !item.pinned, let insertAt = items.firstIndex(where: { !$0.pinned && ($0.reminder.dueAt ?? .distantFuture) > due }) {
+                items.insert(item, at: insertAt)
+            } else if item.pinned, let firstUnpinned = items.firstIndex(where: { !$0.pinned }) {
+                items.insert(item, at: firstUnpinned)
+            } else {
+                items.append(item)
+            }
+        }
+        persist()
+        NotificationScheduler.shared.schedule(item.reminder)
+    }
+
+    /// Removes a countdown, its alerts, and its cover photo. Unlinking reminders is done by the caller
+    /// through ReminderStore (see `unlinkReminders(from:in:)`).
+    func delete(id: String) {
+        guard let victim = item(id: id) else { return }
+        items.removeAll { $0.id == id }
+        if hiddenIds.remove(id) != nil { saveSet(hiddenIds, Keys.hidden) }
+        persist()
+        NotificationScheduler.shared.cancel([id])
+        if let path = victim.imagePath, !items.contains(where: { $0.imagePath == path }) {
+            CountdownCoverStore.deleteFile(path)
+        }
+    }
+
+    /// Clears `countdownId` on reminders that pointed at a deleted countdown.
+    func unlinkReminders(from countdownId: String, in reminderStore: ReminderStore) {
+        for ref in linkedReminders(for: countdownId, in: reminderStore.lists) {
+            var r = ref.reminder
+            r.countdownId = nil
+            reminderStore.updateReminder(r, in: ref.listId)
+        }
+    }
+
+    /// Newly pinned go to the end of the pinned block; unpinned go to the top of the rest.
+    func togglePin(id: String) {
+        guard let idx = items.firstIndex(where: { $0.id == id }) else { return }
+        var updated = items.remove(at: idx)
+        updated.pinned.toggle()
+        let insertAt = items.firstIndex(where: { !$0.pinned }) ?? items.count
+        items.insert(updated, at: insertAt)
+        persist()
+    }
+
+    /// Reorders the rows of one section. `sectionIds` is the section's current order; the moved
+    /// rows take the same storage slots, so rows outside the section keep their place.
+    func move(sectionIds: [String], from source: IndexSet, to destination: Int) {
+        var reordered = sectionIds
+        reordered.move(fromOffsets: source, toOffset: destination)
+        let slots = items.indices.filter { sectionIds.contains(items[$0].id) }
+        let byId = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        guard slots.count == reordered.count else { return }
+        for (slot, id) in zip(slots, reordered) {
+            if let item = byId[id] { items[slot] = item }
+        }
+        persist()
+    }
+
+    func toggleHidden(id: String) {
+        if hiddenIds.contains(id) { hiddenIds.remove(id) } else { hiddenIds.insert(id) }
+        saveSet(hiddenIds, Keys.hidden)
+    }
+
+    func toggleImportedPin(id: String) {
+        if pinnedImportedIds.contains(id) { pinnedImportedIds.remove(id) } else { pinnedImportedIds.insert(id) }
+        saveSet(pinnedImportedIds, Keys.pinnedImported)
+    }
+
+    func toggleListIncluded(_ listId: String) {
+        if excludedListIds.contains(listId) { excludedListIds.remove(listId) } else { excludedListIds.insert(listId) }
+        saveSet(excludedListIds, Keys.listsOff)
+    }
+
+    // MARK: - Backup / interchange
+
+    /// The countdowns.json payload (same JSON as Android CountdownStore.serializeItems()).
+    func exportData() -> Data? {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .millisecondsSince1970
+        return try? encoder.encode(CountdownPayload(items: items))
+    }
+
+    /// Replaces every countdown with a payload exported by Android or iOS. Returns false when unreadable.
+    @discardableResult
+    func importData(_ data: Data) -> Bool {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .millisecondsSince1970
+        guard let payload = try? decoder.decode(CountdownPayload.self, from: data) else { return false }
+        NotificationScheduler.shared.cancel(items.map(\.id))
+        items = payload.items
+        persist()
+        items.forEach { NotificationScheduler.shared.schedule($0.reminder) }
+        return true
+    }
+
+    // MARK: - Persistence
+
+    private func saveSet(_ set: Set<String>, _ key: String) {
+        defaults.set(Array(set).sorted(), forKey: key)
+    }
+
+    private func load() {
+        guard let data = try? Data(contentsOf: fileURL) else { return }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .millisecondsSince1970
+        if let payload = try? decoder.decode(CountdownPayload.self, from: data) {
+            items = payload.items
+        } else {
+            // Keep the unreadable payload: the next save would otherwise overwrite it with [].
+            let backup = fileURL.deletingPathExtension().appendingPathExtension("corrupt.json")
+            if !FileManager.default.fileExists(atPath: backup.path) {
+                try? FileManager.default.copyItem(at: fileURL, to: backup)
+            }
+            items = []
+        }
+    }
+
+    private func persist() {
+        let snapshot = CountdownPayload(items: items)
+        let url = fileURL
+        saveTask?.cancel()
+        saveTask = Task.detached(priority: .utility) {
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .millisecondsSince1970
+            guard let data = try? encoder.encode(snapshot), !Task.isCancelled else { return }
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+}
+
+// MARK: - Cover photos
+
+/// Cover photos copied into Documents/countdown_covers, plus a small decoded-image cache.
+enum CountdownCoverStore {
+    private static let cache = NSCache<NSString, UIImage>()
+
+    static var directory: URL {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let dir = docs.appendingPathComponent("countdown_covers", isDirectory: true)
+        if !FileManager.default.fileExists(atPath: dir.path) {
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        return dir
+    }
+
+    /// Writes picked image data as a JPEG and returns its absolute path.
+    static func save(imageData: Data) -> String? {
+        guard let image = UIImage(data: imageData) else { return nil }
+        let data = image.jpegData(compressionQuality: 0.9) ?? imageData
+        let url = directory.appendingPathComponent("countdown_\(UUID().uuidString).jpg")
+        do {
+            try data.write(to: url, options: .atomic)
+            return url.path
+        } catch {
+            return nil
+        }
+    }
+
+    /// The file for a stored path. Absolute paths change when the app container moves
+    /// (reinstall / restore), so fall back to the same file name inside the covers folder.
+    static func url(for path: String?) -> URL? {
+        guard let path, !path.isEmpty else { return nil }
+        if FileManager.default.fileExists(atPath: path) { return URL(fileURLWithPath: path) }
+        let fallback = directory.appendingPathComponent((path as NSString).lastPathComponent)
+        return FileManager.default.fileExists(atPath: fallback.path) ? fallback : nil
+    }
+
+    /// Decoded, downsampled cover (longest side <= maxPixel), cached.
+    static func image(for path: String?, maxPixel: Int = 1400) -> UIImage? {
+        guard let url = url(for: path) else { return nil }
+        let key = "\(url.path)@\(maxPixel)" as NSString
+        if let hit = cache.object(forKey: key) { return hit }
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixel,
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        let image = UIImage(cgImage: cg)
+        cache.setObject(image, forKey: key)
+        return image
+    }
+
+    static func deleteFile(_ path: String) {
+        guard let url = url(for: path), url.path.hasPrefix(directory.path) else { return }
+        try? FileManager.default.removeItem(at: url)
+        cache.removeAllObjects()
+    }
+}

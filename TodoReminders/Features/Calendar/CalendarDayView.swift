@@ -1,0 +1,417 @@
+import SwiftUI
+
+/// Day view (port of Android CalendarDayScreen, single-day display): week strip, all-day row
+/// and a 24-hour timeline with events as colored blocks and timed reminders.
+struct CalendarDayView: View {
+    @EnvironmentObject private var calendarStore: CalendarStore
+    @EnvironmentObject private var reminderStore: ReminderStore
+
+    @State private var day: Date
+    @State private var sheet: CalendarSheet?
+
+    init(day: Date) {
+        _day = State(initialValue: Calendar.current.startOfDay(for: day))
+    }
+
+    var body: some View {
+        let occurrences = calendarStore.occurrences(on: day)
+        let dayEnd = CalendarDateMath.addDays(1, to: day)
+        let reminders = reminderStore.calendarReminders(from: day, to: dayEnd)
+        let allDayOccurrences = occurrences.filter { $0.event.allDay || ($0.start <= day && $0.end >= dayEnd) }
+        let timedOccurrences = occurrences.filter { !($0.event.allDay || ($0.start <= day && $0.end >= dayEnd)) }
+        let allDayReminders = reminders.filter { !$0.reminder.timeEnabled }
+        let timedReminders = reminders.filter(\.reminder.timeEnabled)
+
+        VStack(spacing: 0) {
+            CalendarWeekStrip(day: $day)
+                .background(.bar)
+            Divider()
+            if !allDayOccurrences.isEmpty || !allDayReminders.isEmpty {
+                CalendarAllDayRow(occurrences: allDayOccurrences, reminders: allDayReminders, sheet: $sheet)
+                Divider()
+            }
+            CalendarTimeline(
+                day: day,
+                occurrences: timedOccurrences,
+                reminders: timedReminders,
+                sheet: $sheet
+            )
+            .id(day)
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 40).onEnded { value in
+                    let dx = value.translation.width
+                    guard abs(dx) > abs(value.translation.height) * 1.5 else { return }
+                    withAnimation(.snappy) { day = CalendarDateMath.addDays(dx < 0 ? 1 : -1, to: day) }
+                }
+            )
+        }
+        .navigationTitle(day.formatted(.dateTime.month(.wide).year()))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                NavigationLink(value: CalendarRoute.search) {
+                    Image(systemName: "magnifyingglass")
+                }
+                .accessibilityLabel(Text("Search"))
+                Button {
+                    sheet = .newEvent(start: defaultNewStart())
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .accessibilityLabel(Text("New Event"))
+            }
+            ToolbarItemGroup(placement: .bottomBar) {
+                Button("Today") {
+                    withAnimation(.snappy) { day = Calendar.current.startOfDay(for: Date()) }
+                }
+                Spacer()
+                Button("Calendars") { sheet = .calendars }
+                Spacer()
+                Color.clear.frame(width: 44, height: 1)
+            }
+        }
+        .calendarSheets($sheet)
+    }
+
+    /// Next full hour on today, 9:00 on other days.
+    private func defaultNewStart() -> Date {
+        let cal = Calendar.current
+        if cal.isDateInToday(day) {
+            let hour = min(23, cal.component(.hour, from: Date()) + 1)
+            return cal.date(bySettingHour: hour, minute: 0, second: 0, of: day) ?? day
+        }
+        return cal.date(bySettingHour: 9, minute: 0, second: 0, of: day) ?? day
+    }
+}
+
+// MARK: - Week strip
+
+/// Seven days of the selected week; swipe to change week, tap to pick a day.
+struct CalendarWeekStrip: View {
+    @Binding var day: Date
+
+    var body: some View {
+        let week = CalendarDateMath.week(containing: day)
+        VStack(spacing: 4) {
+            CalendarWeekdayHeader()
+            HStack(spacing: 0) {
+                ForEach(week, id: \.self) { date in
+                    let isToday = Calendar.current.isDateInToday(date)
+                    let isSelected = Calendar.current.isDate(date, inSameDayAs: day)
+                    Button {
+                        withAnimation(.snappy) { day = date }
+                    } label: {
+                        Text(date.formatted(.dateTime.day()))
+                            .font(.system(size: 19, weight: isSelected || isToday ? .semibold : .regular))
+                            .foregroundStyle(isSelected ? Color(uiColor: .systemBackground) : (isToday ? CalendarColors.todayRed : Color.primary))
+                            .frame(width: 36, height: 36)
+                            .background {
+                                if isSelected { Circle().fill(isToday ? CalendarColors.todayRed : Color.primary) }
+                            }
+                            .frame(maxWidth: .infinity)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(date.formatted(date: .complete, time: .omitted)))
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, 4)
+            Text(day.formatted(.dateTime.weekday(.wide).month(.wide).day().year()))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .padding(.bottom, 6)
+        }
+        .padding(.top, 4)
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 30).onEnded { value in
+                let dx = value.translation.width
+                guard abs(dx) > abs(value.translation.height) else { return }
+                withAnimation(.snappy) { day = CalendarDateMath.addDays(dx < 0 ? 7 : -7, to: day) }
+            }
+        )
+    }
+}
+
+// MARK: - All-day row
+
+struct CalendarAllDayRow: View {
+    @EnvironmentObject private var calendarStore: CalendarStore
+    @EnvironmentObject private var reminderStore: ReminderStore
+
+    let occurrences: [EventOccurrence]
+    let reminders: [ReminderRef]
+    @Binding var sheet: CalendarSheet?
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 0) {
+            Text("all-day")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .frame(width: CalendarTimeline.gutter, alignment: .leading)
+                .padding(.leading, 6)
+                .padding(.top, 6)
+            ScrollView {
+                VStack(spacing: 3) {
+                    ForEach(occurrences) { occ in
+                        let color = calendarStore.color(for: occ.event)
+                        NavigationLink(value: CalendarRoute.event(id: occ.event.id, occurrenceStart: occ.start)) {
+                            Text(occ.event.title)
+                                .font(.footnote.weight(.medium))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 5)
+                                .background(color.opacity(0.2), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    ForEach(reminders) { ref in
+                        CalendarReminderChip(ref: ref, sheet: $sheet)
+                    }
+                }
+                .padding(.vertical, 4)
+                .padding(.trailing, 8)
+            }
+            .frame(height: min(CGFloat(occurrences.count + reminders.count) * 28 + 8, 140))
+        }
+    }
+}
+
+/// Reminder chip: completion circle in the list color + title.
+struct CalendarReminderChip: View {
+    @EnvironmentObject private var reminderStore: ReminderStore
+    let ref: ReminderRef
+    @Binding var sheet: CalendarSheet?
+    var showsTime = false
+
+    var body: some View {
+        let color = reminderStore.calendarColor(for: ref)
+        HStack(spacing: 6) {
+            Button {
+                reminderStore.toggleCompleted(ref.reminder.id)
+            } label: {
+                Image(systemName: ref.reminder.completed ? "largecircle.fill.circle" : "circle")
+                    .foregroundStyle(color)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(ref.reminder.completed ? Text("Mark as incomplete") : Text("Mark as completed"))
+            Text(ref.reminder.title)
+                .font(.footnote.weight(.medium))
+                .strikethrough(ref.reminder.completed)
+                .foregroundStyle(ref.reminder.completed ? .secondary : .primary)
+                .lineLimit(1)
+            if showsTime, let due = ref.reminder.dueAt {
+                Text(EventLabels.time(due))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(color.opacity(0.15), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .contentShape(Rectangle())
+        .onTapGesture { sheet = .editReminder(id: ref.reminder.id) }
+    }
+}
+
+// MARK: - Timeline
+
+/// One positioned block of the timeline (port of Android TimedBlock).
+struct CalendarTimedBlock: Identifiable {
+    let id: String
+    let occurrence: EventOccurrence?
+    let reminder: ReminderRef?
+    /// Minutes since the start of the day.
+    let start: Int
+    let end: Int
+    var lane: Int = 0
+    var lanes: Int = 1
+
+    /// Lane layout: each block takes the first lane free at its start; overlapping blocks share the width.
+    static func layout(day: Date, occurrences: [EventOccurrence], reminders: [ReminderRef]) -> [CalendarTimedBlock] {
+        let dayEnd = CalendarDateMath.addDays(1, to: day)
+        func minutes(_ d: Date) -> Int { Int((d.timeIntervalSince(day) / 60).rounded(.down)) }
+        var raw: [CalendarTimedBlock] = occurrences.map { occ -> CalendarTimedBlock in
+            let s = occ.start <= day ? 0 : minutes(occ.start)
+            let e = occ.end >= dayEnd ? 1440 : minutes(occ.end)
+            let start = min(max(s, 0), 1439)
+            return CalendarTimedBlock(id: "e:" + occ.id, occurrence: occ, reminder: nil, start: start, end: min(max(e, start + 1), 1440))
+        }
+        raw += reminders.compactMap { ref -> CalendarTimedBlock? in
+            guard let due = ref.reminder.dueAt else { return nil }
+            let start = min(max(minutes(due), 0), 1439)
+            return CalendarTimedBlock(id: "r:" + ref.id, occurrence: nil, reminder: ref, start: start, end: min(start + 30, 1440))
+        }
+        raw.sort { $0.start != $1.start ? $0.start < $1.start : $0.end > $1.end }
+
+        var laneEnds: [Int] = []
+        for i in raw.indices {
+            if let free = laneEnds.firstIndex(where: { $0 <= raw[i].start }) {
+                laneEnds[free] = raw[i].end
+                raw[i].lane = free
+            } else {
+                laneEnds.append(raw[i].end)
+                raw[i].lane = laneEnds.count - 1
+            }
+        }
+        for i in raw.indices {
+            let overlapping = raw.filter { $0.start < raw[i].end && $0.end > raw[i].start }
+            raw[i].lanes = (overlapping.map(\.lane).max() ?? 0) + 1
+        }
+        return raw
+    }
+}
+
+struct CalendarTimeline: View {
+    static let hourHeight: CGFloat = 60
+    static let gutter: CGFloat = 50
+
+    @EnvironmentObject private var calendarStore: CalendarStore
+    @EnvironmentObject private var reminderStore: ReminderStore
+
+    let day: Date
+    let occurrences: [EventOccurrence]
+    let reminders: [ReminderRef]
+    @Binding var sheet: CalendarSheet?
+
+    private var perMinute: CGFloat { Self.hourHeight / 60 }
+
+    var body: some View {
+        let blocks = CalendarTimedBlock.layout(day: day, occurrences: occurrences, reminders: reminders)
+        ScrollViewReader { proxy in
+            ScrollView {
+                ZStack(alignment: .topLeading) {
+                    hourGrid
+                    GeometryReader { geo in
+                        let width = max(0, geo.size.width - Self.gutter - 6)
+                        ZStack(alignment: .topLeading) {
+                            Color.clear
+                                .contentShape(Rectangle())
+                                .onTapGesture(count: 2) { location in
+                                    createEvent(atY: location.y)
+                                }
+                            ForEach(blocks) { block in
+                                blockView(block)
+                                    .frame(
+                                        width: max(0, width / CGFloat(block.lanes) - 2),
+                                        height: max(CGFloat(block.end - block.start) * perMinute - 1, 22)
+                                    )
+                                    .offset(x: width / CGFloat(block.lanes) * CGFloat(block.lane),
+                                            y: CGFloat(block.start) * perMinute)
+                            }
+                            if Calendar.current.isDateInToday(day) {
+                                TimelineView(.everyMinute) { context in
+                                    nowLine(context.date)
+                                }
+                            }
+                        }
+                        .frame(width: width, height: Self.hourHeight * 24, alignment: .topLeading)
+                        .offset(x: Self.gutter + 2)
+                    }
+                    .frame(height: Self.hourHeight * 24)
+                }
+                .padding(.vertical, 10)
+            }
+            .onAppear {
+                let cal = Calendar.current
+                let firstBlockHour = blocks.map(\.start).min().map { $0 / 60 }
+                let hour = cal.isDateInToday(day) ? cal.component(.hour, from: Date()) - 1 : (firstBlockHour ?? 8)
+                proxy.scrollTo(min(max(hour, 0), 23), anchor: .top)
+            }
+        }
+    }
+
+    private var hourGrid: some View {
+        VStack(spacing: 0) {
+            ForEach(0..<24, id: \.self) { hour in
+                HStack(alignment: .top, spacing: 4) {
+                    Text(hourLabel(hour))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .frame(width: Self.gutter - 4, alignment: .trailing)
+                        .offset(y: -7)
+                    VStack(spacing: 0) {
+                        Rectangle().fill(Color.secondary.opacity(0.25)).frame(height: 0.5)
+                        Spacer(minLength: 0)
+                    }
+                }
+                .frame(height: Self.hourHeight)
+                .id(hour)
+            }
+        }
+    }
+
+    private func hourLabel(_ hour: Int) -> String {
+        let date = Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: day) ?? day
+        return date.formatted(.dateTime.hour())
+    }
+
+    private func nowLine(_ now: Date) -> some View {
+        let minutes = CGFloat(now.timeIntervalSince(day) / 60)
+        return HStack(spacing: 0) {
+            Circle().fill(CalendarColors.todayRed).frame(width: 8, height: 8)
+            Rectangle().fill(CalendarColors.todayRed).frame(height: 1.5)
+        }
+        .offset(x: -4, y: minutes * perMinute - 4)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private func blockView(_ block: CalendarTimedBlock) -> some View {
+        if let occ = block.occurrence {
+            let color = calendarStore.color(for: occ.event)
+            let tall = CGFloat(block.end - block.start) * perMinute >= 40
+            NavigationLink(value: CalendarRoute.event(id: occ.event.id, occurrenceStart: occ.start)) {
+                HStack(spacing: 0) {
+                    Rectangle().fill(color).frame(width: 3)
+                    VStack(alignment: .leading, spacing: 1) {
+                        if tall {
+                            Text(occ.event.title).font(.caption.weight(.semibold)).lineLimit(2)
+                            if !occ.event.location.isEmpty {
+                                Text(occ.event.location).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            Text(EventLabels.timeRange(occ, on: day)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                        } else {
+                            Text("\(EventLabels.time(occ.start))  \(occ.event.title)")
+                                .font(.caption.weight(.semibold))
+                                .lineLimit(1)
+                        }
+                    }
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 2)
+                    Spacer(minLength: 0)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .foregroundStyle(.primary)
+                .background(color.opacity(0.2))
+                .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("\(occ.event.title), \(EventLabels.timeRange(occ, on: day))"))
+        } else if let ref = block.reminder {
+            CalendarReminderChip(ref: ref, sheet: $sheet, showsTime: true)
+                .frame(maxHeight: .infinity, alignment: .top)
+        }
+    }
+
+    /// Double-tap on an empty slot creates an event there, snapped to 15 minutes.
+    private func createEvent(atY y: CGFloat) {
+        let minute = Int(y / perMinute) / 15 * 15
+        let clamped = min(max(minute, 0), 1440 - 60)
+        let start = Calendar.current.date(byAdding: .minute, value: clamped, to: day) ?? day
+        sheet = .newEvent(start: start)
+    }
+}
+
+#Preview {
+    NavigationStack {
+        CalendarDayView(day: Date())
+    }
+    .environmentObject(CalendarStore(preview: true))
+    .environmentObject(ReminderStore())
+}

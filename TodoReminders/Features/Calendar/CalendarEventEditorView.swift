@@ -1,0 +1,499 @@
+import SwiftUI
+
+// MARK: - Draft
+
+/// Editable copy of an event (port of Android NewEventDraft).
+struct CalendarEventDraft: Equatable {
+    var title = ""
+    var location = ""
+    var allDay = false
+    /// Timed: start instant. All-day: any time on the first day.
+    var start: Date
+    /// Timed: end instant. All-day: any time on the last (inclusive) day.
+    var end: Date
+    var timeZoneId: String? = nil
+    var repeatRule: ReminderRepeatRule? = nil
+    var travelTimeMinutes: Int? = nil
+    var calendarId: String
+    var alertMinutes: Int? = nil
+    var extraAlertMinutes: [Int] = []
+    var url = ""
+    var notes = ""
+
+    var canSave: Bool { !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    /// New event at `start` (default: next full hour today), one hour long.
+    init(start: Date?, calendarId: String) {
+        let cal = Calendar.current
+        let s: Date
+        if let start {
+            s = start
+        } else {
+            let now = Date()
+            s = cal.dateInterval(of: .hour, for: now)?.end ?? now.addingTimeInterval(3600)
+        }
+        self.start = s
+        self.end = s.addingTimeInterval(3600)
+        self.calendarId = calendarId
+    }
+
+    init(event e: CalendarEvent) {
+        title = e.title
+        location = e.location
+        allDay = e.allDay
+        start = e.startAt
+        if e.allDay {
+            end = EventRecurrence.spanDays(e).end
+        } else {
+            end = e.endAt
+        }
+        timeZoneId = e.timeZoneId
+        repeatRule = e.repeatRule
+        travelTimeMinutes = e.travelTimeMinutes
+        calendarId = e.calendarId
+        alertMinutes = e.alertMinutes
+        extraAlertMinutes = e.extraAlertMinutes
+        url = e.url
+        notes = e.notes
+    }
+
+    /// Port of NewEventDraft.toEvent(existing:).
+    func makeEvent(existing: CalendarEvent?) -> CalendarEvent {
+        let cal = Calendar.current
+        let startAt: Date
+        let endAt: Date
+        if allDay {
+            startAt = cal.startOfDay(for: start)
+            let lastDay = max(cal.startOfDay(for: end), startAt)
+            endAt = CalendarDateMath.addDays(1, to: lastDay)
+        } else {
+            startAt = start
+            endAt = max(end, start)
+        }
+        var e = existing ?? CalendarEvent(calendarId: calendarId, title: title, startAt: startAt, endAt: endAt, allDay: allDay)
+        e.calendarId = calendarId
+        e.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        e.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        e.url = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        e.startAt = startAt
+        e.endAt = endAt
+        e.allDay = allDay
+        e.timeZoneId = allDay ? nil : (timeZoneId ?? TimeZone.current.identifier)
+        e.repeatRule = (repeatRule?.isActive ?? false) ? repeatRule : nil
+        e.alertMinutes = alertMinutes
+        var extras: [Int] = []
+        if let alertMinutes {
+            for m in extraAlertMinutes where m != alertMinutes && !extras.contains(m) { extras.append(m) }
+        }
+        e.extraAlertMinutes = Array(extras.prefix(eventMaxExtraAlerts))
+        e.travelTimeMinutes = allDay ? nil : travelTimeMinutes
+        let place = location.trimmingCharacters(in: .whitespacesAndNewlines)
+        e.locationEnabled = !place.isEmpty
+        e.locationPreset = place.isEmpty ? .none : .custom
+        e.locationName = place
+        return e
+    }
+}
+
+// MARK: - Editor
+
+/// New / Edit Event sheet (port of Android NewEventContent) as a native Form.
+struct CalendarEventEditorView: View {
+    enum Mode {
+        case new(start: Date?)
+        case edit(eventId: String)
+    }
+
+    @EnvironmentObject private var calendarStore: CalendarStore
+    @Environment(\.dismiss) private var dismiss
+
+    let mode: Mode
+    @State private var draft: CalendarEventDraft
+    @State private var baseline: CalendarEventDraft?
+    @State private var loaded = false
+    @State private var confirmDiscard = false
+    @State private var pendingDelete: EventOccurrence?
+
+    init(mode: Mode) {
+        self.mode = mode
+        let start: Date?
+        if case .new(let s) = mode { start = s } else { start = nil }
+        _draft = State(initialValue: CalendarEventDraft(start: start, calendarId: EventCalendar.personalId))
+    }
+
+    private var existing: CalendarEvent? {
+        if case .edit(let id) = mode { return calendarStore.event(id: id) }
+        return nil
+    }
+
+    private var isNew: Bool { if case .new = mode { return true } else { return false } }
+
+    private var hasChanges: Bool {
+        if let baseline { return baseline != draft }
+        return !draft.title.isEmpty || !draft.location.isEmpty || !draft.notes.isEmpty || !draft.url.isEmpty
+            || draft.repeatRule != nil || draft.alertMinutes != nil || draft.allDay
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Title", text: $draft.title)
+                        .font(.body)
+                    TextField("Location or Video Call", text: $draft.location)
+                }
+
+                Section {
+                    Toggle("All-day", isOn: $draft.allDay)
+                    DatePicker("Starts", selection: $draft.start,
+                               displayedComponents: draft.allDay ? [.date] : [.date, .hourAndMinute])
+                    DatePicker("Ends", selection: $draft.end,
+                               in: endRangeStart...,
+                               displayedComponents: draft.allDay ? [.date] : [.date, .hourAndMinute])
+                    if !draft.allDay {
+                        Picker("Travel Time", selection: $draft.travelTimeMinutes) {
+                            ForEach(EventLabels.travelOptions, id: \.self) { m in
+                                Text(EventLabels.travel(m)).tag(m)
+                            }
+                        }
+                    }
+                }
+                .environment(\.timeZone, editingTimeZone)
+
+                Section {
+                    NavigationLink {
+                        RepeatPickerView(rule: $draft.repeatRule, startDate: draft.start)
+                    } label: {
+                        LabeledContent("Repeat", value: EventLabels.repeatText(draft.repeatRule) ?? String(localized: "Never"))
+                    }
+                    if draft.repeatRule?.isActive == true {
+                        Picker("End Repeat", selection: endRepeatType) {
+                            Text("Never").tag(RepeatEndType.never)
+                            Text("On Date").tag(RepeatEndType.onDate)
+                        }
+                        if draft.repeatRule?.endType == .onDate {
+                            DatePicker("End Date", selection: endRepeatDate, in: Calendar.current.startOfDay(for: draft.start)..., displayedComponents: .date)
+                        }
+                    }
+                }
+
+                Section {
+                    Picker(selection: $draft.calendarId) {
+                        ForEach(calendarStore.writableCalendars) { cal in
+                            HStack {
+                                CalendarColorDot(color: cal.color)
+                                Text(cal.name)
+                            }
+                            .tag(cal.id)
+                        }
+                    } label: {
+                        Text("Calendar")
+                    }
+                    .pickerStyle(.navigationLink)
+                }
+
+                Section {
+                    Picker("Alert", selection: $draft.alertMinutes) {
+                        ForEach(EventLabels.alertOptions, id: \.self) { m in
+                            Text(EventLabels.alert(m)).tag(m)
+                        }
+                    }
+                    if draft.alertMinutes != nil {
+                        ForEach(0..<min(draft.extraAlertMinutes.count + 1, eventMaxExtraAlerts), id: \.self) { index in
+                            Picker(extraAlertTitle(index), selection: extraAlertBinding(index)) {
+                                ForEach(EventLabels.alertOptions, id: \.self) { m in
+                                    Text(EventLabels.alert(m)).tag(m)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Section {
+                    TextField("URL", text: $draft.url)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    TextField("Notes", text: $draft.notes, axis: .vertical)
+                        .lineLimit(3...12)
+                }
+
+                if !isNew, let existing, !calendarStore.isReadOnly(existing) {
+                    Section {
+                        Button("Delete Event", role: .destructive) {
+                            pendingDelete = EventRecurrence.occurrence(of: existing, startingAt: nil)
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                }
+            }
+            .navigationTitle(isNew ? Text("New Event") : Text("Edit Event"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        if hasChanges { confirmDiscard = true } else { dismiss() }
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(isNew ? "Add" : "Done") { save() }
+                        .fontWeight(.semibold)
+                        .disabled(!draft.canSave)
+                }
+            }
+            .confirmationDialog("Are you sure you want to discard this event?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+                Button("Discard Changes", role: .destructive) { dismiss() }
+                Button("Keep Editing", role: .cancel) {}
+            }
+            .calendarDeleteConfirmation($pendingDelete) { dismiss() }
+            .onChange(of: draft.start) { oldStart, newStart in
+                adjustEnd(oldStart: oldStart, newStart: newStart)
+            }
+            .onChange(of: draft.allDay) { _, isAllDay in
+                adjustForAllDay(isAllDay)
+            }
+            .onAppear(perform: load)
+        }
+        .interactiveDismissDisabled(hasChanges)
+    }
+
+    // MARK: Bindings
+
+    private var endRangeStart: Date {
+        draft.allDay ? Calendar.current.startOfDay(for: draft.start) : draft.start
+    }
+
+    private var editingTimeZone: TimeZone {
+        guard !draft.allDay, let id = draft.timeZoneId, let tz = TimeZone(identifier: id) else { return .current }
+        return tz
+    }
+
+    private var endRepeatType: Binding<RepeatEndType> {
+        Binding {
+            draft.repeatRule?.endType ?? .never
+        } set: { type in
+            guard var rule = draft.repeatRule else { return }
+            rule.endType = type
+            if type == .onDate {
+                if rule.endDateEpochDay == nil {
+                    let monthLater = Calendar.current.date(byAdding: .month, value: 1, to: draft.start) ?? draft.start
+                    rule.endDateEpochDay = RepeatEngine.epochDay(for: monthLater, in: .current)
+                }
+            } else {
+                rule.endDateEpochDay = nil
+            }
+            draft.repeatRule = rule
+        }
+    }
+
+    private var endRepeatDate: Binding<Date> {
+        Binding {
+            guard let day = draft.repeatRule?.endDateEpochDay else { return draft.start }
+            return RepeatEngine.date(fromEpochDay: day, in: .current)
+        } set: { date in
+            guard var rule = draft.repeatRule else { return }
+            rule.endDateEpochDay = RepeatEngine.epochDay(for: date, in: .current)
+            draft.repeatRule = rule
+        }
+    }
+
+    private func extraAlertTitle(_ index: Int) -> String {
+        switch index {
+        case 0: String(localized: "Second Alert")
+        case 1: String(localized: "Third Alert")
+        default: String(localized: "Fourth Alert")
+        }
+    }
+
+    /// Index past the end reads as "None"; picking "None" removes that alert.
+    private func extraAlertBinding(_ index: Int) -> Binding<Int?> {
+        Binding {
+            index < draft.extraAlertMinutes.count ? draft.extraAlertMinutes[index] : nil
+        } set: { value in
+            if let value {
+                if index < draft.extraAlertMinutes.count {
+                    draft.extraAlertMinutes[index] = value
+                } else {
+                    draft.extraAlertMinutes.append(value)
+                }
+            } else if index < draft.extraAlertMinutes.count {
+                draft.extraAlertMinutes.remove(at: index)
+            }
+        }
+    }
+
+    // MARK: Actions
+
+    private func load() {
+        guard !loaded else { return }
+        loaded = true
+        if let existing {
+            draft = CalendarEventDraft(event: existing)
+            baseline = draft
+        } else {
+            draft.calendarId = calendarStore.defaultCalendarId
+        }
+    }
+
+    /// Android withStartUpdated: keep the end after the start, preserving the duration.
+    private func adjustEnd(oldStart: Date, newStart: Date) {
+        let cal = Calendar.current
+        if draft.allDay {
+            if cal.startOfDay(for: draft.end) < cal.startOfDay(for: newStart) { draft.end = newStart }
+        } else if draft.end <= newStart {
+            let duration = max(draft.end.timeIntervalSince(oldStart), 3600)
+            draft.end = newStart.addingTimeInterval(duration)
+        }
+    }
+
+    /// Leaving all-day on a midnight start moves the event to 9:00–10:00 like a fresh event.
+    private func adjustForAllDay(_ isAllDay: Bool) {
+        guard !isAllDay else { return }
+        let cal = Calendar.current
+        if cal.startOfDay(for: draft.start) == draft.start {
+            let s = cal.date(bySettingHour: 9, minute: 0, second: 0, of: draft.start) ?? draft.start
+            let endDay = max(cal.startOfDay(for: draft.end), cal.startOfDay(for: s))
+            draft.start = s
+            draft.end = cal.date(bySettingHour: 10, minute: 0, second: 0, of: endDay) ?? s.addingTimeInterval(3600)
+        }
+        if draft.end <= draft.start { draft.end = draft.start.addingTimeInterval(3600) }
+    }
+
+    private func save() {
+        guard draft.canSave else { return }
+        calendarStore.saveEvent(draft.makeEvent(existing: existing))
+        dismiss()
+    }
+}
+
+// MARK: - Detail
+
+/// Event details (Apple Calendar "Event Details"): when, repeat, calendar, alerts, URL, notes.
+struct CalendarEventDetailView: View {
+    @EnvironmentObject private var calendarStore: CalendarStore
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+
+    let eventId: String
+    let occurrenceStart: Date
+
+    @State private var sheet: CalendarSheet?
+    @State private var pendingDelete: EventOccurrence?
+
+    var body: some View {
+        Group {
+            if let event = calendarStore.event(id: eventId) {
+                content(event)
+            } else {
+                ContentUnavailableView("Event Deleted", systemImage: "calendar.badge.minus")
+            }
+        }
+        .navigationTitle("Event Details")
+        .navigationBarTitleDisplayMode(.inline)
+        .calendarSheets($sheet)
+        .calendarDeleteConfirmation($pendingDelete) { dismiss() }
+    }
+
+    @ViewBuilder
+    private func content(_ event: CalendarEvent) -> some View {
+        let occ = EventRecurrence.occurrence(of: event, startingAt: event.isRepeating ? occurrenceStart : nil)
+        let calendar = calendarStore.calendar(id: event.calendarId)
+        let readOnly = calendarStore.isReadOnly(event)
+        let lines = EventLabels.detailLines(occ)
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(event.title.isEmpty ? String(localized: "New Event") : event.title)
+                            .font(.title2.weight(.bold))
+                        if event.flagged {
+                            Image(systemName: "flag.fill").foregroundStyle(.orange)
+                        }
+                    }
+                    if !event.location.isEmpty {
+                        Text(event.location).foregroundStyle(.secondary)
+                    }
+                    Text(lines.0).padding(.top, 4)
+                    if let second = lines.1 { Text(second) }
+                    if let repeatText = EventLabels.repeatText(event.repeatRule) {
+                        Text(repeatText).foregroundStyle(.secondary)
+                    }
+                    if let travel = event.travelTimeMinutes {
+                        Text("Travel Time: \(EventLabels.travel(travel))").foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+
+            Section {
+                LabeledContent("Calendar") {
+                    HStack(spacing: 6) {
+                        CalendarColorDot(color: calendar?.color ?? .gray)
+                        Text(calendar?.name ?? "")
+                    }
+                }
+                let alerts = event.allAlertMinutes
+                if alerts.isEmpty {
+                    LabeledContent("Alert", value: String(localized: "None"))
+                } else {
+                    ForEach(Array(alerts.enumerated()), id: \.offset) { index, minutes in
+                        LabeledContent(index == 0 ? String(localized: "Alert") : String(localized: "Second Alert"),
+                                       value: EventLabels.alert(minutes))
+                    }
+                }
+            }
+
+            if let url = CalendarEventRow.link(event.url) {
+                Section("URL") {
+                    Button(event.url) { openURL(url) }
+                        .lineLimit(2)
+                }
+            }
+
+            if !event.notes.isEmpty {
+                Section("Notes") {
+                    Text(event.notes)
+                        .textSelection(.enabled)
+                }
+            }
+
+            if !readOnly {
+                Section {
+                    Button(role: .destructive) {
+                        pendingDelete = occ
+                    } label: {
+                        Text("Delete Event").frame(maxWidth: .infinity)
+                    }
+                }
+            } else if let calendar {
+                Section {
+                } footer: {
+                    Text("Events in “\(calendar.name)” are read-only and updated by the subscription.")
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .toolbar {
+            if !readOnly {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Edit") { sheet = .editEvent(id: event.id) }
+                }
+            }
+        }
+    }
+}
+
+#Preview("New Event") {
+    CalendarEventEditorView(mode: .new(start: nil))
+        .environmentObject(CalendarStore(preview: true))
+}
+
+#Preview("Details") {
+    let store = CalendarStore(preview: true)
+    let event = store.events[0]
+    return NavigationStack {
+        CalendarEventDetailView(eventId: event.id, occurrenceStart: event.startAt)
+    }
+    .environmentObject(store)
+    .environmentObject(ReminderStore())
+}

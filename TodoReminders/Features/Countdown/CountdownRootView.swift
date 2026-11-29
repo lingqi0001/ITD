@@ -1,0 +1,426 @@
+import SwiftUI
+
+/// Identifies the add / edit sheet (nil item = New Countdown).
+struct CountdownEditorTarget: Identifiable {
+    let id = UUID()
+    let item: CountdownItem?
+}
+
+/// The Countdown tab: Pinned, Upcoming, From Reminders and Days Since sections (Android TodoCountdownScreen).
+/// One column uses a native inset-grouped List; wide windows deal rows into up to three card columns.
+struct CountdownRootView: View {
+    @EnvironmentObject private var store: CountdownStore
+    @EnvironmentObject private var reminderStore: ReminderStore
+
+    @State private var path: [CountdownRoute] = []
+    @State private var editorTarget: CountdownEditorTarget?
+    @State private var pendingDelete: CountdownItem?
+    @State private var editMode: EditMode = .inactive
+    @State private var now = Date()
+    @State private var width: CGFloat = 0
+
+    /// Columns follow the width the page actually gets (Android CountdownMinColumnWidth = 340).
+    private var columns: Int { max(1, min(3, Int((width - 32) / 340))) }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            page
+                .background {
+                    GeometryReader { geo in
+                        Color.clear
+                            .onAppear { width = geo.size.width }
+                            .onChange(of: geo.size.width) { _, newWidth in width = newWidth }
+                    }
+                }
+                .navigationTitle("Countdown")
+                .toolbar { toolbarContent }
+                .navigationDestination(for: CountdownRoute.self) { route in
+                    CountdownItemDetailView(route: route)
+                }
+        }
+        .sheet(item: $editorTarget) { target in
+            CountdownItemEditor(original: target.item)
+        }
+        .alert(
+            "Delete Countdown?",
+            isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+            presenting: pendingDelete
+        ) { victim in
+            Button("Delete", role: .destructive) { delete(victim) }
+            Button("Cancel", role: .cancel) {}
+        } message: { victim in
+            Text("“\(victim.title)” will be deleted. Linked reminders are kept.")
+        }
+        .task {
+            // Re-evaluate every 30 s so rows tick over and ended items move to Days Since.
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30))
+                now = Date()
+            }
+        }
+        .onChange(of: columns) { _, newColumns in
+            if newColumns > 1 { editMode = .inactive }
+        }
+    }
+
+    // MARK: - Sections
+
+    private struct Sections {
+        var pinned: [CountdownItem]
+        var pinnedImported: [CountdownImportedItem]
+        var upcoming: [CountdownItem]
+        var imported: [CountdownImportedItem]
+        var ended: [CountdownItem]
+
+        var isEmpty: Bool { pinned.isEmpty && pinnedImported.isEmpty && upcoming.isEmpty && imported.isEmpty && ended.isEmpty }
+    }
+
+    private func sections(now: Date) -> Sections {
+        let imported = store.importedItems(from: reminderStore.lists, now: now)
+        return Sections(
+            pinned: store.pinnedItems(),
+            pinnedImported: imported.filter { $0.item.pinned },
+            upcoming: store.upcomingItems(now: now),
+            imported: imported.filter { !$0.item.pinned },
+            ended: store.endedItems(now: now)
+        )
+    }
+
+    @ViewBuilder
+    private var page: some View {
+        let s = sections(now: now)
+        Group {
+            if columns > 1 {
+                grid(s)
+            } else {
+                list(s)
+            }
+        }
+        .overlay {
+            if s.isEmpty {
+                if !store.showHidden && store.hasHiddenItems {
+                    ContentUnavailableView {
+                        Label("No Visible Countdowns", systemImage: "eye.slash")
+                    } description: {
+                        Text("Choose Show Hidden Items from the menu to see hidden countdowns.")
+                    }
+                } else {
+                    ContentUnavailableView {
+                        Label("No Countdowns Yet", systemImage: "hourglass")
+                    } description: {
+                        Text("Tap + to count down to a date, or count the days since one.")
+                    } actions: {
+                        Button("New Countdown") { editorTarget = CountdownEditorTarget(item: nil) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func header(_ title: LocalizedStringKey) -> some View {
+        Text(title)
+            .font(.title2.bold())
+            .foregroundStyle(Color.primary)
+            .textCase(nil)
+    }
+
+    // MARK: List (one column)
+
+    private func list(_ s: Sections) -> some View {
+        List {
+            if !s.pinned.isEmpty || !s.pinnedImported.isEmpty {
+                Section {
+                    ForEach(s.pinned) { item in ownRow(item) }
+                        .onMove { from, to in store.move(sectionIds: s.pinned.map(\.id), from: from, to: to) }
+                    ForEach(s.pinnedImported) { imp in importedRow(imp) }
+                } header: {
+                    header("Pinned")
+                }
+            }
+            if !s.upcoming.isEmpty {
+                Section {
+                    ForEach(s.upcoming) { item in ownRow(item) }
+                        .onMove { from, to in store.move(sectionIds: s.upcoming.map(\.id), from: from, to: to) }
+                } header: {
+                    header("Upcoming")
+                }
+            }
+            if !s.imported.isEmpty {
+                Section {
+                    ForEach(s.imported) { imp in importedRow(imp) }
+                } header: {
+                    header("From Reminders")
+                }
+            }
+            if !s.ended.isEmpty {
+                Section {
+                    ForEach(s.ended) { item in ownRow(item) }
+                } header: {
+                    header("Days Since")
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .environment(\.editMode, $editMode)
+        .animation(.default, value: store.items)
+    }
+
+    private func ownRow(_ item: CountdownItem) -> some View {
+        let ended = item.isEnded(now: now)
+        let hidden = store.isHidden(item.id)
+        return Button {
+            path.append(.own(item.id))
+        } label: {
+            CountdownItemRow(item: item, now: now)
+                .opacity(hidden ? 0.5 : 1)
+        }
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(CountdownRowBackground(item: item, ended: ended))
+        .listRowSeparator(item.imagePath != nil ? .hidden : .automatic)
+        .swipeActions(edge: .leading) {
+            Button { store.togglePin(id: item.id) } label: {
+                Label(item.pinned ? "Unpin" : "Pin", systemImage: item.pinned ? "pin.slash.fill" : "pin.fill")
+            }
+            .tint(CountdownPalette.orange)
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button { pendingDelete = item } label: {
+                Label("Delete", systemImage: "trash")
+            }
+            .tint(.red)
+            Button { editorTarget = CountdownEditorTarget(item: item) } label: {
+                Label("Edit", systemImage: "info.circle")
+            }
+            .tint(.gray)
+            Button { store.toggleHidden(id: item.id) } label: {
+                Label(hidden ? "Unhide" : "Hide", systemImage: hidden ? "eye" : "eye.slash")
+            }
+            .tint(.indigo)
+        }
+        .contextMenu { ownMenu(item, hidden: hidden) }
+    }
+
+    private func importedRow(_ imp: CountdownImportedItem) -> some View {
+        let item = imp.item
+        let hidden = store.isHidden(item.id)
+        return Button {
+            path.append(.imported(item.id))
+        } label: {
+            CountdownItemRow(item: item, now: now)
+                .opacity(hidden ? 0.5 : 1)
+        }
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(CountdownPalette.rowBackground)
+        .swipeActions(edge: .leading) {
+            Button { store.toggleImportedPin(id: item.id) } label: {
+                Label(item.pinned ? "Unpin" : "Pin", systemImage: item.pinned ? "pin.slash.fill" : "pin.fill")
+            }
+            .tint(CountdownPalette.orange)
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button { store.toggleHidden(id: item.id) } label: {
+                Label(hidden ? "Unhide" : "Hide", systemImage: hidden ? "eye" : "eye.slash")
+            }
+            .tint(.indigo)
+        }
+        .contextMenu { importedMenu(imp, hidden: hidden) }
+    }
+
+    @ViewBuilder
+    private func ownMenu(_ item: CountdownItem, hidden: Bool) -> some View {
+        Button { store.togglePin(id: item.id) } label: {
+            Label(item.pinned ? "Unpin" : "Pin", systemImage: item.pinned ? "pin.slash" : "pin")
+        }
+        Button { editorTarget = CountdownEditorTarget(item: item) } label: {
+            Label("Edit", systemImage: "pencil")
+        }
+        ShareLink(item: CountdownFormat.shareText(for: item, now: now)) {
+            Label("Share", systemImage: "square.and.arrow.up")
+        }
+        Button { store.toggleHidden(id: item.id) } label: {
+            Label(hidden ? "Unhide" : "Hide", systemImage: hidden ? "eye" : "eye.slash")
+        }
+        Divider()
+        Button(role: .destructive) { pendingDelete = item } label: {
+            Label("Delete", systemImage: "trash")
+        }
+    }
+
+    @ViewBuilder
+    private func importedMenu(_ imp: CountdownImportedItem, hidden: Bool) -> some View {
+        Button { store.toggleImportedPin(id: imp.id) } label: {
+            Label(imp.item.pinned ? "Unpin" : "Pin", systemImage: imp.item.pinned ? "pin.slash" : "pin")
+        }
+        ShareLink(item: CountdownFormat.shareText(for: imp.item, now: now)) {
+            Label("Share", systemImage: "square.and.arrow.up")
+        }
+        Button { store.toggleHidden(id: imp.id) } label: {
+            Label(hidden ? "Unhide" : "Hide", systemImage: hidden ? "eye" : "eye.slash")
+        }
+    }
+
+    // MARK: Grid (two or three columns)
+
+    private enum GridCell: Identifiable {
+        case own(CountdownItem)
+        case imported(CountdownImportedItem)
+
+        var id: String {
+            switch self {
+            case .own(let item): return item.id
+            case .imported(let imp): return imp.id
+            }
+        }
+
+        var item: CountdownItem {
+            switch self {
+            case .own(let item): return item
+            case .imported(let imp): return imp.item
+            }
+        }
+    }
+
+    private func grid(_ s: Sections) -> some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                gridSection("Pinned", cells: s.pinned.map(GridCell.own) + s.pinnedImported.map(GridCell.imported))
+                gridSection("Upcoming", cells: s.upcoming.map(GridCell.own))
+                gridSection("From Reminders", cells: s.imported.map(GridCell.imported))
+                gridSection("Days Since", cells: s.ended.map(GridCell.own))
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 24)
+        }
+        .background(Color(uiColor: .systemGroupedBackground))
+    }
+
+    @ViewBuilder
+    private func gridSection(_ title: LocalizedStringKey, cells: [GridCell]) -> some View {
+        if !cells.isEmpty {
+            let n = columns
+            header(title)
+                .padding(.leading, 4)
+                .padding(.top, 20)
+                .padding(.bottom, 10)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: n), spacing: 10) {
+                ForEach(Array(cells.enumerated()), id: \.element.id) { index, cell in
+                    // Every cell in a grid row shares the tallest height.
+                    let rowStart = (index / n) * n
+                    let rowCells = cells[rowStart..<min(rowStart + n, cells.count)]
+                    let height: CGFloat = (rowCells.contains(where: { $0.item.hasDescription }) ? 92 : 68)
+                    gridCell(cell, height: height)
+                }
+            }
+        }
+    }
+
+    private func gridCell(_ cell: GridCell, height: CGFloat) -> some View {
+        let item = cell.item
+        let hidden = store.isHidden(item.id)
+        return Button {
+            switch cell {
+            case .own(let own): path.append(.own(own.id))
+            case .imported(let imp): path.append(.imported(imp.id))
+            }
+        } label: {
+            CountdownItemRow(item: item, now: now, height: height)
+                .background {
+                    switch cell {
+                    case .own(let own): CountdownRowBackground(item: own, ended: own.isEnded(now: now))
+                    case .imported: CountdownPalette.rowBackground
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .opacity(hidden ? 0.5 : 1)
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            switch cell {
+            case .own(let own): ownMenu(own, hidden: hidden)
+            case .imported(let imp): importedMenu(imp, hidden: hidden)
+            }
+        }
+    }
+
+    // MARK: - Toolbar
+
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            if editMode.isEditing {
+                Button("Done") { withAnimation { editMode = .inactive } }
+                    .fontWeight(.semibold)
+            } else {
+                Menu {
+                    optionsMenu
+                } label: {
+                    Label("Countdown Options", systemImage: "ellipsis.circle")
+                }
+                Button {
+                    editorTarget = CountdownEditorTarget(item: nil)
+                } label: {
+                    Label("New Countdown", systemImage: "plus")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var optionsMenu: some View {
+        Button {
+            withAnimation { editMode = .active }
+        } label: {
+            Label("Reorder", systemImage: "arrow.up.arrow.down")
+        }
+        .disabled(columns > 1 || store.items.isEmpty)
+
+        Button {
+            store.showHidden.toggle()
+        } label: {
+            if store.showHidden {
+                Label("Hide Hidden Items", systemImage: "eye")
+            } else {
+                Label("Show Hidden Items", systemImage: "eye.slash")
+            }
+        }
+
+        Menu {
+            ForEach(reminderStore.reminderLists) { list in
+                Button {
+                    store.toggleListIncluded(list.id)
+                } label: {
+                    if store.isListIncluded(list.id) {
+                        Label(list.name, systemImage: "checkmark")
+                    } else {
+                        Text(list.name)
+                    }
+                }
+            }
+        } label: {
+            let lists = reminderStore.reminderLists
+            let shown = lists.filter { store.isListIncluded($0.id) }.count
+            Label {
+                Text("Reminder Lists")
+                Text("\(shown) of \(lists.count) shown")
+            } icon: {
+                Image(systemName: "list.bullet")
+            }
+        }
+    }
+
+    // MARK: - Actions
+
+    private func delete(_ item: CountdownItem) {
+        store.unlinkReminders(from: item.id, in: reminderStore)
+        store.delete(id: item.id)
+        path.removeAll { $0 == .own(item.id) }
+        pendingDelete = nil
+    }
+}
+
+#Preview {
+    CountdownRootView()
+        .environmentObject(CountdownStore())
+        .environmentObject(ReminderStore())
+}
