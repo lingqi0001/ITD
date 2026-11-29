@@ -157,15 +157,38 @@ struct CountdownPayload: Codable {
     private enum CodingKeys: String, CodingKey { case reminders, meta }
 }
 
-/// A read-only countdown row built from a dated, open reminder (Android importedCountdowns()).
+/// The underlying item for a read-only countdown row (Android `CountdownSource`).
+/// Keeping the source lets the UI retain a stable identity while its presentation uses the same
+/// countdown card as user-created items.
+enum CountdownImportedSource: Hashable {
+    case reminder(listId: String, reminderId: String)
+    case event(eventId: String)
+}
+
+/// A read-only countdown row built from a dated, open reminder or calendar event
+/// (Android `importedCountdowns()`).
 struct CountdownImportedItem: Identifiable, Hashable {
     static let idPrefix = "src:"
 
     let item: CountdownItem
-    let listId: String
-    let reminderId: String
+    let source: CountdownImportedSource
 
     var id: String { item.id }
+
+    var listId: String? {
+        guard case let .reminder(listId, _) = source else { return nil }
+        return listId
+    }
+
+    var reminderId: String? {
+        guard case let .reminder(_, reminderId) = source else { return nil }
+        return reminderId
+    }
+
+    var eventId: String? {
+        guard case let .event(eventId) = source else { return nil }
+        return eventId
+    }
 }
 
 /// Where a pushed countdown detail page comes from.

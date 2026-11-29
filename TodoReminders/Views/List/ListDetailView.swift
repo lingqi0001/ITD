@@ -19,6 +19,11 @@ struct ListDetailView: View {
 
     @State private var confirmClearCompleted = false
     @State private var confirmDeleteList = false
+    @State private var showSaveTemplate = false
+    @State private var templateName = ""
+    @State private var selecting = false
+    @State private var selectedIds: Set<String> = []
+    @State private var confirmDeleteSelection = false
 
     /// Draft text of each inline "New Reminder" row, keyed by section key.
     @State private var newTitles: [String: String] = [:]
@@ -40,7 +45,16 @@ struct ListDetailView: View {
 
     // MARK: - Content
 
+    @ViewBuilder
     private func content(_ list: ReminderList) -> some View {
+        if list.listType == "grocery" {
+            GroceryListView(listId: list.id)
+        } else {
+            standardContent(list)
+        }
+    }
+
+    private func standardContent(_ list: ReminderList) -> some View {
         let visible = list.sortedReminders.filter { list.showCompleted || !$0.completed }
         let sectionIds = Set(list.sections.map(\.id))
         let others = visible.filter { r in r.sectionId.map { !sectionIds.contains($0) } ?? true }
@@ -83,18 +97,55 @@ struct ListDetailView: View {
                 Color.clear.frame(width: 1, height: 1)
             }
             ToolbarItem(placement: .topBarTrailing) {
-                optionsMenu(list)
+                if selecting {
+                    Button("Done") { selecting = false; selectedIds.removeAll() }
+                } else {
+                    optionsMenu(list)
+                }
             }
             ToolbarItemGroup(placement: .bottomBar) {
-                Button {
-                    editorMode = .new(listId: listId, preset: nil)
-                } label: {
-                    Label("New Reminder", systemImage: "plus.circle.fill")
-                        .labelStyle(.titleAndIcon)
-                        .font(.body.bold())
+                if selecting {
+                    Button("Select All") { selectedIds = Set(visible.map(\.id)) }
+                    Spacer()
+                    Menu {
+                        Button {
+                            for id in selectedIds {
+                                if store.reminder(id: id)?.reminder.completed == false { store.toggleCompleted(id) }
+                            }
+                            selecting = false; selectedIds.removeAll()
+                        } label: { Label("Mark as Completed", systemImage: "checkmark.circle") }
+                        Button {
+                            for id in selectedIds {
+                                if let ref = store.reminder(id: id), !ref.reminder.flagged { store.toggleFlag(id) }
+                            }
+                            selecting = false; selectedIds.removeAll()
+                        } label: { Label("Flag", systemImage: "flag") }
+                        Menu("Move to List") {
+                            ForEach(store.reminderLists.filter { $0.id != listId }) { target in
+                                Button(target.name) {
+                                    for id in selectedIds {
+                                        if let ref = store.reminder(id: id) { store.updateReminder(ref.reminder, in: target.id) }
+                                    }
+                                    selecting = false; selectedIds.removeAll()
+                                }
+                            }
+                        }
+                        Button(role: .destructive) { confirmDeleteSelection = true } label: {
+                            Label("Delete", systemImage: "trash")
+                        }
+                    } label: { Label("Actions", systemImage: "ellipsis.circle") }
+                    .disabled(selectedIds.isEmpty)
+                } else {
+                    Button {
+                        editorMode = .new(listId: listId, preset: nil)
+                    } label: {
+                        Label("New Reminder", systemImage: "plus.circle.fill")
+                            .labelStyle(.titleAndIcon)
+                            .font(.body.bold())
+                    }
+                    .tint(list.color)
+                    Spacer()
                 }
-                .tint(list.color)
-                Spacer()
             }
         }
         .tint(list.color)
@@ -103,6 +154,18 @@ struct ListDetailView: View {
         }
         .sheet(isPresented: $showListInfo) {
             ListEditorView(listId: listId)
+        }
+        .confirmationDialog("Delete selected reminders?", isPresented: $confirmDeleteSelection, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) {
+                for id in selectedIds { store.deleteReminder(id) }
+                selecting = false; selectedIds.removeAll()
+            }
+            Button("Cancel", role: .cancel) { }
+        } message: { Text("Selected reminders will move to Recently Deleted.") }
+        .alert("Save as Template", isPresented: $showSaveTemplate) {
+            TextField("Template Name", text: $templateName)
+            Button("Cancel", role: .cancel) { }
+            Button("Save") { store.saveTemplate(from: listId, name: templateName) }
         }
         .alert("New Section", isPresented: $showAddSection) {
             TextField("Section Name", text: $newSectionTitle)
@@ -129,7 +192,7 @@ struct ListDetailView: View {
                 withAnimation { store.deleteCompleted(in: listId) }
             }
         } message: {
-            Text("This cannot be undone.")
+            Text("Completed reminders will move to Recently Deleted.")
         }
         .confirmationDialog(
             "Delete “\(list.name)”?",
@@ -188,16 +251,29 @@ struct ListDetailView: View {
         if !(section?.collapsed ?? false) {
             ForEach(reminders) { r in
                 let ref = ReminderRef(listId: list.id, reminder: r)
-                ReminderRow(ref: ref) {
-                    editorMode = .edit(reminderId: r.id)
-                }
-                .reminderRowActions(ref) {
-                    editorMode = .edit(reminderId: r.id)
+                if selecting {
+                    Button {
+                        if selectedIds.contains(r.id) { selectedIds.remove(r.id) } else { selectedIds.insert(r.id) }
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: selectedIds.contains(r.id) ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(selectedIds.contains(r.id) ? list.color : Color.secondary)
+                            Text(r.title).foregroundStyle(.primary)
+                            Spacer()
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                } else {
+                    ReminderRow(ref: ref) {
+                        editorMode = .edit(reminderId: r.id)
+                    }
+                    .reminderRowActions(ref) {
+                        editorMode = .edit(reminderId: r.id)
+                    }
                 }
             }
-            .onMove(perform: moveHandler(list, reminders: reminders))
+            .onMove(perform: selecting ? nil : moveHandler(list, reminders: reminders))
 
-            newReminderRow(list, sectionId: section?.id)
+            if !selecting { newReminderRow(list, sectionId: section?.id) }
         }
     }
 
@@ -269,10 +345,22 @@ struct ListDetailView: View {
                 Label("Show List Info", systemImage: "info.circle")
             }
             Button {
+                selecting = true
+                selectedIds.removeAll()
+            } label: {
+                Label("Select Reminders", systemImage: "checkmark.circle")
+            }
+            Button {
                 newSectionTitle = ""
                 showAddSection = true
             } label: {
                 Label("Add Section", systemImage: "rectangle.stack.badge.plus")
+            }
+            Button {
+                templateName = list.name
+                showSaveTemplate = true
+            } label: {
+                Label("Save as Template", systemImage: "doc.on.doc")
             }
 
             Menu {

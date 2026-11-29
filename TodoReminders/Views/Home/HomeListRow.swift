@@ -3,6 +3,7 @@ import SwiftUI
 /// Row label for a user list on the home screen: colored icon circle, name, incomplete count.
 struct HomeListRow: View {
     let list: ReminderList
+    @EnvironmentObject private var store: ReminderStore
 
     var body: some View {
         HStack(spacing: 12) {
@@ -11,7 +12,7 @@ struct HomeListRow: View {
                 .foregroundStyle(.primary)
                 .lineLimit(1)
             Spacer(minLength: 8)
-            Text(list.incompleteCount, format: .number)
+            Text(list.isSmartList ? store.customSmartReminders(for: list).count : list.incompleteCount, format: .number)
                 .foregroundStyle(.secondary)
         }
         .padding(.vertical, 2)

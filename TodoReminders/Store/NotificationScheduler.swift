@@ -1,12 +1,20 @@
 import Foundation
 import UserNotifications
 
+private let reminderCompleteActionIdentifier = "todo.reminder.complete"
+private let reminderSnoozeActionIdentifier = "todo.reminder.snooze"
+
 /// Schedules one local notification per reminder (next occurrence only, plus an optional
 /// early alert). Identifiers: "<reminderId>" for the due alert, "<reminderId>.early" for the early one.
 /// All entry points are synchronous fire-and-forget so the store can call them inline.
 @MainActor
 final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
     static let shared = NotificationScheduler()
+
+    private let categoryIdentifier = "todo.reminder.actions"
+    private var completeReminder: (@MainActor (String) -> Void)?
+    /// An action can arrive before SwiftUI has created and injected the store on a cold launch.
+    private var pendingCompletionIds = Set<String>()
 
     private var center: UNUserNotificationCenter { UNUserNotificationCenter.current() }
 
@@ -16,12 +24,37 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
     private override init() {
         super.init()
         UNUserNotificationCenter.current().delegate = self
+        let complete = UNNotificationAction(
+            identifier: reminderCompleteActionIdentifier,
+            title: String(localized: "Mark as Completed"),
+            options: [.foreground]
+        )
+        let snooze = UNNotificationAction(
+            identifier: reminderSnoozeActionIdentifier,
+            title: String(localized: "Snooze 9 Minutes"),
+            options: []
+        )
+        let category = UNNotificationCategory(
+            identifier: categoryIdentifier,
+            actions: [complete, snooze],
+            intentIdentifiers: [],
+            options: []
+        )
+        center.setNotificationCategories([category])
     }
 
     // MARK: - Authorization
 
     func requestAuthorization() async {
         _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
+    }
+
+    /// Connect notification actions to the app's single source of truth after it is created.
+    func configure(completeReminder: @escaping @MainActor (String) -> Void) {
+        self.completeReminder = completeReminder
+        let pending = pendingCompletionIds
+        pendingCompletionIds.removeAll()
+        pending.forEach(completeReminder)
     }
 
     // MARK: - Scheduling
@@ -36,9 +69,9 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
         let earlyMinutes = max(0, r.earlyReminderMinutes ?? 0)
         let earlyOffset = TimeInterval(earlyMinutes * 60)
 
-        // Pick the first occurrence whose earliest alert is still in the future.
+        // Keep the current due alert even when its early alert has already passed.
         var occurrence = due
-        if alertDate(for: occurrence, reminder: r, cal: cal).addingTimeInterval(-earlyOffset) <= now {
+        if alertDate(for: occurrence, reminder: r, cal: cal) <= now {
             guard let rule = r.repeatRule, rule.isActive,
                   var next = RepeatEngine.nextOccurrence(for: r, from: due, now: now) else {
                 // Not repeating: the early alert may be past but the due alert can still be ahead.
@@ -46,7 +79,7 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
                 return
             }
             var steps = 0
-            while alertDate(for: next, reminder: r, cal: cal).addingTimeInterval(-earlyOffset) <= now && steps < 8 {
+            while alertDate(for: next, reminder: r, cal: cal) <= now && steps < 8 {
                 steps += 1
                 guard let later = RepeatEngine.nextOccurrence(for: r, from: next, now: next) else { break }
                 next = later
@@ -59,7 +92,7 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
     /// Removes pending and delivered notifications (due + early) for the given reminder ids.
     func cancel(_ ids: [String]) {
         guard !ids.isEmpty else { return }
-        let all = ids.flatMap { [$0, "\($0).early"] }
+        let all = ids.flatMap { [$0, "\($0).early", "\($0).snooze"] }
         center.removePendingNotificationRequests(withIdentifiers: all)
         center.removeDeliveredNotifications(withIdentifiers: all)
     }
@@ -92,6 +125,7 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
         content.body = r.notes
         content.sound = .default
         content.threadIdentifier = "reminders"
+        content.categoryIdentifier = categoryIdentifier
         content.userInfo = ["reminderId": r.id]
         if r.urgent { content.interruptionLevel = .timeSensitive }
 
@@ -118,6 +152,50 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
+        let id = notification.request.content.userInfo["reminderId"] as? String
+        switch response.actionIdentifier {
+        case reminderCompleteActionIdentifier:
+            if let id {
+                Task { @MainActor in self.complete(id) }
+            }
+        case reminderSnoozeActionIdentifier:
+            if let id {
+                Task { @MainActor in
+                    self.scheduleSnooze(
+                        id: id,
+                        title: notification.request.content.title,
+                        body: notification.request.content.body
+                    )
+                }
+            }
+        default:
+            break
+        }
         completionHandler()
+    }
+
+    private func scheduleSnooze(id: String, title: String, body: String) {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        content.threadIdentifier = "reminders"
+        content.categoryIdentifier = categoryIdentifier
+        content.userInfo = ["reminderId": id]
+        let request = UNNotificationRequest(
+            identifier: "\(id).snooze",
+            content: content,
+            trigger: UNTimeIntervalNotificationTrigger(timeInterval: 9 * 60, repeats: false)
+        )
+        center.removePendingNotificationRequests(withIdentifiers: ["\(id).snooze"])
+        center.add(request, withCompletionHandler: nil)
+    }
+
+    private func complete(_ id: String) {
+        if let completeReminder {
+            completeReminder(id)
+        } else {
+            pendingCompletionIds.insert(id)
+        }
     }
 }

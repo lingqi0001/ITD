@@ -8,12 +8,19 @@ struct HomeView: View {
     @State private var searchText = ""
     @State private var sheet: HomeSheet?
     @State private var pendingDelete: ReminderList?
+    @State private var pendingGroupDelete: ReminderList?
+    @State private var showNewGroup = false
+    @State private var groupName = ""
 
     private enum HomeSheet: Identifiable {
         case newReminder
         case editReminder(String)
         case newList
         case listInfo(String)
+        case recentlyDeleted
+        case templates
+        case smartListEditor(String?)
+        case navigation
 
         var id: String {
             switch self {
@@ -21,14 +28,25 @@ struct HomeView: View {
             case .editReminder(let id): "edit-reminder-\(id)"
             case .newList: "new-list"
             case .listInfo(let id): "list-info-\(id)"
+            case .recentlyDeleted: "recently-deleted"
+            case .templates: "templates"
+            case .smartListEditor(let id): "smart-editor-\(id ?? "new")"
+            case .navigation: "navigation"
             }
         }
     }
 
     private let gridColumns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
 
-    /// Lists shown under "My Lists" (groups are not shown on iOS).
-    private var userLists: [ReminderList] { store.reminderLists }
+    private var userLists: [ReminderList] { store.lists.filter { !$0.isGroup } }
+    private var groups: [ReminderList] { store.lists.filter(\.isGroup) }
+    private var ungroupedLists: [ReminderList] {
+        let groupIds = Set(groups.map(\.id))
+        return userLists.filter { list in
+            guard let parent = list.parentGroupId else { return true }
+            return !groupIds.contains(parent)
+        }
+    }
 
     private var isSearching: Bool {
         !searchText.trimmingCharacters(in: .whitespaces).isEmpty
@@ -53,7 +71,12 @@ struct HomeView: View {
             .toolbar { toolbarContent }
             .navigationDestination(for: HomeRoute.self) { route in
                 switch route {
-                case .list(let id): ListDetailView(listId: id)
+                case .list(let id):
+                    if store.list(id: id)?.isSmartList == true {
+                        CustomSmartListView(listId: id)
+                    } else {
+                        ListDetailView(listId: id)
+                    }
                 case .smart(let kind): SmartListDetailView(kind: kind)
                 }
             }
@@ -80,42 +103,22 @@ struct HomeView: View {
                 .listRowBackground(Color.clear)
             }
 
-            if !userLists.isEmpty {
+            if !userLists.isEmpty || !groups.isEmpty {
                 Section("My Lists") {
-                    ForEach(userLists) { list in
-                        NavigationLink(value: HomeRoute.list(list.id)) {
-                            HomeListRow(list: list)
-                        }
-                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            Button(role: .destructive) {
-                                pendingDelete = list
-                            } label: {
-                                Label("Delete", systemImage: "trash")
+                    ForEach(ungroupedLists) { list in listRow(list) }
+                        .onMove(perform: moveUngroupedLists)
+                    ForEach(groups) { group in
+                        DisclosureGroup {
+                            ForEach(userLists.filter { $0.parentGroupId == group.id }) { list in
+                                listRow(list)
                             }
-                            Button {
-                                sheet = .listInfo(list.id)
-                            } label: {
-                                Label("Info", systemImage: "info.circle")
-                            }
-                            .tint(.gray)
+                        } label: {
+                            Label(group.name, systemImage: "folder.fill")
                         }
                         .contextMenu {
-                            Button {
-                                sheet = .listInfo(list.id)
-                            } label: {
-                                Label("Show List Info", systemImage: "info.circle")
+                            Button(role: .destructive) { pendingGroupDelete = group } label: {
+                                Label("Delete Group", systemImage: "trash")
                             }
-                            Button(role: .destructive) {
-                                pendingDelete = list
-                            } label: {
-                                Label("Delete List", systemImage: "trash")
-                            }
-                        }
-                    }
-                    .onMove(perform: moveLists)
-                    .onDelete { offsets in
-                        if let index = offsets.first, userLists.indices.contains(index) {
-                            pendingDelete = userLists[index]
                         }
                     }
                 }
@@ -123,6 +126,23 @@ struct HomeView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .alert("New Group", isPresented: $showNewGroup) {
+            TextField("Group Name", text: $groupName)
+            Button("Cancel", role: .cancel) { groupName = "" }
+            Button("Add") { store.addGroup(name: groupName); groupName = "" }
+        }
+        .confirmationDialog("Delete group?", isPresented: Binding(
+            get: { pendingGroupDelete != nil },
+            set: { if !$0 { pendingGroupDelete = nil } }
+        ), titleVisibility: .visible) {
+            Button("Delete Group", role: .destructive) {
+                if let group = pendingGroupDelete { store.deleteGroup(group.id) }
+                pendingGroupDelete = nil
+            }
+            Button("Cancel", role: .cancel) { pendingGroupDelete = nil }
+        } message: {
+            Text("Lists in this group will be kept.")
+        }
         .confirmationDialog(
             "Delete list?",
             isPresented: Binding(
@@ -138,7 +158,11 @@ struct HomeView: View {
             }
             Button("Cancel", role: .cancel) { pendingDelete = nil }
         } message: { list in
-            Text("This will delete all reminders in \"\(list.name)\". This action cannot be undone.")
+            if list.isSmartList {
+                Text("The original reminders will be kept.")
+            } else {
+                Text("Reminders in \"\(list.name)\" will move to Recently Deleted.")
+            }
         }
     }
 
@@ -146,13 +170,35 @@ struct HomeView: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button { sheet = .navigation } label: { Image(systemName: "sidebar.left") }
+                .accessibilityLabel("Show Sidebar")
+        }
         ToolbarItem(placement: .principal) {
             // Apple Reminders shows no title on the home screen; "Lists" is kept for the back button.
             Text(verbatim: "")
         }
         if !isSearching {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
                 EditButton()
+                Menu {
+                    Button { showNewGroup = true } label: {
+                        Label("New Group", systemImage: "folder.badge.plus")
+                    }
+                    Button { sheet = .recentlyDeleted } label: {
+                        Label("Recently Deleted", systemImage: "trash")
+                    }
+                    Button { sheet = .templates } label: {
+                        Label("Templates", systemImage: "doc.on.doc")
+                    }
+                    Button { sheet = .smartListEditor(nil) } label: {
+                        Label("New Smart List", systemImage: "line.3.horizontal.decrease.circle")
+                    }
+                    Divider()
+                    AppUtilityMenuItems()
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
             }
         }
         ToolbarItemGroup(placement: .bottomBar) {
@@ -163,7 +209,7 @@ struct HomeView: View {
                     .labelStyle(.titleAndIcon)
                     .fontWeight(.bold)
             }
-            .disabled(userLists.isEmpty)
+            .disabled(store.reminderLists.isEmpty)
 
             Spacer()
 
@@ -186,29 +232,63 @@ struct HomeView: View {
             ListEditorView(listId: nil)
         case .listInfo(let id):
             ListEditorView(listId: id)
+        case .recentlyDeleted:
+            RecentlyDeletedView()
+        case .templates:
+            ListTemplatesView()
+        case .smartListEditor(let id):
+            CustomSmartListEditor(listId: id)
+        case .navigation:
+            ReminderNavigationDrawer { route in
+                sheet = nil
+                path.append(route)
+            }
         }
     }
 
-    // MARK: - Reordering
-
-    /// Maps offsets in the visible (non-group) lists onto `store.lists`, which may also contain groups.
-    private func moveLists(from source: IndexSet, to destination: Int) {
-        let visible = userLists
+    private func moveUngroupedLists(from source: IndexSet, to destination: Int) {
+        let visible = ungroupedLists
         let all = store.lists
-        func fullIndex(_ visibleIndex: Int) -> Int? {
-            all.firstIndex { $0.id == visible[visibleIndex].id }
-        }
-        let fullSource = IndexSet(source.compactMap { fullIndex($0) })
-        let fullDestination: Int
+        let indices = IndexSet(source.compactMap { offset in
+            all.firstIndex(where: { $0.id == visible[offset].id })
+        })
+        let target: Int
         if destination < visible.count {
-            fullDestination = fullIndex(destination) ?? all.count
-        } else if let last = visible.indices.last, let lastFull = fullIndex(last) {
-            fullDestination = lastFull + 1
-        } else {
-            fullDestination = all.count
-        }
-        store.moveLists(from: fullSource, to: fullDestination)
+            target = all.firstIndex(where: { $0.id == visible[destination].id }) ?? all.count
+        } else if let last = visible.last, let index = all.firstIndex(where: { $0.id == last.id }) {
+            target = index + 1
+        } else { target = all.count }
+        store.moveLists(from: indices, to: target)
     }
+
+    private func listRow(_ list: ReminderList) -> some View {
+        NavigationLink(value: HomeRoute.list(list.id)) { HomeListRow(list: list) }
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                Button(role: .destructive) { pendingDelete = list } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+                Button { sheet = list.isSmartList ? .smartListEditor(list.id) : .listInfo(list.id) } label: {
+                    Label("Info", systemImage: "info.circle")
+                }.tint(.gray)
+            }
+            .contextMenu {
+                Button { sheet = list.isSmartList ? .smartListEditor(list.id) : .listInfo(list.id) } label: {
+                    Label("Show List Info", systemImage: "info.circle")
+                }
+                if !groups.isEmpty {
+                    Menu("Move to Group") {
+                        Button("None") { store.moveList(list.id, toGroup: nil) }
+                        ForEach(groups) { group in
+                            Button(group.name) { store.moveList(list.id, toGroup: group.id) }
+                        }
+                    }
+                }
+                Button(role: .destructive) { pendingDelete = list } label: {
+                    Label("Delete List", systemImage: "trash")
+                }
+            }
+    }
+
 }
 
 #Preview {

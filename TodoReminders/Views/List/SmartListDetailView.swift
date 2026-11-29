@@ -103,7 +103,7 @@ struct SmartListDetailView: View {
                 }
             }
         } message: {
-            Text("This cannot be undone.")
+            Text("Completed reminders will move to Recently Deleted.")
         }
     }
 

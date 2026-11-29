@@ -9,10 +9,10 @@ import AudioToolbox
 struct TimerRootView: View {
     @EnvironmentObject private var store: TimerStore
     @Environment(\.colorScheme) private var colorScheme
-    @State private var showSkin = false
     @State private var presetRequest: TimerPresetRequest?
     @State private var sequenceRequest: IntervalEditorRequest?
     @State private var path: [String] = []
+    @State private var isFullscreen = false
 
     var body: some View {
         let dark = colorScheme == .dark
@@ -49,7 +49,7 @@ struct TimerRootView: View {
                         }
                     }
                     .pickerStyle(.segmented)
-                    .frame(width: 300)
+                    .frame(maxWidth: 250)
                 }
                 ToolbarItem(placement: .topBarLeading) {
                     if store.mode == .interval && !store.interval.active {
@@ -62,8 +62,16 @@ struct TimerRootView: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showSkin = true } label: { Image(systemName: "paintpalette") }
-                        .accessibilityLabel("Skin")
+                    Menu {
+                        Button {
+                            isFullscreen = true
+                        } label: {
+                            Label("Enter Full Screen", systemImage: "arrow.up.left.and.arrow.down.right")
+                        }
+                        .disabled(store.mode == .interval && !store.interval.active)
+                        AppUtilityMenuItems()
+                    } label: { Image(systemName: "ellipsis.circle") }
+                        .accessibilityLabel("Options")
                 }
             }
             .navigationDestination(for: String.self) { id in
@@ -71,10 +79,6 @@ struct TimerRootView: View {
             }
         }
         .tint(palette.navTint)
-        .sheet(isPresented: $showSkin) {
-            TimerSkinSheet()
-                .environmentObject(store)
-        }
         .sheet(item: $presetRequest) { req in
             TimerPresetEditor(
                 original: req.preset, isNew: req.isNew,
@@ -92,6 +96,10 @@ struct TimerRootView: View {
                     path.removeAll()
                 }
             )
+        }
+        .fullScreenCover(isPresented: $isFullscreen) {
+            TimerFullscreenView(onDismiss: { isFullscreen = false })
+                .environmentObject(store)
         }
         .alert("Timer", isPresented: $store.doneAlertPending) {
             Button("Repeat") { store.startCountdown() }
@@ -124,6 +132,55 @@ struct TimerRootView: View {
         .onChange(of: store.keepScreenOn, initial: true) { _, on in
             UIApplication.shared.isIdleTimerDisabled = on
         }
+        // A shortcut may opt into Android's auto-fullscreen behaviour. Only enter after
+        // the run has actually begun, so choosing a non-starting preset remains editable.
+        .onChange(of: store.phase) { _, phase in
+            guard phase == .running, store.activePreset?.autoFullscreen == true else { return }
+            isFullscreen = true
+        }
+    }
+}
+
+/// A native full-screen presentation that keeps the same state and controls while
+/// removing navigation chrome; the Close button deliberately remains discoverable.
+@MainActor
+private struct TimerFullscreenView: View {
+    @EnvironmentObject private var store: TimerStore
+    @Environment(\.colorScheme) private var colorScheme
+    let onDismiss: () -> Void
+
+    var body: some View {
+        let dark = colorScheme == .dark
+        let palette = store.palette
+        let pageColor = TimerChrome.pageColor(dark: dark)
+        ZStack(alignment: .topTrailing) {
+            TimerPageBackground(palette: palette, dark: dark)
+            Group {
+                switch store.mode {
+                case .countdown:
+                    CountdownPage(palette: palette, pageColor: pageColor, dark: dark, onAddPreset: {}, onEditPreset: { _ in })
+                case .stopwatch:
+                    StopwatchPage(palette: TimerPalettes.palette(id: store.paletteId), pageColor: pageColor, dark: dark)
+                case .interval:
+                    IntervalModePage(palette: TimerPalettes.palette(id: store.paletteId), pageColor: pageColor, dark: dark, onEdit: { _ in })
+                }
+            }
+            .padding(.top, 24)
+            Button(action: onDismiss) {
+                Image(systemName: "xmark")
+                    .font(.headline.weight(.semibold))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.primary)
+            .reminderGlass(cornerRadius: 22)
+            .padding(.top, 18)
+            .padding(.trailing, 20)
+            .accessibilityLabel("Exit Full Screen")
+        }
+        .ignoresSafeArea()
+        .persistentSystemOverlays(.hidden)
     }
 }
 
@@ -335,7 +392,7 @@ private struct TimerPresetStrip: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .background(.regularMaterial, in: Capsule())
+        .reminderGlass(cornerRadius: 28)
     }
 }
 
@@ -395,6 +452,10 @@ struct TimerPresetEditor: View {
                 }
                 Section {
                     Toggle("Start Immediately", isOn: $draft.startsImmediately)
+                    Toggle("Open Full Screen Automatically", isOn: Binding(
+                        get: { draft.autoFullscreen ?? false },
+                        set: { draft.autoFullscreen = $0 ? true : nil }
+                    ))
                     Toggle("Keep Screen On", isOn: $draft.keepScreenOn)
                     Toggle("Use Current Skin", isOn: $useSkin)
                 } footer: {

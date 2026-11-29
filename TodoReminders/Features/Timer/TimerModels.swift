@@ -488,6 +488,9 @@ struct TimerPreset: Identifiable, Codable, Equatable, Hashable {
     var seconds: Int = 25 * 60
     var icon: String = "timer"
     var startsImmediately: Bool = true
+    /// Opens the live countdown without navigation chrome, matching Android's shortcut behaviour.
+    /// Optional so existing saved shortcuts decode as `false` rather than changing their behaviour.
+    var autoFullscreen: Bool? = nil
     var keepScreenOn: Bool = false
     var paletteId: String? = nil
     var dialStyleId: String? = nil

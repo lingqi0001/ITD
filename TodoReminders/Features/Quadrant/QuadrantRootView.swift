@@ -55,6 +55,8 @@ private struct QuadrantOverview: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     QuadrantOptionsMenuContent(onSelect: nil)
+                    Divider()
+                    AppUtilityMenuItems()
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
@@ -116,6 +118,11 @@ private struct QuadrantCard: View {
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, minHeight: 144, maxHeight: .infinity, alignment: .top)
         .background(shape.fill(highlighted ? quadrant.accent.opacity(0.25) : Color(.secondarySystemGroupedBackground)))
+        // Use the system Liquid Glass material on iOS 26, with the shared
+        // material fallback on iOS 17–25. The card's coloured drag state is
+        // deliberately kept underneath so moving work between quadrants stays
+        // as legible as it is on Android.
+        .reminderGlass(cornerRadius: 20)
         .contentShape(shape)
         .onTapGesture(perform: onOpen)
         .dropDestination(for: String.self) { ids, _ in
@@ -240,7 +247,7 @@ private struct QuadrantDragPreview: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .reminderGlass(cornerRadius: 12)
     }
 }
 

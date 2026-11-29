@@ -61,6 +61,23 @@ struct ReminderRow: View {
                         .foregroundStyle(.blue)
                         .lineLimit(1)
                 }
+                if !reminder.imageUris.isEmpty {
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 6) {
+                            ForEach(Array(reminder.imageUris.prefix(5).enumerated()), id: \.offset) { entry in
+                                if let image = ReminderAttachments.image(for: entry.element) {
+                                    Image(uiImage: image).resizable().scaledToFill()
+                                        .frame(width: 64, height: 64).clipped()
+                                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                                } else {
+                                    Image(systemName: "photo.badge.exclamationmark")
+                                        .frame(width: 64, height: 64)
+                                        .background(Color(.secondarySystemFill), in: RoundedRectangle(cornerRadius: 8))
+                                }
+                            }
+                        }
+                    }.padding(.top, 4)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 

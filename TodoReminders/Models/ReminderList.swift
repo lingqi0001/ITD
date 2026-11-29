@@ -49,6 +49,10 @@ struct ReminderList: Codable, Identifiable, Equatable, Hashable {
     var ascending: Bool = true
     var isGroup: Bool = false
     var parentGroupId: String? = nil
+    var templateId: String? = nil
+    var listType: String = "standard"
+    var smartFilters: CustomSmartFilters? = nil
+    var isSmartList: Bool { listType == "smart_list" }
 
     init(id: String = UUID().uuidString, name: String, colorArgb: UInt32 = ListPalette.defaultArgb, icon: String = "list.bullet") {
         self.id = id; self.name = name; self.colorArgb = colorArgb; self.icon = icon
@@ -90,6 +94,9 @@ struct ReminderList: Codable, Identifiable, Equatable, Hashable {
         ascending = (try? c.decode(Bool.self, forKey: .ascending)) ?? true
         isGroup = (try? c.decode(Bool.self, forKey: .isGroup)) ?? false
         parentGroupId = try? c.decodeIfPresent(String.self, forKey: .parentGroupId)
+        templateId = try? c.decodeIfPresent(String.self, forKey: .templateId)
+        listType = (try? c.decode(String.self, forKey: .listType)) ?? "standard"
+        smartFilters = try? c.decodeIfPresent(CustomSmartFilters.self, forKey: .smartFilters)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -106,10 +113,13 @@ struct ReminderList: Codable, Identifiable, Equatable, Hashable {
         try c.encode(ascending, forKey: .ascending)
         try c.encode(isGroup, forKey: .isGroup)
         try c.encodeIfPresent(parentGroupId, forKey: .parentGroupId)
+        try c.encodeIfPresent(templateId, forKey: .templateId)
+        try c.encode(listType, forKey: .listType)
+        try c.encodeIfPresent(smartFilters, forKey: .smartFilters)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, color, icon, reminders, sections, showCompleted, sort, ascending, isGroup, parentGroupId
+        case id, name, color, icon, reminders, sections, showCompleted, sort, ascending, isGroup, parentGroupId, templateId, listType, smartFilters
     }
 }
 

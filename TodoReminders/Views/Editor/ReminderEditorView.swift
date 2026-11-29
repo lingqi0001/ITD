@@ -1,4 +1,6 @@
 import SwiftUI
+import PhotosUI
+import UIKit
 
 /// Apple Reminders style "New Reminder" / "Details" sheet. Self-contained: owns its NavigationStack,
 /// edits a local draft and only writes to the store on Add / Done.
@@ -28,6 +30,10 @@ struct ReminderEditorView: View {
     @State private var finished = false
     @State private var showDiscardDialog = false
     @State private var showDeleteDialog = false
+    @State private var selectedPhotos: [PhotosPickerItem] = []
+    @State private var pendingPhotos: [Data] = []
+    @State private var importingPhotos = false
+    @State private var photoError = false
     @FocusState private var titleFocused: Bool
 
     init(mode: Mode) {
@@ -49,10 +55,10 @@ struct ReminderEditorView: View {
         return false
     }
 
-    private var isDirty: Bool { draft != baseline || listId != baselineListId }
+    private var isDirty: Bool { draft != baseline || listId != baselineListId || !pendingPhotos.isEmpty }
 
     private var canSave: Bool {
-        !draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && store.list(id: listId) != nil
+        !draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && store.list(id: listId) != nil && !importingPhotos
     }
 
     private var selectedList: ReminderList? { store.list(id: listId) }
@@ -76,6 +82,7 @@ struct ReminderEditorView: View {
                 }
 
                 organizationSection
+                photosSection
 
                 if !isNew {
                     SubtasksSection(subtasks: $draft.subtasks)
@@ -104,6 +111,11 @@ struct ReminderEditorView: View {
                 }
                 Button("Keep Editing", role: .cancel) {}
             }
+            .alert("Unable to Add Photos", isPresented: $photoError) {
+                Button("OK", role: .cancel) { }
+            } message: {
+                Text("Some photos could not be loaded or saved. Please try again.")
+            }
         }
         .interactiveDismissDisabled(isDirty)
         .onAppear(perform: load)
@@ -123,6 +135,70 @@ struct ReminderEditorView: View {
     }
 
     // MARK: - Sections
+
+    private var photosSection: some View {
+        Section("Images") {
+            PhotosPicker(selection: $selectedPhotos, maxSelectionCount: 10, matching: .images) {
+                Label("Add Photos", systemImage: "photo.badge.plus")
+            }
+            .disabled(importingPhotos)
+            .onChange(of: selectedPhotos) { _, items in
+                guard !items.isEmpty else { return }
+                importingPhotos = true
+                Task {
+                    var failed = false
+                    for item in items {
+                        if let data = try? await item.loadTransferable(type: Data.self), UIImage(data: data) != nil {
+                            pendingPhotos.append(data)
+                        } else { failed = true }
+                    }
+                    selectedPhotos = []
+                    importingPhotos = false
+                    if failed { photoError = true }
+                }
+            }
+            if importingPhotos { ProgressView() }
+            if !draft.imageUris.isEmpty || !pendingPhotos.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 10) {
+                        ForEach(Array(draft.imageUris.enumerated()), id: \.offset) { entry in
+                            photoTile(ReminderAttachments.image(for: entry.element)) {
+                                draft.imageUris.remove(at: entry.offset)
+                            }
+                        }
+                        ForEach(pendingPhotos.indices, id: \.self) { index in
+                            photoTile(UIImage(data: pendingPhotos[index])) {
+                                pendingPhotos.remove(at: index)
+                            }
+                        }
+                    }.padding(.vertical, 4)
+                }
+            }
+        }
+    }
+
+    private func photoTile(_ image: UIImage?, remove: @escaping () -> Void) -> some View {
+        ZStack(alignment: .topTrailing) {
+            Group {
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else {
+                    Image(systemName: "photo.badge.exclamationmark")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Color(.secondarySystemFill))
+                }
+            }
+            .frame(width: 88, height: 88).clipped()
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            Button(action: remove) {
+                Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette)
+                    .foregroundStyle(.white, .black.opacity(0.65))
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Remove Photo")
+            .padding(4)
+        }
+    }
 
     private var textSection: some View {
         Section {
@@ -280,7 +356,13 @@ struct ReminderEditorView: View {
 
     private func save() {
         guard canSave else { return }
-        let reminder = normalized()
+        var reminder = normalized()
+        do {
+            reminder.imageUris.append(contentsOf: try ReminderAttachments.save(pendingPhotos))
+        } catch {
+            photoError = true
+            return
+        }
         switch mode {
         case .new:
             store.addReminder(reminder, to: listId)
@@ -685,6 +767,10 @@ private struct ReminderDetailFields: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
             }
+        } footer: {
+            if draft.locationEnabled {
+                Text("Location alerts are not yet available. This location is saved for reference.")
+            }
         }
     }
 
@@ -728,7 +814,7 @@ private struct ReminderDetailFields: View {
             }
         } footer: {
             if draft.whenMessagingEnabled {
-                Text("You will be reminded the next time you chat with this person.")
+                Text("Messaging alerts are not available on this device. The contact name is saved for reference.")
             }
         }
     }

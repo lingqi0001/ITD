@@ -14,6 +14,10 @@ final class CountdownStore: ObservableObject {
     @Published private(set) var pinnedImportedIds: Set<String> = []
     /// Reminder lists excluded from the "From Reminders" section (Android source_lists_off).
     @Published private(set) var excludedListIds: Set<String> = []
+    /// Calendars excluded from the imported source section (Android source_calendars_off).
+    @Published private(set) var excludedCalendarIds: Set<String> = []
+    /// Calendars explicitly included even when subscriptions/holiday calendars are excluded by default.
+    @Published private(set) var includedCalendarIds: Set<String> = []
     /// Show hidden rows too (Android "showHidden").
     @Published var showHidden: Bool = false {
         didSet { defaults.set(showHidden, forKey: Keys.showHidden) }
@@ -28,6 +32,8 @@ final class CountdownStore: ObservableObject {
         static let pinnedImported = "countdown.pinnedImported"
         static let showHidden = "countdown.showHidden"
         static let listsOff = "countdown.sourceListsOff"
+        static let calendarsOff = "countdown.sourceCalendarsOff"
+        static let calendarsOn = "countdown.sourceCalendarsOn"
     }
 
     /// How far ahead the page looks for dated reminders (Android IMPORT_HORIZON_MILLIS).
@@ -40,6 +46,8 @@ final class CountdownStore: ObservableObject {
         hiddenIds = Set(defaults.stringArray(forKey: Keys.hidden) ?? [])
         pinnedImportedIds = Set(defaults.stringArray(forKey: Keys.pinnedImported) ?? [])
         excludedListIds = Set(defaults.stringArray(forKey: Keys.listsOff) ?? [])
+        excludedCalendarIds = Set(defaults.stringArray(forKey: Keys.calendarsOff) ?? [])
+        includedCalendarIds = Set(defaults.stringArray(forKey: Keys.calendarsOn) ?? [])
         showHidden = defaults.bool(forKey: Keys.showHidden)
         load()
         items.forEach { NotificationScheduler.shared.schedule($0.reminder) }
@@ -72,12 +80,24 @@ final class CountdownStore: ObservableObject {
 
     func isListIncluded(_ listId: String) -> Bool { !excludedListIds.contains(listId) }
 
-    /// Upcoming dated, open reminders from the included lists as read-only rows, soonest first.
+    /// Subscribed and holiday calendars are off by default, matching Android SourceFilter.
+    func isCalendarIncluded(_ calendar: EventCalendar) -> Bool {
+        if includedCalendarIds.contains(calendar.id) { return true }
+        if excludedCalendarIds.contains(calendar.id) { return false }
+        return !calendar.isExcludedFromCountdownByDefault
+    }
+
+    /// Upcoming dated, open reminders and calendar events from included sources, soonest first.
     /// Reminders already linked to a countdown are left out (they show inside that countdown).
-    func importedItems(from lists: [ReminderList], now: Date = Date()) -> [CountdownImportedItem] {
+    func importedItems(
+        from lists: [ReminderList],
+        events: [CalendarEvent] = [],
+        calendars: [EventCalendar] = [],
+        now: Date = Date()
+    ) -> [CountdownImportedItem] {
         let horizon = now.addingTimeInterval(Self.importHorizon)
         var out: [(Date, CountdownImportedItem)] = []
-        for list in lists where !list.isGroup && isListIncluded(list.id) {
+        for list in lists where !list.isGroup && !list.isSmartList && isListIncluded(list.id) {
             for r in list.reminders {
                 guard !r.completed, r.dateEnabled, r.dueAt != nil, r.countdownId == nil else { continue }
                 var copy = r
@@ -91,15 +111,37 @@ final class CountdownStore: ObservableObject {
                 )
                 guard let target = item.targetDate(now: now), target <= horizon else { continue }
                 if !showHidden && hiddenIds.contains(id) { continue }
-                out.append((target, CountdownImportedItem(item: item, listId: list.id, reminderId: r.id)))
+                out.append((target, CountdownImportedItem(item: item, source: .reminder(listId: list.id, reminderId: r.id))))
             }
+        }
+        let calendarById = Dictionary(uniqueKeysWithValues: calendars.map { ($0.id, $0) })
+        for event in events {
+            guard let calendar = calendarById[event.calendarId], calendar.isVisible,
+                  isCalendarIncluded(calendar) else { continue }
+            var reminder = Reminder(title: event.title)
+            reminder.notes = event.notes
+            reminder.url = event.url
+            reminder.dateEnabled = true
+            reminder.timeEnabled = !event.allDay
+            reminder.dueAt = event.startAt
+            reminder.timeZoneId = event.timeZoneId
+            reminder.repeatRule = event.repeatRule
+            reminder.id = "\(CountdownImportedItem.idPrefix)e:\(event.id)"
+            let item = CountdownItem(
+                reminder: reminder,
+                icon: "calendar",
+                colorArgb: calendar.colorArgb
+            )
+            guard let target = item.targetDate(now: now), target <= horizon else { continue }
+            if !showHidden && hiddenIds.contains(item.id) { continue }
+            out.append((target, CountdownImportedItem(item: item, source: .event(eventId: event.id))))
         }
         return out.sorted { $0.0 < $1.0 }.map(\.1)
     }
 
     /// Reminders linked to a countdown (Reminder.countdownId), open first, then by due date.
     func linkedReminders(for countdownId: String, in lists: [ReminderList]) -> [ReminderRef] {
-        lists.filter { !$0.isGroup }
+        lists.filter { !$0.isGroup && !$0.isSmartList }
             .flatMap { l in l.reminders.filter { $0.countdownId == countdownId }.map { ReminderRef(listId: l.id, reminder: $0) } }
             .sorted { a, b in
                 if a.reminder.completed != b.reminder.completed { return !a.reminder.completed }
@@ -243,6 +285,19 @@ final class CountdownStore: ObservableObject {
         saveSet(excludedListIds, Keys.listsOff)
     }
 
+    func toggleCalendarIncluded(_ calendar: EventCalendar) {
+        let shouldInclude = !isCalendarIncluded(calendar)
+        includedCalendarIds.remove(calendar.id)
+        excludedCalendarIds.remove(calendar.id)
+        if shouldInclude {
+            includedCalendarIds.insert(calendar.id)
+        } else {
+            excludedCalendarIds.insert(calendar.id)
+        }
+        saveSet(excludedCalendarIds, Keys.calendarsOff)
+        saveSet(includedCalendarIds, Keys.calendarsOn)
+    }
+
     // MARK: - Backup / interchange
 
     /// The countdowns.json payload (same JSON as Android CountdownStore.serializeItems()).
@@ -297,6 +352,14 @@ final class CountdownStore: ObservableObject {
             guard let data = try? encoder.encode(snapshot), !Task.isCancelled else { return }
             try? data.write(to: url, options: .atomic)
         }
+    }
+}
+
+private extension EventCalendar {
+    /// Mirrors Android `TodoCalendar.isExcludedByDefault()` for countdown source filtering.
+    var isExcludedFromCountdownByDefault: Bool {
+        let holidayWords = ["holiday", "holidays", "节假日", "假日", "节日", "假期", "法定"]
+        return isSubscription || holidayWords.contains { name.localizedCaseInsensitiveContains($0) }
     }
 }
 

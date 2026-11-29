@@ -7,6 +7,7 @@ struct CountdownItemDetailView: View {
 
     @EnvironmentObject private var store: CountdownStore
     @EnvironmentObject private var reminderStore: ReminderStore
+    @EnvironmentObject private var calendarStore: CalendarStore
     @Environment(\.displayScale) private var displayScale
 
     @State private var now = Date()
@@ -20,7 +21,12 @@ struct CountdownItemDetailView: View {
         case .own(let id):
             return store.item(id: id)
         case .imported(let id):
-            return store.importedItems(from: reminderStore.lists, now: now).first { $0.id == id }?.item
+            return store.importedItems(
+                from: reminderStore.lists,
+                events: calendarStore.events,
+                calendars: calendarStore.calendars,
+                now: now
+            ).first { $0.id == id }?.item
         }
     }
 
@@ -385,6 +391,13 @@ struct CountdownInfoSheet: View {
             } else {
                 ForEach(linked) { ref in
                     linkedRow(ref)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button(role: .destructive) {
+                                unlink(ref)
+                            } label: {
+                                Label("Unlink", systemImage: "link.slash")
+                            }
+                        }
                 }
             }
         } header: {
@@ -416,6 +429,15 @@ struct CountdownInfoSheet: View {
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
+    }
+
+    /// Android exposes this action in each linked reminder's detail card.  Keeping the reminder
+    /// itself intact is important: only its relation to this countdown is removed.
+    private func unlink(_ ref: ReminderRef) {
+        var reminder = ref.reminder
+        guard reminder.countdownId == item.id else { return }
+        reminder.countdownId = nil
+        reminderStore.updateReminder(reminder, in: ref.listId)
     }
 }
 
@@ -454,4 +476,5 @@ private struct CountdownInfoTextRow: View {
     return CountdownInfoSheet(item: CountdownItem(reminder: r, icon: "graduationcap.fill"))
         .environmentObject(CountdownStore())
         .environmentObject(ReminderStore())
+        .environmentObject(CalendarStore(preview: false))
 }

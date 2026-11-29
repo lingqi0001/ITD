@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Apple Reminders "New List" / "List Info" sheet (port of Android NewListSheet, standard lists only).
+/// Apple Reminders "New List" / "List Info" sheet, including the Android grocery-list type.
 struct ListEditorView: View {
     let listId: String?
 
@@ -10,6 +10,7 @@ struct ListEditorView: View {
     @State private var name: String = ""
     @State private var colorArgb: UInt32 = ListPalette.defaultArgb
     @State private var icon: String = "list.bullet"
+    @State private var listType = "standard"
     @State private var sections: [ListSection] = []
     @State private var originalSections: [ListSection] = []
     @State private var isGroup = false
@@ -32,9 +33,10 @@ struct ListEditorView: View {
         NavigationStack {
             Form {
                 headerSection
+                if !isGroup { listTypeSection }
                 colorSection
                 iconSection
-                if isEditing && !isGroup {
+                if isEditing && !isGroup && listType == "standard" {
                     sectionsSection
                 }
             }
@@ -105,6 +107,20 @@ struct ListEditorView: View {
     }
 
     // MARK: - Colors
+
+    private var listTypeSection: some View {
+        Section {
+            Picker("List Type", selection: $listType) {
+                Text("Standard").tag("standard")
+                Text("Grocery").tag("grocery")
+            }
+            .pickerStyle(.segmented)
+        } footer: {
+            if listType == "grocery" {
+                Text("Grocery items are automatically grouped by aisle.")
+            }
+        }
+    }
 
     private var colorSection: some View {
         Section {
@@ -203,6 +219,7 @@ struct ListEditorView: View {
             name = list.name
             colorArgb = list.colorArgb
             icon = list.icon
+            listType = list.listType == "grocery" ? "grocery" : "standard"
             sections = list.sections
             originalSections = list.sections
             isGroup = list.isGroup
@@ -216,12 +233,12 @@ struct ListEditorView: View {
         guard !finalName.isEmpty else { return }
 
         guard let listId, store.list(id: listId) != nil else {
-            store.addList(name: finalName, colorArgb: colorArgb, icon: icon)
+            store.addList(name: finalName, colorArgb: colorArgb, icon: icon, listType: listType)
             dismiss()
             return
         }
 
-        if !isGroup {
+        if !isGroup && listType == "standard" {
             applySectionChanges(listId: listId)
         }
 
@@ -230,6 +247,7 @@ struct ListEditorView: View {
             list.name = finalName
             list.colorArgb = colorArgb
             list.icon = icon
+            list.listType = listType
             store.updateList(list)
         }
         dismiss()

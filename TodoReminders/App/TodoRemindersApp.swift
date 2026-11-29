@@ -32,25 +32,50 @@ enum HomeRoute: Hashable {
 
 /// App sections. Each root view owns its own NavigationStack.
 struct RootTabView: View {
+    @EnvironmentObject private var store: ReminderStore
     @SceneStorage("rootTab") private var tab = "reminders"
+    @AppStorage("app.appearance") private var appearance = "system"
+    @AppStorage("navigation.calendar") private var showCalendar = true
+    @AppStorage("navigation.countdown") private var showCountdown = true
+    @AppStorage("navigation.quadrant") private var showQuadrant = true
+    @AppStorage("navigation.timer") private var showTimer = true
+    @State private var utility: AppUtility?
 
     var body: some View {
         TabView(selection: $tab) {
             HomeView()
                 .tabItem { Label("Reminders", systemImage: "checklist") }
                 .tag("reminders")
-            CalendarRootView()
-                .tabItem { Label("Calendar", systemImage: "calendar") }
-                .tag("calendar")
-            CountdownRootView()
-                .tabItem { Label("Countdown", systemImage: "hourglass") }
-                .tag("countdown")
-            QuadrantRootView()
-                .tabItem { Label("Quadrant", systemImage: "square.grid.2x2") }
-                .tag("quadrant")
-            TimerRootView()
-                .tabItem { Label("Timer", systemImage: "timer") }
-                .tag("timer")
+            if showCalendar {
+                CalendarRootView().tabItem { Label("Calendar", systemImage: "calendar") }.tag("calendar")
+            }
+            if showCountdown {
+                CountdownRootView().tabItem { Label("Countdown", systemImage: "hourglass") }.tag("countdown")
+            }
+            if showQuadrant {
+                QuadrantRootView().tabItem { Label("Quadrant", systemImage: "square.grid.2x2") }.tag("quadrant")
+            }
+            if showTimer {
+                TimerRootView().tabItem { Label("Timer", systemImage: "timer") }.tag("timer")
+            }
+        }
+        .environment(\.openAppUtility, { utility = $0 })
+        .task {
+            NotificationScheduler.shared.configure { reminderId in
+                store.toggleCompleted(reminderId)
+            }
+        }
+        .preferredColorScheme(appearance == "light" ? .light : (appearance == "dark" ? .dark : nil))
+        .onChange(of: showCalendar, initial: true) { _, shown in if !shown && tab == "calendar" { tab = "reminders" } }
+        .onChange(of: showCountdown, initial: true) { _, shown in if !shown && tab == "countdown" { tab = "reminders" } }
+        .onChange(of: showQuadrant, initial: true) { _, shown in if !shown && tab == "quadrant" { tab = "reminders" } }
+        .onChange(of: showTimer, initial: true) { _, shown in if !shown && tab == "timer" { tab = "reminders" } }
+        .sheet(item: $utility) { item in
+            switch item {
+            case .settings: AppSettingsSheet()
+            case .sync: AppSyncSheet()
+            case .timerSkin: TimerSkinSheet()
+            }
         }
     }
 }

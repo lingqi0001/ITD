@@ -3,7 +3,30 @@ import SwiftUI
 /// Calendar tab (port of Android TodoCalendarScreen): a scrolling month grid like Apple
 /// Calendar, a day timeline pushed for a tapped date, an upcoming list mode and search.
 struct CalendarRootView: View {
-    enum DisplayMode: String { case month, list }
+    /// Mirrors Android's calendar mode picker.  The former port exposed only the
+    /// month and agenda modes even though the Android tab also supports week and
+    /// year navigation.
+    enum DisplayMode: String, CaseIterable {
+        case month, week, year, list
+
+        var title: LocalizedStringKey {
+            switch self {
+            case .month: "Month"
+            case .week: "Week"
+            case .year: "Year"
+            case .list: "List"
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .month: "calendar"
+            case .week: "rectangle.split.3x1"
+            case .year: "calendar.badge.clock"
+            case .list: "list.bullet"
+            }
+        }
+    }
 
     @EnvironmentObject private var calendarStore: CalendarStore
     @EnvironmentObject private var reminderStore: ReminderStore
@@ -31,6 +54,17 @@ struct CalendarRootView: View {
                         selectedDate = day
                         path.append(.day(day))
                     }
+                case .week:
+                    CalendarWeekOverview(selectedDate: selectedDate) { day in
+                        selectedDate = day
+                        path.append(.day(day))
+                    }
+                case .year:
+                    CalendarYearOverview(selectedDate: selectedDate) { day in
+                        selectedDate = day
+                        visibleMonth = monthOffset(for: day)
+                        withAnimation { modeRaw = DisplayMode.month.rawValue }
+                    }
                 case .list:
                     CalendarAgendaList(startDate: selectedDate, sheet: $sheet)
                 }
@@ -55,20 +89,44 @@ struct CalendarRootView: View {
     }
 
     private var title: String {
-        guard mode == .month else { return String(localized: "Upcoming") }
-        let month = CalendarDateMath.addMonths(visibleMonth ?? 0, to: CalendarDateMath.startOfMonth(Date()))
-        return month.formatted(.dateTime.year())
+        switch mode {
+        case .month:
+            let month = CalendarDateMath.addMonths(visibleMonth ?? 0, to: CalendarDateMath.startOfMonth(Date()))
+            return month.formatted(.dateTime.year())
+        case .week:
+            return String(localized: "Week")
+        case .year:
+            return selectedDate.formatted(.dateTime.year())
+        case .list:
+            return String(localized: "Upcoming")
+        }
+    }
+
+    private func monthOffset(for date: Date) -> Int {
+        let now = CalendarDateMath.startOfMonth(Date())
+        let target = CalendarDateMath.startOfMonth(date)
+        return Calendar.current.dateComponents([.month], from: now, to: target).month ?? 0
     }
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
-            Button {
-                withAnimation { modeRaw = (mode == .month ? DisplayMode.list : DisplayMode.month).rawValue }
+            Menu {
+                AppUtilityMenuItems()
             } label: {
-                Image(systemName: mode == .month ? "list.bullet.below.rectangle" : "calendar")
+                Image(systemName: "ellipsis.circle")
             }
-            .accessibilityLabel(mode == .month ? Text("List") : Text("Month"))
+            .accessibilityLabel("Options")
+            Menu {
+                Picker("View", selection: $modeRaw) {
+                    ForEach(DisplayMode.allCases, id: \.rawValue) { displayMode in
+                        Label(displayMode.title, systemImage: displayMode.symbol).tag(displayMode.rawValue)
+                    }
+                }
+            } label: {
+                Image(systemName: mode.symbol)
+            }
+            .accessibilityLabel(Text("Calendar View"))
 
             Button {
                 path.append(.search)
@@ -109,6 +167,156 @@ struct CalendarRootView: View {
     }
 }
 
+// MARK: - Week and year navigation
+
+/// A native, compact weekly overview. Tapping a day keeps the same destination
+/// used by the month grid, so events, reminders and editing all remain in one
+/// place instead of introducing a second timeline implementation.
+private struct CalendarWeekOverview: View {
+    @EnvironmentObject private var calendarStore: CalendarStore
+    @EnvironmentObject private var reminderStore: ReminderStore
+
+    let selectedDate: Date
+    let onSelect: (Date) -> Void
+
+    private var weekDays: [Date] {
+        let cal = Calendar.current
+        let start = cal.dateInterval(of: .weekOfYear, for: selectedDate)?.start
+            ?? cal.startOfDay(for: selectedDate)
+        return (0..<7).compactMap { cal.date(byAdding: .day, value: $0, to: start) }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(selectedDate.formatted(.dateTime.month(.wide).year()))
+                    .font(.title2.weight(.bold))
+                    .padding(.horizontal, 20)
+                    .padding(.top, 12)
+
+                ForEach(weekDays, id: \.self) { day in
+                    let items = itemCount(on: day)
+                    Button { onSelect(day) } label: {
+                        HStack(spacing: 14) {
+                            VStack(spacing: 2) {
+                                Text(day.formatted(.dateTime.weekday(.short)))
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                Text(day.formatted(.dateTime.day()))
+                                    .font(.title3.weight(.bold))
+                                    .foregroundStyle(Calendar.current.isDateInToday(day) ? .white : .primary)
+                                    .frame(width: 38, height: 38)
+                                    .background {
+                                        Circle().fill(Calendar.current.isDateInToday(day) ? CalendarColors.todayRed : Color.clear)
+                                    }
+                            }
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(items == 0 ? String(localized: "No Events") : String(localized: "\(items) items"))
+                                    .font(.headline)
+                                Text(day.formatted(date: .complete, time: .omitted))
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .reminderGlass(cornerRadius: 16)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 24)
+        }
+        .background(Color(.systemGroupedBackground))
+    }
+
+    private func itemCount(on day: Date) -> Int {
+        let cal = Calendar.current
+        let start = cal.startOfDay(for: day)
+        let end = cal.date(byAdding: .day, value: 1, to: start) ?? start
+        let events = calendarStore.occurrences(on: start).count
+        let reminders = reminderStore.calendarReminders(from: start, to: end, includeCompleted: false).count
+        return events + reminders
+    }
+}
+
+/// Twelve compact month grids. This supplies the Android year-level navigation
+/// while keeping the platform's normal tap-to-open-day interaction.
+private struct CalendarYearOverview: View {
+    let selectedDate: Date
+    let onSelect: (Date) -> Void
+
+    private var months: [Date] {
+        let cal = Calendar.current
+        let year = cal.component(.year, from: selectedDate)
+        return (1...12).compactMap { month in
+            cal.date(from: DateComponents(year: year, month: month, day: 1))
+        }
+    }
+
+    var body: some View {
+        ScrollView {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                ForEach(months, id: \.self) { month in
+                    CalendarMiniMonth(monthStart: month, selectedDate: selectedDate, onSelect: onSelect)
+                }
+            }
+            .padding(16)
+        }
+        .background(Color(.systemGroupedBackground))
+    }
+}
+
+private struct CalendarMiniMonth: View {
+    let monthStart: Date
+    let selectedDate: Date
+    let onSelect: (Date) -> Void
+
+    private var columns: [GridItem] { Array(repeating: GridItem(.flexible(), spacing: 1), count: 7) }
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Text(monthStart.formatted(.dateTime.month(.wide)))
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity, alignment: .leading)
+            LazyVGrid(columns: columns, spacing: 3) {
+                ForEach(Array(CalendarDateMath.weekdaySymbols.enumerated()), id: \.offset) { _, symbol in
+                    Text(symbol.prefix(1))
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                }
+                ForEach(Array(CalendarDateMath.monthSlots(monthStart).enumerated()), id: \.offset) { _, day in
+                    if let day {
+                        Button { onSelect(day) } label: {
+                            Text(day.formatted(.dateTime.day()))
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(Calendar.current.isDateInToday(day) ? .white : .primary)
+                                .frame(maxWidth: .infinity, minHeight: 20)
+                                .background {
+                                    Circle().fill(Calendar.current.isDateInToday(day) ? CalendarColors.todayRed : (Calendar.current.isDate(day, inSameDayAs: selectedDate) ? Color.primary.opacity(0.16) : .clear))
+                                }
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        Color.clear.frame(height: 20)
+                    }
+                }
+            }
+        }
+        .padding(10)
+        .reminderGlass(cornerRadius: 16)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(monthStart.formatted(.dateTime.month(.wide).year()))
+    }
+}
+
 // MARK: - Month scroll
 
 /// Vertically scrolling months with a pinned weekday header (Apple Calendar month view).
@@ -140,7 +348,7 @@ struct CalendarMonthsScroll: View {
             .safeAreaInset(edge: .top, spacing: 0) {
                 CalendarWeekdayHeader()
                     .padding(.vertical, 6)
-                    .background(.bar)
+                    .reminderGlass(cornerRadius: 0)
                     .overlay(alignment: .bottom) { Divider() }
             }
             .onAppear { proxy.scrollTo(visibleMonth ?? 0, anchor: .top) }

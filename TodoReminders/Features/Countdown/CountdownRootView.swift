@@ -11,6 +11,7 @@ struct CountdownEditorTarget: Identifiable {
 struct CountdownRootView: View {
     @EnvironmentObject private var store: CountdownStore
     @EnvironmentObject private var reminderStore: ReminderStore
+    @EnvironmentObject private var calendarStore: CalendarStore
 
     @State private var path: [CountdownRoute] = []
     @State private var editorTarget: CountdownEditorTarget?
@@ -76,7 +77,12 @@ struct CountdownRootView: View {
     }
 
     private func sections(now: Date) -> Sections {
-        let imported = store.importedItems(from: reminderStore.lists, now: now)
+        let imported = store.importedItems(
+            from: reminderStore.lists,
+            events: calendarStore.events,
+            calendars: calendarStore.calendars,
+            now: now
+        )
         return Sections(
             pinned: store.pinnedItems(),
             pinnedImported: imported.filter { $0.item.pinned },
@@ -149,7 +155,7 @@ struct CountdownRootView: View {
                 Section {
                     ForEach(s.imported) { imp in importedRow(imp) }
                 } header: {
-                    header("From Reminders")
+                    header("From Calendar & Reminders")
                 }
             }
             if !s.ended.isEmpty {
@@ -285,7 +291,7 @@ struct CountdownRootView: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 gridSection("Pinned", cells: s.pinned.map(GridCell.own) + s.pinnedImported.map(GridCell.imported))
                 gridSection("Upcoming", cells: s.upcoming.map(GridCell.own))
-                gridSection("From Reminders", cells: s.imported.map(GridCell.imported))
+                gridSection("From Calendar & Reminders", cells: s.imported.map(GridCell.imported))
                 gridSection("Days Since", cells: s.ended.map(GridCell.own))
             }
             .padding(.horizontal, 16)
@@ -407,6 +413,30 @@ struct CountdownRootView: View {
                 Image(systemName: "list.bullet")
             }
         }
+        Menu {
+            ForEach(calendarStore.calendars) { calendar in
+                Button {
+                    store.toggleCalendarIncluded(calendar)
+                } label: {
+                    if store.isCalendarIncluded(calendar) {
+                        Label(calendar.name, systemImage: "checkmark")
+                    } else {
+                        Text(calendar.name)
+                    }
+                }
+            }
+        } label: {
+            let calendars = calendarStore.calendars
+            let shown = calendars.filter { store.isCalendarIncluded($0) }.count
+            Label {
+                Text("Calendars")
+                Text("\(shown) of \(calendars.count) shown")
+            } icon: {
+                Image(systemName: "calendar")
+            }
+        }
+        Divider()
+        AppUtilityMenuItems()
     }
 
     // MARK: - Actions
@@ -423,4 +453,5 @@ struct CountdownRootView: View {
     CountdownRootView()
         .environmentObject(CountdownStore())
         .environmentObject(ReminderStore())
+        .environmentObject(CalendarStore(preview: false))
 }
