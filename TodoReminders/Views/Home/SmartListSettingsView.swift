@@ -24,9 +24,9 @@ struct SmartListSettingsView: View {
                         reordered.move(fromOffsets: source, toOffset: destination)
                         withAnimation { store.reorderSmartLists(reordered) }
                     }
+                } footer: {
+                    Text("Hidden smart lists stay available in this settings screen.")
                 }
-            } footer: {
-                Text("Hidden smart lists stay available in this settings screen.")
             }
             .navigationTitle("Smart Lists")
             .navigationBarTitleDisplayMode(.inline)

@@ -53,7 +53,7 @@ struct CalendarManagerSheet: View {
                 ToolbarItem(placement: .bottomBar) {
                     Menu {
                         Button { importingFile = true } label: { Label("Import .ics File", systemImage: "square.and.arrow.down") }
-                        ShareLink(item: exportDocumentValue) {
+                        ShareLink(item: exportDocumentValue, preview: SharePreview(exportDocumentValue.fileName)) {
                             Label("Share Calendar (.ics)", systemImage: "square.and.arrow.up")
                         }
                         Button {

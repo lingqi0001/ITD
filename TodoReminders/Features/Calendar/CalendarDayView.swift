@@ -497,13 +497,13 @@ struct CalendarTimeline: View {
                     LongPressGesture(minimumDuration: 0.45)
                         .sequenced(before: DragGesture(minimumDistance: 0))
                         .onChanged { value in
-                            guard value.first == true else { return }
+                            guard case .second(true, let drag) = value else { return }
                             if draggingId != block.id { beginDrag(block, mode: .move) }
-                            dragTranslation = value.second?.translation.height ?? 0
-                            dragHorizontal = value.second?.translation.width ?? 0
+                            dragTranslation = drag?.translation.height ?? 0
+                            dragHorizontal = drag?.translation.width ?? 0
                         }
                         .onEnded { value in
-                            guard value.first == true else { return }
+                            guard case .second(true, _) = value else { return }
                             commitDrag(original)
                             resetDrag()
                         }

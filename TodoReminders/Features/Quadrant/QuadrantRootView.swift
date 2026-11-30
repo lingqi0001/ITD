@@ -225,7 +225,7 @@ private struct QuadrantDetailView: View {
         }
         .environment(\.editMode, $editMode)
         .navigationTitle(quadrant.title).navigationBarTitleDisplayMode(.inline).tint(quadrant.accent)
-        .toolbar { toolbarContent }
+        .toolbar { toolbarContent(rows) }
         .onChange(of: rows.map(\.key)) { _, keys in selection.formIntersection(keys) }
         .confirmationDialog(selection.count == 1 ? Text("Delete 1 item?") : Text("Delete \(selection.count) items?"),
                             isPresented: $confirmBulkDelete, titleVisibility: .visible) {
@@ -261,7 +261,7 @@ private struct QuadrantDetailView: View {
         else if let id = item.reminderId { controller.editorMode = .edit(reminderId: id) }
     }
 
-    @ToolbarContentBuilder private var toolbarContent: some ToolbarContent {
+    @ToolbarContentBuilder private func toolbarContent(_ rows: [QuadrantItem]) -> some ToolbarContent {
         if editMode.isEditing {
             ToolbarItem(placement: .topBarTrailing) { Button("Done") { editMode = .inactive; selection = [] }.fontWeight(.semibold) }
             ToolbarItemGroup(placement: .bottomBar) {

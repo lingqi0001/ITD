@@ -502,7 +502,7 @@ struct CalendarEventDetailView: View {
                     Button("Edit") { sheet = .editEvent(id: event.id) }
                 }
                 Menu {
-                    ShareLink(item: CalendarICSInterchange.document(name: event.title, events: [event])) {
+                    ShareLink(item: CalendarICSInterchange.document(name: event.title, events: [event]), preview: SharePreview(event.title)) {
                         Label("Share (.ics)", systemImage: "square.and.arrow.up")
                     }
                     Divider()

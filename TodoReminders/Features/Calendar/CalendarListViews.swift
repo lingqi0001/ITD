@@ -65,7 +65,7 @@ struct CalendarEventRow: View {
             }
         }
         .contextMenu {
-            ShareLink(item: CalendarICSInterchange.document(name: event.title, events: [event])) {
+            ShareLink(item: CalendarICSInterchange.document(name: event.title, events: [event]), preview: SharePreview(event.title)) {
                 Label("Share (.ics)", systemImage: "square.and.arrow.up")
             }
             eventTimerMenu
