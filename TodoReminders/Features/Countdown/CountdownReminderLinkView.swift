@@ -37,13 +37,13 @@ enum FeatureTimerLinks {
 
 /// Native full-screen timer presentation used by calendar and countdown detail surfaces.
 struct LinkedTimerScreenModifier: ViewModifier {
-    @EnvironmentObject private var timerStore: TimerStore
     @Binding var isPresented: Bool
 
+    // Not observing TimerStore here: this modifier sits on every reminder / calendar row.
+    // The cover inherits the environment objects, TimerStore included.
     func body(content: Content) -> some View {
         content.fullScreenCover(isPresented: $isPresented) {
             TimerRootView()
-                .environmentObject(timerStore)
         }
     }
 }

@@ -1,22 +1,24 @@
 import Foundation
 import SwiftUI
 
-/// Android TimerLink kinds with native iOS repositories. Course has no shared iOS repository.
+/// Android TimerLink kinds.
 enum TimerLinkKind: String, Codable, CaseIterable, Identifiable {
-    case event, reminder, countdown
+    case event, reminder, countdown, course
     var id: String { rawValue }
     var title: String {
         switch self {
         case .event: String(localized: "Events")
         case .reminder: String(localized: "Reminders")
         case .countdown: String(localized: "Countdowns")
+        case .course: String(localized: "Courses")
         }
     }
     var icon: String {
         switch self {
         case .event: "calendar"
-        case .reminder: "checkmark.circle"
-        case .countdown: "timer"
+        case .reminder: "checklist"
+        case .countdown: "hourglass"
+        case .course: "book"
         }
     }
 }

@@ -21,8 +21,8 @@ struct ReminderRowActions: ViewModifier {
     var onDetails: () -> Void
 
     @EnvironmentObject private var store: ReminderStore
-    @EnvironmentObject private var timerStore: TimerStore
-    @EnvironmentObject private var countdownStore: CountdownStore
+    @Environment(\.timerStoreRef) private var timerStore
+    @Environment(\.countdownStoreRef) private var countdownStore
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var showingTimer = false
@@ -66,7 +66,6 @@ struct ReminderRowActions: ViewModifier {
             }
             .sheet(item: $countdownDraft, onDismiss: linkNewCountdown) { draft in
                 CountdownItemEditor(original: nil, prefill: draft.item)
-                    .environmentObject(countdownStore)
             }
             .linkedTimerScreen(isPresented: $showingTimer)
     }
@@ -136,7 +135,7 @@ struct ReminderRowActions: ViewModifier {
                 Button { setCountdown(nil) } label: {
                     if reminder.countdownId == nil { Label("None", systemImage: "checkmark") } else { Text("None") }
                 }
-                ForEach(countdownStore.items) { item in
+                ForEach(countdownStore?.items ?? []) { item in
                     Button { setCountdown(item.id) } label: {
                         if reminder.countdownId == item.id {
                             Label(item.reminder.title, systemImage: "checkmark")
@@ -351,6 +350,7 @@ struct ReminderRowActions: ViewModifier {
             titleSnapshot: r.title,
             colorArgb: color
         )
+        guard let timerStore else { return }
         FeatureTimerLinks.open(link, mode: mode, in: timerStore)
         showingTimer = true
     }
@@ -373,7 +373,7 @@ struct ReminderRowActions: ViewModifier {
     /// Links the reminder once the prefilled countdown was actually saved.
     private func linkNewCountdown() {
         defer { pendingCountdownId = nil }
-        guard let id = pendingCountdownId, countdownStore.item(id: id) != nil else { return }
+        guard let id = pendingCountdownId, countdownStore?.item(id: id) != nil else { return }
         setCountdown(id)
     }
 }

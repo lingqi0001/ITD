@@ -245,6 +245,10 @@ struct IntervalEditorView: View {
             stepRow(stageId: stageId, group: group, step: step, nested: nested,
                     index: items.firstIndex(of: step) ?? 0, count: items.count)
         }
+        // Android step drag reorder: long-press a step and drag it within its group (system lift animation).
+        .onMove { source, destination in
+            updateSteps(stageId, group) { $0.move(fromOffsets: source, toOffset: destination) }
+        }
     }
 
     private func stepRow(stageId: String, group: IntervalStepGroup, step: IntervalStep, nested: Bool, index: Int, count: Int) -> some View {

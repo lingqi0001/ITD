@@ -19,6 +19,9 @@ struct ClassicTimerFace: View {
     @State private var anim = ClassicDialAnimator()
     @State private var dragging = false
     @State private var track = ClassicDragTrack()
+    /// The per-frame timeline only runs while the dial is on screen and the app is active.
+    @State private var onScreen = false
+    @Environment(\.scenePhase) private var scenePhase
 
     private static let slate = Color(argb: 0xFF3C4A60)
 
@@ -38,7 +41,8 @@ struct ClassicTimerFace: View {
         }()
         let glow: [Color] = palette.glow.map { dark && !palette.solid ? Color.lerp($0, .black, 0.25) : $0 }
 
-        TimelineView(.animation) { timeline in
+        // Capped at 60 fps (the blurred face is expensive on 120 Hz screens) and paused off screen.
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !onScreen || scenePhase != .active)) { timeline in
             let f = anim.advance(to: timeline.date, ClassicDialAnimator.Inputs(
                 setup: setup, restAngle: model.restAngle, dragging: dragging, coarse: model.coarse,
                 runGeneration: ctx.runGeneration, restartedFromDone: ctx.restartedFromDone,
@@ -66,6 +70,8 @@ struct ClassicTimerFace: View {
         .frame(width: size, height: size)
         .contentShape(Rectangle())
         .gesture(dialGesture(size: size), including: setup ? .all : .subviews)
+        .onAppear { onScreen = true }
+        .onDisappear { onScreen = false }
     }
 
     // MARK: - Layers

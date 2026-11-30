@@ -11,7 +11,7 @@ struct TimerRootView: View {
     @EnvironmentObject private var reminderStore: ReminderStore
     @EnvironmentObject private var calendarStore: CalendarStore
     @EnvironmentObject private var countdownStore: CountdownStore
-    @EnvironmentObject private var chrome: AppChrome
+    @Environment(\.appChrome) private var chrome
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openAppUtility) private var openUtility
@@ -20,6 +20,9 @@ struct TimerRootView: View {
     @State private var previewPreset: TimerPreset?
     @SceneStorage("timer.path") private var pathData = Data()
     @State private var isFullscreen = false
+    @State private var searchPresented = false
+    @State private var searchText = ""
+    @State private var editingReminderId: String?
     @Namespace private var zoom
 
     private var pathBinding: Binding<[String]> {
@@ -106,6 +109,7 @@ struct TimerRootView: View {
         let palette = store.palette
         let pageColor = TimerChrome.pageColor(dark: dark)
         NavigationStack(path: pathBinding) {
+            ZStack {
             GeometryReader { geo in
                 let wide = geo.size.width >= 700
                 ZStack {
@@ -130,10 +134,20 @@ struct TimerRootView: View {
                 }
                 .animation(.easeOut(duration: 0.24), value: store.mode)
             }
+                if searchPresented && !searchText.isEmpty {
+                    HomeSearchResults(query: searchText) { editingReminderId = $0 }
+                        .scrollContentBackground(.hidden)
+                        .background(Color(.systemBackground))
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeOut(duration: 0.2), value: searchPresented && !searchText.isEmpty)
+            .bottomSearchBar(isPresented: $searchPresented, text: $searchText)
+            .chromeSuppressed(.timer, "timer-search", searchPresented)
             .navigationTitle(screenTitle)
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
-                // Android timer pill: Full Screen, Skin, More.
+                // Android timer pill: Full Screen, Skin, More, Search.
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
                         isFullscreen = true
@@ -147,12 +161,18 @@ struct TimerRootView: View {
                     } label: {
                         Image(systemName: "paintpalette")
                     }
-                    .accessibilityLabel("Timer Skin")
+                    .accessibilityLabel("Skin")
                     Menu {
                         Button { openUtility(.sync) } label: { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
                         Button { openUtility(.settings) } label: { Label("Settings", systemImage: "gearshape") }
                     } label: { Image(systemName: "ellipsis") }
                         .accessibilityLabel("More")
+                    Button {
+                        searchPresented = true
+                    } label: {
+                        Image(systemName: "magnifyingglass")
+                    }
+                    .accessibilityLabel(Text("Search"))
                 }
             }
             .navigationDestination(for: String.self) { id in
@@ -168,7 +188,9 @@ struct TimerRootView: View {
                 if store.mode == .interval {
                     sequenceRequest = IntervalEditorRequest(sequence: .makeDefault(), isNew: true)
                 } else {
-                    presetRequest = TimerPresetRequest(preset: TimerPreset(seconds: store.model.totalSeconds), isNew: true)
+                    var preset = TimerPreset(seconds: store.model.totalSeconds)
+                    preset.startsImmediately = false
+                    presetRequest = TimerPresetRequest(preset: preset, isNew: true)
                 }
             }
         }
@@ -177,10 +199,14 @@ struct TimerRootView: View {
         .chromeDepth(.timer, pathBinding.wrappedValue.count)
         .chromeSuppressed(.timer, "timer-fullscreen", isFullscreen)
         .onChromePopToRoot(.timer) { pathBinding.wrappedValue = [] }
-        .onChange(of: palette.navTint, initial: true) { _, tint in chrome.navTint[.timer] = tint }
+        .onChange(of: palette.navTint, initial: true) { _, tint in chrome?.setNavTint(tint, for: .timer) }
         .onAppear { store.attachReminderStore(reminderStore) }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { store.processPendingReminderCompletions() }
+        }
+        .sheet(item: Binding(get: { editingReminderId.map(TimerSearchEdit.init) },
+                             set: { editingReminderId = $0?.id })) { edit in
+            ReminderEditorView(mode: .edit(reminderId: edit.id))
         }
         .sheet(item: $presetRequest) { req in
             TimerPresetEditor(
@@ -332,7 +358,7 @@ private struct TimerFullscreenView: View {
             }
             .padding(.top, 24)
             Button(action: onDismiss) {
-                Image(systemName: "xmark")
+                Image(systemName: "arrow.down.right.and.arrow.up.left")
                     .font(.headline.weight(.semibold))
                     .frame(width: 44, height: 44)
                     .contentShape(Circle())
@@ -745,13 +771,18 @@ struct TimerPresetPreview: View {
     }
 }
 
+private struct TimerSearchEdit: Identifiable {
+    let id: String
+}
+
 struct TimerPresetRequest: Identifiable {
     let id = UUID()
     var preset: TimerPreset
     var isNew: Bool
 }
 
-/// Android TimerShortcutEditor: title, duration, icon, linked items, theme, behaviour and the current skin.
+/// Android TimerShortcutEditor: title, expandable duration and icon rows, linked items, the three
+/// behaviour switches, this shortcut's skin and theme, and Delete.
 @MainActor
 struct TimerPresetEditor: View {
     @EnvironmentObject private var store: TimerStore
@@ -762,9 +793,11 @@ struct TimerPresetEditor: View {
     let onDelete: () -> Void
 
     @State private var draft: TimerPreset
-    @State private var useSkin: Bool
+    @State private var expandingDuration = false
+    @State private var expandingIcon = false
     @State private var showLinkPicker = false
     @State private var confirmDelete = false
+    @State private var confirmDiscard = false
 
     init(original: TimerPreset, isNew: Bool, onSave: @escaping (TimerPreset) -> Void, onDelete: @escaping () -> Void) {
         self.original = original
@@ -772,7 +805,12 @@ struct TimerPresetEditor: View {
         self.onSave = onSave
         self.onDelete = onDelete
         _draft = State(initialValue: original)
-        _useSkin = State(initialValue: original.paletteId != nil || original.dialStyleId != nil)
+    }
+
+    private var hasChanges: Bool { draft != original }
+
+    private var dialStyle: TimerDialStyle {
+        draft.dialStyleId.flatMap(TimerDialStyle.init(rawValue:)) ?? store.style
     }
 
     var body: some View {
@@ -780,93 +818,141 @@ struct TimerPresetEditor: View {
             Form {
                 Section {
                     TextField("Title", text: $draft.title)
+                    Button {
+                        withAnimation(.snappy) { expandingDuration.toggle() }
+                    } label: {
+                        LabeledContent {
+                            Text(TimerFormat.clock(draft.seconds))
+                                .monospacedDigit()
+                                .foregroundStyle(Color.accentColor)
+                        } label: {
+                            Label("Duration", systemImage: "timer")
+                        }
+                    }
+                    .foregroundStyle(.primary)
+                    if expandingDuration {
+                        TimerDurationWheels(seconds: $draft.seconds, allowOff: false)
+                    }
+                    Button {
+                        withAnimation(.snappy) { expandingIcon.toggle() }
+                    } label: {
+                        LabeledContent {
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                                .rotationEffect(.degrees(expandingIcon ? 90 : 0))
+                        } label: {
+                            Label("Icon", systemImage: draft.icon)
+                        }
+                    }
+                    .foregroundStyle(.primary)
+                    if expandingIcon {
+                        iconGrid
+                    }
                 }
-                Section("Duration") {
-                    TimerDurationWheels(seconds: $draft.seconds, allowOff: false)
-                }
-                Section("Icon") {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 6), spacing: 12) {
-                        ForEach(TimerPreset.icons, id: \.self) { icon in
-                            let selected = draft.icon == icon
-                            Button { draft.icon = icon } label: {
-                                Image(systemName: icon)
-                                    .font(.system(size: 18, weight: .semibold))
-                                    .frame(width: 40, height: 40)
-                                    .foregroundStyle(selected ? Color.white : Color.primary)
-                                    .background(Circle().fill(selected ? Color.accentColor : Color(uiColor: .tertiarySystemFill)))
+
+                Section("Linked Items") {
+                    ForEach(draft.links) { link in
+                        HStack(spacing: 12) {
+                            Circle().fill(link.color).frame(width: 10, height: 10)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(link.titleSnapshot.isEmpty ? String(localized: "Untitled") : link.titleSnapshot)
+                                    .lineLimit(1)
+                                Text(linkSubtitle(link))
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 8)
+                            Button {
+                                withAnimation { draft.links.removeAll { $0.sameTarget(link) } }
+                            } label: {
+                                Image(systemName: "minus.circle.fill")
+                                    .font(.system(size: 20))
+                                    .foregroundStyle(.red)
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel(Text("Remove link"))
                         }
                     }
-                    .padding(.vertical, 6)
-                }
-                Section {
-                    HStack {
-                        Text("Linked Items").font(.headline)
-                        Spacer()
-                        Button { showLinkPicker = true } label: { Label("Add Link", systemImage: "plus") }
+                    Button { showLinkPicker = true } label: {
+                        Label("Add Link", systemImage: "plus")
                     }
-                    ForEach(draft.links) { link in
-                        HStack(spacing: 8) {
-                            Image(systemName: link.kind.icon).foregroundStyle(link.color)
-                            Text(link.titleSnapshot).lineLimit(1)
-                            Spacer()
-                            Button(role: .destructive) { draft.links.removeAll { $0.sameTarget(link) } } label: {
-                                Image(systemName: "minus.circle")
-                            }.buttonStyle(.plain)
+                }
+
+                Section {
+                    Toggle(isOn: $draft.startsImmediately) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Start Immediately")
+                            Text("Open the preview when off")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
                         }
                     }
-                }
-                Section("Theme") {
-                    Picker("Theme", selection: $draft.theme) {
-                        ForEach(TimerShortcutTheme.allCases) { Text($0.title).tag($0) }
-                    }.pickerStyle(.segmented)
-                }
-                Section {
-                    Toggle("Start Immediately", isOn: $draft.startsImmediately)
-                    Toggle("Open Full Screen Automatically", isOn: Binding(
+                    Toggle("Start in Full Screen", isOn: Binding(
                         get: { draft.autoFullscreen ?? false },
                         set: { draft.autoFullscreen = $0 ? true : nil }
                     ))
                     Toggle("Keep Screen On", isOn: $draft.keepScreenOn)
-                    Toggle("Use Current Skin", isOn: $useSkin)
-                } footer: {
-                    Text("“Use Current Skin” saves the current dial and colour with this preset.")
                 }
+
+                Section {
+                    NavigationLink {
+                        TimerPresetSkinPicker(draft: $draft)
+                    } label: {
+                        LabeledContent {
+                            Text(draft.dialStyleId == nil ? String(localized: "Follow Timer Skin") : dialStyle.title)
+                        } label: {
+                            Label("Timer Skin", systemImage: "paintpalette")
+                        }
+                    }
+                    Picker("Theme", selection: $draft.theme) {
+                        ForEach(TimerShortcutTheme.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                }
+
                 if !isNew {
                     Section {
-                        Button("Delete Preset", role: .destructive) { confirmDelete = true }
+                        Button("Delete Timer Shortcut", role: .destructive) { confirmDelete = true }
                     }
                 }
             }
-            .navigationTitle(isNew ? LocalizedStringKey("New Preset") : LocalizedStringKey("Edit Preset"))
+            .navigationTitle(isNew ? LocalizedStringKey("New Timer Shortcut") : LocalizedStringKey("Edit Timer Shortcut"))
             .navigationBarTitleDisplayMode(.inline)
+            .interactiveDismissDisabled(hasChanges)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button {
+                        if hasChanges { confirmDiscard = true } else { dismiss() }
+                    } label: {
+                        Image(systemName: "xmark")
+                    }
+                    .accessibilityLabel(Text("Cancel"))
+                    .confirmationDialog("Discard Changes?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+                        Button("Discard Changes", role: .destructive) { dismiss() }
+                        Button("Keep Editing", role: .cancel) {}
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
+                    Button {
                         var p = draft
                         p.title = p.title.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if useSkin {
-                            p.paletteId = original.paletteId ?? store.paletteId
-                            p.dialStyleId = original.dialStyleId ?? store.style.rawValue
-                            p.glowAnimated = original.glowAnimated ?? store.glowAnimated
-                        } else {
-                            p.paletteId = nil
-                            p.dialStyleId = nil
-                            p.glowAnimated = nil
-                        }
                         onSave(p)
                         dismiss()
+                    } label: {
+                        Image(systemName: "checkmark")
                     }
-                    .fontWeight(.semibold)
+                    .accessibilityLabel(Text("Save"))
                 }
             }
-            .confirmationDialog("Delete Preset?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button("Delete", role: .destructive) { onDelete(); dismiss() }
+            .alert("Delete Timer Shortcut?", isPresented: $confirmDelete) {
                 Button("Cancel", role: .cancel) {}
+                Button("Delete", role: .destructive) { onDelete(); dismiss() }
+            } message: {
+                Text(draft.displayTitle(String(localized: "Timer")))
             }
             .sheet(isPresented: $showLinkPicker) {
                 TimerLinkPickerSheet(mode: .countdown, initialSelection: Set(draft.links), allowsMultiple: true) { links in
@@ -875,6 +961,104 @@ struct TimerPresetEditor: View {
                 .environmentObject(store)
             }
         }
+    }
+
+    /// Android ListIconPickerGrid under the Icon row.
+    private var iconGrid: some View {
+        let icons = TimerPreset.icons + ListPalette.icons.filter { !TimerPreset.icons.contains($0) }
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 6), spacing: 12) {
+            ForEach(icons, id: \.self) { icon in
+                let selected = draft.icon == icon
+                Button { draft.icon = icon } label: {
+                    Image(systemName: icon)
+                        .font(.system(size: 18, weight: .semibold))
+                        .frame(width: 40, height: 40)
+                        .foregroundStyle(selected ? Color.white : Color.primary)
+                        .background(Circle().fill(selected ? Color.accentColor : Color(uiColor: .tertiarySystemFill)))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(icon))
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(.vertical, 6)
+    }
+
+    /// Events show their occurrence date; other links show their kind (Android TimerShortcutEditor).
+    private func linkSubtitle(_ link: TimerLink) -> String {
+        if link.kind == .event, let start = link.startDate {
+            return link.allDay
+                ? start.formatted(date: .abbreviated, time: .omitted)
+                : start.formatted(date: .abbreviated, time: .shortened)
+        }
+        return link.kind.title
+    }
+}
+
+/// The shortcut's own dial and colour (Android TimerSkinSheet with `shortcut = true`).
+/// "Follow Timer Skin" keeps the shortcut on whatever the timer page uses.
+@MainActor
+private struct TimerPresetSkinPicker: View {
+    @EnvironmentObject private var store: TimerStore
+    @Binding var draft: TimerPreset
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Follow Timer Skin", isOn: Binding(
+                    get: { draft.dialStyleId == nil && draft.paletteId == nil },
+                    set: { follow in
+                        if follow {
+                            draft.dialStyleId = nil
+                            draft.paletteId = nil
+                            draft.glowAnimated = nil
+                        } else {
+                            draft.dialStyleId = store.style.rawValue
+                            draft.paletteId = store.paletteId
+                            draft.glowAnimated = store.glowAnimated
+                        }
+                    }
+                ))
+            }
+            if draft.dialStyleId != nil || draft.paletteId != nil {
+                Section("Dial") {
+                    Picker("Dial", selection: Binding(
+                        get: { draft.dialStyleId.flatMap(TimerDialStyle.init(rawValue:)) ?? store.style },
+                        set: { draft.dialStyleId = $0.rawValue }
+                    )) {
+                        ForEach(TimerDialStyle.allCases) { style in
+                            Text(style.title).tag(style)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                }
+                Section("Colour") {
+                    Picker("Colour", selection: Binding(
+                        get: { draft.paletteId ?? store.paletteId },
+                        set: { draft.paletteId = $0 }
+                    )) {
+                        ForEach(TimerPalettes.all) { palette in
+                            HStack(spacing: 12) {
+                                Circle().fill(palette.accent).frame(width: 18, height: 18)
+                                Text(palette.displayName)
+                            }
+                            .tag(palette.id)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                    if (draft.dialStyleId.flatMap(TimerDialStyle.init(rawValue:)) ?? store.style) == .classic {
+                        Toggle("Animated Glow", isOn: Binding(
+                            get: { draft.glowAnimated ?? store.glowAnimated },
+                            set: { draft.glowAnimated = $0 }
+                        ))
+                    }
+                }
+            }
+        }
+        .navigationTitle("Timer Skin")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

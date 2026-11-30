@@ -1,6 +1,11 @@
 import SwiftUI
 
 struct ListTemplatesView: View {
+    /// Shown inside the New List sheet's Templates segment (Android NewListSheet pager): no own
+    /// navigation bar, and `onCreated` closes the host sheet once a list is made.
+    var embedded = false
+    var onCreated: (() -> Void)? = nil
+
     @EnvironmentObject private var store: ReminderStore
     @EnvironmentObject private var sharing: SharingService
     @Environment(\.dismiss) private var dismiss
@@ -12,7 +17,22 @@ struct ListTemplatesView: View {
     @State private var listName = ""
 
     var body: some View {
-        NavigationStack {
+        if embedded {
+            templatesList
+        } else {
+            NavigationStack {
+                templatesList
+                    .navigationTitle("Templates")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) { Button("Done") { dismiss() } }
+                        ToolbarItem(placement: .topBarTrailing) { EditButton().disabled(store.templates.isEmpty) }
+                    }
+            }
+        }
+    }
+
+    private var templatesList: some View {
             List {
                 ForEach(store.templates) { template in
                     HStack(spacing: 12) {
@@ -78,23 +98,19 @@ struct ListTemplatesView: View {
                         .allowsHitTesting(false)
                 }
             }
-            .navigationTitle("Templates")
             .sheet(item: $sharingTemplate) { TemplateShareSheet(template: $0) }
             .sheet(item: $editingTemplate) { TemplateEditorView(template: $0) }
-            .navigationBarTitleDisplayMode(.inline)
             .environment(\.editMode, $editMode)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("Done") { dismiss() } }
-                ToolbarItem(placement: .topBarTrailing) { EditButton().disabled(store.templates.isEmpty) }
-            }
             .alert("Name List", isPresented: Binding(
                 get: { selected != nil }, set: { if !$0 { selected = nil } }
             )) {
                 TextField("List Name", text: $listName)
                 Button("Cancel", role: .cancel) { selected = nil }
                 Button("Create") {
-                    if let template = selected { _ = store.createList(from: template.id, name: listName) }
+                    var created = false
+                    if let template = selected { created = store.createList(from: template.id, name: listName) != nil }
                     selected = nil
+                    if created { onCreated?() }
                 }.disabled(listName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .confirmationDialog("Delete template?", isPresented: Binding(
@@ -108,7 +124,6 @@ struct ListTemplatesView: View {
             } message: {
                 Text("Lists already created from this template will be kept.")
             }
-        }
     }
 }
 

@@ -41,7 +41,9 @@ struct CustomSmartListView: View {
             .chromeAddAction(.reminders, id: "custom-smart-\(listId)", enabled: !store.reminderLists.isEmpty, tint: list.color) {
                 editorMode = .new(listId: nil, preset: nil)
             }
-            .sheet(isPresented: $editFilters) { CustomSmartListEditor(listId: listId) }
+            .sheet(isPresented: $editFilters) {
+                SmartListFiltersView(initial: list.smartFilters ?? CustomSmartFilters()) { store.updateSmartFilters($0, for: listId) }
+            }
             .sheet(item: $editorMode) { ReminderEditorView(mode: $0) }
         } else {
             ContentUnavailableView("List Not Found", systemImage: "exclamationmark.triangle")

@@ -40,9 +40,11 @@ final class TodoBackupService: ObservableObject {
     let calendar: CalendarStore
     let countdown: CountdownStore
     let timer: TimerStore
+    let courseStore: CourseStore
 
-    init(reminders: ReminderStore, calendar: CalendarStore, countdown: CountdownStore, timer: TimerStore) {
+    init(reminders: ReminderStore, calendar: CalendarStore, countdown: CountdownStore, timer: TimerStore, courses: CourseStore) {
         self.reminders = reminders; self.calendar = calendar; self.countdown = countdown; self.timer = timer
+        self.courseStore = courses
     }
 
     func capture(sourceId: String? = nil) -> FullTodoSnapshot {
@@ -50,7 +52,8 @@ final class TodoBackupService: ObservableObject {
         UserDefaults.standard.set(id, forKey: "todo.backup.sourceId")
         return FullTodoSnapshot(data: TodoBackupData(reminders: reminders.snapshot(), calendars: calendar.calendars,
             events: calendar.events, countdowns: countdown.items, timeLogs: timer.logs.entries,
-            intervals: timer.sequences, timerShortcuts: timer.presets), mergeMap: reminders.mergeMap)
+            intervals: timer.sequences, timerShortcuts: timer.presets, courses: courseStore.backupValue),
+            mergeMap: reminders.mergeMap)
     }
 
     func export(includeMedia: Bool = false) throws -> Data {
@@ -92,6 +95,13 @@ final class TodoBackupService: ObservableObject {
         }
         try restoreCalendar(snapshot.data.calendars, events: snapshot.data.events)
         try restoreTimer(snapshot.data)
+        restoreCourses(snapshot.data.courses)
+    }
+
+    /// Android backups without a "courses" section keep the local timetable.
+    private func restoreCourses(_ json: BackupJSON) {
+        if case .object(let o) = json, o.isEmpty { return }
+        courseStore.restore(from: json)
     }
 
     private func restoreCalendar(_ calendars: [EventCalendar], events: [CalendarEvent]) throws {
@@ -124,6 +134,7 @@ final class TodoBackupService: ObservableObject {
         if let data = try? BackupJSONCodec.encodeData(CountdownPayload(items: snapshot.data.countdowns.map(\.item)), dates: true) { _ = countdown.importData(data) }
         try? restoreCalendar(snapshot.data.calendars, events: snapshot.data.events)
         try? restoreTimer(snapshot.data)
+        restoreCourses(snapshot.data.courses)
     }
 }
 

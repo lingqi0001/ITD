@@ -3,45 +3,61 @@ import SwiftUI
 /// Calendar tab (port of Android TodoCalendarScreen).
 ///
 /// Layout, top to bottom, as on Android:
-/// - toolbar: red "Today" on the leading side, Calendars / More / Search on the trailing side;
+/// - toolbar: Calendars / Timetable / More / Search, then a red "Today" on the far right; a Y / M / W / D
+///   switcher under it;
 /// - Month / Week / Day: a 42pt month (or day) title, a 24pt S M T W T F S row, then a month grid
 ///   that pages horizontally (Week and Day collapse it into a one-row week strip), and under it the
 ///   selected day's events, countdowns and reminders (Day mode shows the timeline instead);
-/// - Year: years with a pinned header, each made of three-month rows of mini months.
+/// - Year: years, each a header over three-month rows of mini months.
 /// Tapping a day selects it in place; tapping a mini month zooms into that month.
 struct CalendarRootView: View {
+    /// Android CalendarViewMode (Y / M / W / D on the bottom bar).
     enum DisplayMode: String, CaseIterable {
-        case month, week, year, list, day
+        case year, month, week, day
 
         var title: LocalizedStringKey {
             switch self {
             case .month: "Month"
             case .week: "Week"
             case .year: "Year"
-            case .list: "List"
             case .day: "Day"
+            }
+        }
+    }
+
+    /// Android CalendarDayDisplay: how Day mode lays out its items.
+    enum DayDisplay: String, CaseIterable {
+        case single, multi, list
+
+        var title: LocalizedStringKey {
+            switch self {
+            case .single: "Single List"
+            case .multi: "Multi List"
+            case .list: "List"
             }
         }
 
         var symbol: String {
             switch self {
-            case .month: "calendar"
-            case .week: "rectangle.split.3x1"
-            case .year: "calendar.badge.clock"
+            case .single: "rectangle"
+            case .multi: "rectangle.split.2x1"
             case .list: "list.bullet"
-            case .day: "calendar.day.timeline.left"
             }
         }
     }
 
     @EnvironmentObject private var calendarStore: CalendarStore
-    @EnvironmentObject private var chrome: AppChrome
+    @Environment(\.openAppUtility) private var openUtility
+    @Environment(\.openCourse) private var openCourse
 
     @State private var path: [CalendarRoute] = []
     @SceneStorage("calendar.pathData") private var pathData = Data()
     @SceneStorage("calendar.selectedDate") private var selectedDateStorage = Date().timeIntervalSince1970
     @State private var sheet: CalendarSheet?
     @SceneStorage("calendarDisplayMode") private var modeRaw = DisplayMode.month.rawValue
+    @SceneStorage("calendarDayDisplay") private var dayDisplayRaw = DayDisplay.single.rawValue
+    @State private var importingICS = false
+    @State private var importMessage: String?
     /// Month (offset from the current month) shown by the month pager and the title.
     @State private var activeMonth = 0
     @State private var todayRequest = 0
@@ -64,10 +80,13 @@ struct CalendarRootView: View {
     }
 
     private var mode: DisplayMode { DisplayMode(rawValue: modeRaw) ?? .month }
+    private var dayDisplay: DayDisplay { DayDisplay(rawValue: dayDisplayRaw) ?? .single }
 
     var body: some View {
         NavigationStack(path: pathBinding) {
             content
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .safeAreaInset(edge: .top, spacing: 0) { modePicker }
                 .background(Color(.systemBackground))
                 .navigationTitle("")
                 .navigationBarTitleDisplayMode(.inline)
@@ -89,23 +108,47 @@ struct CalendarRootView: View {
                 }
         }
         .chromeDepth(.calendar, pathBinding.wrappedValue.count)
-        // Android: on the calendar tab the bar shrinks to a round button beside the Y / M / W / D switcher.
         .onAppear {
-            chrome.calendarMode = modeRaw
+            // Older builds stored a top-level "list" mode; it is Day mode's List display now.
+            if modeRaw == "list" {
+                modeRaw = DisplayMode.day.rawValue
+                dayDisplayRaw = DayDisplay.list.rawValue
+            }
             activeMonth = CalendarDateMath.monthOffset(for: selectedDate)
         }
         .onChange(of: modeRaw) { _, value in
-            if chrome.calendarMode != value { chrome.calendarMode = value }
             if value != DisplayMode.year.rawValue { activeMonth = CalendarDateMath.monthOffset(for: selectedDate) }
-        }
-        .onChange(of: chrome.calendarMode) { _, value in
-            guard value != modeRaw else { return }
-            withAnimation(CalendarMetrics.modeSpring) { modeRaw = value }
         }
         .onChromePopToRoot(.calendar) { pathBinding.wrappedValue = [] }
         .tint(CalendarColors.todayRed)
         .calendarSheets($sheet)
         .task { await calendarStore.refreshStaleSubscriptions() }
+        .fileImporter(isPresented: $importingICS,
+                      allowedContentTypes: [CalendarICSInterchange.fileType, .plainText, .data]) { result in
+            importICS(result)
+        }
+        .alert("Import Events (.ics)", isPresented: Binding(get: { importMessage != nil },
+                                                            set: { if !$0 { importMessage = nil } })) {
+            Button("OK", role: .cancel) { importMessage = nil }
+        } message: {
+            Text(importMessage ?? "")
+        }
+    }
+
+    /// Android's Y / M / W / D switcher (its bottom bar; the system tab bar sits there on iOS).
+    private var modePicker: some View {
+        Picker("View", selection: Binding(get: { modeRaw }, set: { value in
+            withAnimation(CalendarMetrics.modeSpring) { modeRaw = value }
+        })) {
+            ForEach(DisplayMode.allCases, id: \.rawValue) { displayMode in
+                Text(displayMode.title).tag(displayMode.rawValue)
+            }
+        }
+        .pickerStyle(.segmented)
+        .padding(.horizontal, 16)
+        .padding(.top, 2)
+        .padding(.bottom, 6)
+        .background(Color(.systemBackground))
     }
 
     // MARK: Content
@@ -118,7 +161,8 @@ struct CalendarRootView: View {
                 openMonth(month)
             }
             .transition(.opacity.combined(with: .scale(scale: 1.06)))
-        case .list:
+        case .day where dayDisplay == .list:
+            // Android: the List display drops the title and the week strip.
             CalendarAgendaList(startDate: selectedDate, sheet: $sheet)
                 .transition(.opacity)
         case .month, .week, .day:
@@ -144,7 +188,11 @@ struct CalendarRootView: View {
                         .transition(.opacity)
                 }
                 Divider().opacity(0.6)
-                if mode == .day {
+                if mode == .day && dayDisplay == .multi {
+                    CalendarMultiDayView(day: selectedDate)
+                        .id(selectedDate)
+                        .transition(.opacity)
+                } else if mode == .day {
                     CalendarDayView(day: selectedDate, embedded: true)
                         .id(selectedDate)
                         .transition(.opacity)
@@ -227,43 +275,47 @@ struct CalendarRootView: View {
 
     // MARK: Toolbar
 
-    /// Android: a glass "Today" ("This Year" in Year) pill on the left and a Calendars / More / Search
-    /// capsule on the right.
+    /// Android header: [Day display (Day mode only) / Calendars / Timetable / More / Search] then a red
+    /// "Today" ("This Year" in Year mode) on the far right.
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            Button(action: goToToday) {
-                Text(mode == .year ? LocalizedStringKey("This Year") : LocalizedStringKey("Today"))
-                    .fontWeight(.semibold)
-                    .foregroundStyle(CalendarColors.todayRed)
-            }
-        }
         ToolbarItemGroup(placement: .topBarTrailing) {
+            if mode == .day {
+                Menu {
+                    Picker("Display", selection: $dayDisplayRaw) {
+                        ForEach(DayDisplay.allCases, id: \.rawValue) { display in
+                            Label(display.title, systemImage: display.symbol).tag(display.rawValue)
+                        }
+                    }
+                } label: {
+                    Image(systemName: dayDisplay.symbol)
+                }
+                .accessibilityLabel(Text("Display"))
+            }
             Button {
                 sheet = .calendars
             } label: {
                 Image(systemName: "calendar")
             }
             .accessibilityLabel(Text("Calendars"))
+            Button {
+                openCourse(.home)
+            } label: {
+                Image(systemName: "book")
+            }
+            .accessibilityLabel(Text("Timetable"))
             Menu {
-                Picker("View", selection: $modeRaw) {
-                    ForEach(DisplayMode.allCases, id: \.rawValue) { displayMode in
-                        Label(displayMode.title, systemImage: displayMode.symbol).tag(displayMode.rawValue)
-                    }
+                Button { openUtility(.timerSkin) } label: { Label("Skin", systemImage: "paintpalette") }
+                Button { importingICS = true } label: {
+                    Label("Import Events (.ics)", systemImage: "square.and.arrow.down")
                 }
-                Divider()
-                Button {
-                    sheet = .newReminder
-                } label: {
-                    Label("New Reminder", systemImage: "checklist")
-                }
-                Button {
-                    sheet = .importBirthdays
-                } label: {
+                exportEventsItem
+                Button { sheet = .importBirthdays } label: {
                     Label("Import Birthdays", systemImage: "birthday.cake")
                 }
                 Divider()
-                AppUtilityMenuItems()
+                Button { openUtility(.sync) } label: { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
+                Button { openUtility(.settings) } label: { Label("Settings", systemImage: "gearshape") }
             } label: {
                 Image(systemName: "ellipsis")
             }
@@ -274,6 +326,50 @@ struct CalendarRootView: View {
                 Image(systemName: "magnifyingglass")
             }
             .accessibilityLabel(Text("Search"))
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Button(action: goToToday) {
+                Text(mode == .year ? LocalizedStringKey("This Year") : LocalizedStringKey("Today"))
+                    .fontWeight(.semibold)
+                    .foregroundStyle(CalendarColors.todayRed)
+            }
+        }
+    }
+
+    /// Android exports the events of the visible calendars and shares them.
+    @ViewBuilder
+    private var exportEventsItem: some View {
+        let visible = calendarStore.visibleCalendarIds
+        let events = calendarStore.events.filter { visible.contains($0.calendarId) }
+        if events.isEmpty {
+            Button {
+                importMessage = String(localized: "No events to export")
+            } label: {
+                Label("Export Events (.ics)", systemImage: "square.and.arrow.up")
+            }
+        } else {
+            ShareLink(item: CalendarICSInterchange.document(name: "events", events: events),
+                      preview: SharePreview(Text("Export Events (.ics)"))) {
+                Label("Export Events (.ics)", systemImage: "square.and.arrow.up")
+            }
+        }
+    }
+
+    private func importICS(_ result: Result<URL, Error>) {
+        switch result {
+        case .success(let url):
+            let access = url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let imported = calendarStore.importICS(try Data(contentsOf: url))
+                importMessage = imported.added == 0 && imported.updated == 0
+                    ? String(localized: "No events found in this file")
+                    : String(localized: "Imported \(imported.added) new, updated \(imported.updated)")
+            } catch {
+                importMessage = error.localizedDescription
+            }
+        case .failure(let error):
+            importMessage = error.localizedDescription
         }
     }
 }
@@ -571,7 +667,7 @@ private struct CalendarDayItemsList: View {
                     .listRowSeparator(.hidden)
             }
             ForEach(occurrences) { occ in
-                CalendarEventRow(occurrence: occ, day: start) { pendingDelete = $0 } onDetails: { sheet = .editEvent(id: $0.event.id) }
+                CalendarEventRow(occurrence: occ, day: start) { pendingDelete = $0 } onDetails: { sheet = .editEvent(id: $0.event.id) } onOpen: { sheet = .viewEvent(id: $0.event.id) }
             }
             ForEach(countdowns) { item in
                 CalendarCountdownRow(item: item)
@@ -597,46 +693,58 @@ private struct CalendarYearList: View {
     let onOpenMonth: (Date) -> Void
 
     private let currentYear = Calendar.current.component(.year, from: Date())
+    @State private var position: Int?
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 12, pinnedViews: [.sectionHeaders]) {
-                    ForEach((currentYear - 30)...(currentYear + 30), id: \.self) { year in
-                        Section {
-                            ForEach(0..<4, id: \.self) { quarter in
-                                HStack(alignment: .top, spacing: 10) {
-                                    ForEach(1...3, id: \.self) { column in
-                                        let month = Calendar.current.date(
-                                            from: DateComponents(year: year, month: quarter * 3 + column, day: 1)
-                                        ) ?? Date()
-                                        CalendarMiniMonth(monthStart: month) { onOpenMonth(month) }
-                                            .frame(maxWidth: .infinity)
-                                    }
-                                }
-                                .padding(.horizontal, 18)
-                            }
-                        } header: {
-                            Text(verbatim: String(year))
-                                .font(.system(size: 34, weight: .heavy))
-                                .foregroundStyle(year == currentYear ? CalendarColors.todayRed : Color.primary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 20)
-                                .padding(.vertical, 6)
-                                .background(Color(.systemBackground))
-                                .overlay(alignment: .bottom) { Divider().opacity(0.6) }
-                                .id(year)
-                                .accessibilityAddTraits(.isHeader)
-                        }
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach((currentYear - 30)...(currentYear + 30), id: \.self) { year in
+                    CalendarYearBlock(year: year, isCurrent: year == currentYear, onOpenMonth: onOpenMonth)
+                        .id(year)
+                }
+            }
+            .scrollTargetLayout()
+            .padding(.bottom, 24)
+        }
+        .scrollPosition(id: $position, anchor: .top)
+        .onAppear { if position == nil { position = currentYear } }
+        .onChange(of: todayRequest) {
+            withAnimation(.snappy) { position = currentYear }
+        }
+    }
+}
+
+/// One year: a 34pt header over four rows of three mini months. A single view per year keeps the
+/// lazy stack's size estimates exact, so every year below the first renders.
+private struct CalendarYearBlock: View {
+    let year: Int
+    let isCurrent: Bool
+    let onOpenMonth: (Date) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(verbatim: String(year))
+                .font(.system(size: 34, weight: .heavy))
+                .foregroundStyle(isCurrent ? CalendarColors.todayRed : Color.primary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 20)
+                .padding(.top, 10)
+                .overlay(alignment: .bottom) { Divider().opacity(0.6).offset(y: 6) }
+                .accessibilityAddTraits(.isHeader)
+            ForEach(0..<4, id: \.self) { quarter in
+                HStack(alignment: .top, spacing: 10) {
+                    ForEach(1...3, id: \.self) { column in
+                        let month = Calendar.current.date(
+                            from: DateComponents(year: year, month: quarter * 3 + column, day: 1)
+                        ) ?? Date()
+                        CalendarMiniMonth(monthStart: month) { onOpenMonth(month) }
+                            .frame(maxWidth: .infinity)
                     }
                 }
-                .padding(.bottom, 24)
-            }
-            .onAppear { proxy.scrollTo(currentYear, anchor: .top) }
-            .onChange(of: todayRequest) {
-                withAnimation(.snappy) { proxy.scrollTo(currentYear, anchor: .top) }
+                .padding(.horizontal, 18)
             }
         }
+        .padding(.bottom, 12)
     }
 }
 

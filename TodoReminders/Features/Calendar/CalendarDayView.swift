@@ -165,10 +165,11 @@ struct CalendarAllDayRow: View {
     let reminders: [ReminderRef]
     var countdowns: [CountdownItem] = []
     @Binding var sheet: CalendarSheet?
+    var leading: CGFloat = CalendarTimeline.gutter
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
-            Color.clear.frame(width: CalendarTimeline.gutter, height: 1)
+            Color.clear.frame(width: leading, height: 1)
             ScrollView {
                 VStack(alignment: .leading, spacing: 4) {
                     // Android: the column title ("Sat, Nov 29") over the all-day chips.
@@ -185,7 +186,7 @@ struct CalendarAllDayRow: View {
                     }
                     ForEach(occurrences) { occ in
                         let color = calendarStore.color(for: occ.event)
-                        NavigationLink(value: CalendarRoute.event(id: occ.event.id, occurrenceStart: occ.start)) {
+                        Button { sheet = .viewEvent(id: occ.event.id) } label: {
                             Text(occ.event.title)
                                 .font(.system(size: 15))
                                 .foregroundStyle(.primary)
@@ -244,7 +245,7 @@ struct CalendarReminderChip: View {
         .padding(.vertical, 5)
         .background(color.opacity(0.15), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .contentShape(Rectangle())
-        .onTapGesture { sheet = .editReminder(id: ref.reminder.id) }
+        .onTapGesture { sheet = .viewReminder(id: ref.reminder.id) }
     }
 }
 
@@ -317,6 +318,10 @@ struct CalendarTimeline: View {
     let reminders: [ReminderRef]
     var countdowns: [CountdownItem] = []
     @Binding var sheet: CalendarSheet?
+    /// False when a parent scroll view holds several day columns (Day mode "Multi List").
+    var scrolls = true
+    /// False for the second column of "Multi List": the first column shows the hour labels.
+    var showsHours = true
 
     @State private var draggingId: String?
     @State private var dragMode: DragMode = .move
@@ -332,14 +337,30 @@ struct CalendarTimeline: View {
     }
 
     var body: some View {
+        if scrolls {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    timelineContent
+                }
+                .onAppear {
+                    // Android DayTimeline scrolls to 7:00 when it opens.
+                    proxy.scrollTo(7, anchor: .top)
+                }
+            }
+        } else {
+            timelineContent
+        }
+    }
+
+    private var leading: CGFloat { showsHours ? Self.gutter : 0 }
+
+    private var timelineContent: some View {
         let originalBlocks = CalendarTimedBlock.layout(day: day, occurrences: occurrences, reminders: reminders, countdowns: countdowns)
         let blocks = originalBlocks.map { adjusted($0) }
-        ScrollViewReader { proxy in
-            ScrollView {
-                ZStack(alignment: .topLeading) {
+        return ZStack(alignment: .topLeading) {
                     hourGrid
                     GeometryReader { geo in
-                        let width = max(0, geo.size.width - Self.gutter - 6)
+                        let width = max(0, geo.size.width - leading - 6)
                         ZStack(alignment: .topLeading) {
                             Color.clear
                                 .contentShape(Rectangle())
@@ -374,19 +395,13 @@ struct CalendarTimeline: View {
                             }
                         }
                         .frame(width: width, height: Self.hourHeight * 24, alignment: .topLeading)
-                        .offset(x: Self.gutter + 2)
+                        .offset(x: leading + 2)
                         .onAppear { timelineWidth = geo.size.width }
                         .onChange(of: geo.size.width) { _, width in timelineWidth = width }
                     }
                     .frame(height: Self.hourHeight * 24)
                 }
                 .padding(.vertical, 10)
-            }
-            .onAppear {
-                // Android DayTimeline scrolls to 7:00 when it opens.
-                proxy.scrollTo(7, anchor: .top)
-            }
-        }
     }
 
     private func adjusted(_ block: CalendarTimedBlock) -> CalendarTimedBlock {
@@ -409,14 +424,16 @@ struct CalendarTimeline: View {
         VStack(spacing: 0) {
             ForEach(0..<24, id: \.self) { hour in
                 HStack(alignment: .top, spacing: 0) {
-                    Text(hourLabel(hour))
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .padding(.leading, 4)
-                        .padding(.top, 2)
-                        .frame(width: Self.gutter, alignment: .leading)
+                    if showsHours {
+                        Text(hourLabel(hour))
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .padding(.leading, 4)
+                            .padding(.top, 2)
+                            .frame(width: Self.gutter, alignment: .leading)
+                    }
                     VStack(spacing: 0) {
                         Rectangle().fill(Color.secondary.opacity(0.22)).frame(height: 0.5)
                         Spacer(minLength: 0)
@@ -455,7 +472,7 @@ struct CalendarTimeline: View {
             let color = calendarStore.color(for: occ.event)
             let tall = CGFloat(block.end - block.start) * perMinute >= 44
             let editable = !calendarStore.isReadOnly(occ.event)
-            NavigationLink(value: CalendarRoute.event(id: occ.event.id, occurrenceStart: occ.start)) {
+            Button { sheet = .viewEvent(id: occ.event.id) } label: {
                 eventLabel(occ, block: block, color: color, tall: tall)
                     .background(color.opacity((draggingId == block.id ? 0.42 : 0.20)))
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -665,4 +682,85 @@ struct CalendarTimeline: View {
     .environmentObject(ReminderStore())
     .environmentObject(CountdownStore())
     .environmentObject(TimerStore())
+}
+
+// MARK: - Multi-day columns
+
+/// Android Day mode "Multi List": the selected day and the next one side by side, sharing one
+/// hour gutter and one vertical scroll.
+struct CalendarMultiDayView: View {
+    @EnvironmentObject private var calendarStore: CalendarStore
+    @EnvironmentObject private var reminderStore: ReminderStore
+    @EnvironmentObject private var countdownStore: CountdownStore
+
+    let day: Date
+    var dayCount = 2
+    @State private var sheet: CalendarSheet?
+
+    private struct Column {
+        let day: Date
+        let allDay: [EventOccurrence]
+        let timed: [EventOccurrence]
+        let allDayReminders: [ReminderRef]
+        let timedReminders: [ReminderRef]
+        let allDayCountdowns: [CountdownItem]
+        let timedCountdowns: [CountdownItem]
+    }
+
+    private func column(_ offset: Int) -> Column {
+        let start = CalendarDateMath.addDays(offset, to: Calendar.current.startOfDay(for: day))
+        let end = CalendarDateMath.addDays(1, to: start)
+        let occurrences = calendarStore.occurrences(on: start)
+        let isAllDay: (EventOccurrence) -> Bool = { $0.event.allDay || ($0.start <= start && $0.end >= end) }
+        let reminders = reminderStore.calendarReminders(from: start, to: end)
+        let countdowns = countdownStore.visibleItems.filter { CountdownStore.occurrence(on: start, of: $0) != nil }
+        return Column(
+            day: start,
+            allDay: occurrences.filter(isAllDay),
+            timed: occurrences.filter { !isAllDay($0) },
+            allDayReminders: reminders.filter { !$0.reminder.timeEnabled },
+            timedReminders: reminders.filter(\.reminder.timeEnabled),
+            allDayCountdowns: countdowns.filter { !$0.reminder.timeEnabled },
+            timedCountdowns: countdowns.filter(\.reminder.timeEnabled)
+        )
+    }
+
+    var body: some View {
+        let columns = (0..<dayCount).map { column($0) }
+        GeometryReader { geo in
+            // Every column gets the same event width; the first one also carries the hour labels.
+            let width = max(0, (geo.size.width - CalendarTimeline.gutter) / CGFloat(max(1, dayCount)))
+            VStack(spacing: 0) {
+                HStack(alignment: .top, spacing: 0) {
+                    ForEach(Array(columns.enumerated()), id: \.offset) { index, col in
+                        CalendarAllDayRow(day: col.day, occurrences: col.allDay, reminders: col.allDayReminders,
+                                          countdowns: col.allDayCountdowns, sheet: $sheet,
+                                          leading: index == 0 ? CalendarTimeline.gutter : 0)
+                            .frame(width: index == 0 ? width + CalendarTimeline.gutter : width)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                Divider()
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        HStack(alignment: .top, spacing: 0) {
+                            ForEach(Array(columns.enumerated()), id: \.offset) { index, col in
+                                CalendarTimeline(day: col.day, occurrences: col.timed, reminders: col.timedReminders,
+                                                 countdowns: col.timedCountdowns, sheet: $sheet,
+                                                 scrolls: false, showsHours: index == 0)
+                                    .frame(width: index == 0 ? width + CalendarTimeline.gutter : width)
+                                    .overlay(alignment: .leading) {
+                                        if index > 0 {
+                                            Rectangle().fill(Color.secondary.opacity(0.22)).frame(width: 0.5)
+                                        }
+                                    }
+                            }
+                        }
+                    }
+                    .onAppear { proxy.scrollTo(7, anchor: .top) }
+                }
+            }
+        }
+        .calendarSheets($sheet)
+    }
 }

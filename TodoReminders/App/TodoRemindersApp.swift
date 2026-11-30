@@ -6,6 +6,7 @@ struct TodoRemindersApp: App {
     @StateObject private var countdownStore: CountdownStore
     @StateObject private var calendarStore: CalendarStore
     @StateObject private var timerStore: TimerStore
+    @StateObject private var courseStore: CourseStore
     @StateObject private var backupService: TodoBackupService
     @StateObject private var cloudSync: CloudSyncService
     @StateObject private var sharing = SharingService()
@@ -17,11 +18,13 @@ struct TodoRemindersApp: App {
         let countdowns = CountdownStore()
         let calendars = CalendarStore()
         let timer = TimerStore()
-        let backup = TodoBackupService(reminders: reminders, calendar: calendars, countdown: countdowns, timer: timer)
+        let courses = CourseStore()
+        let backup = TodoBackupService(reminders: reminders, calendar: calendars, countdown: countdowns, timer: timer, courses: courses)
         _store = StateObject(wrappedValue: reminders)
         _countdownStore = StateObject(wrappedValue: countdowns)
         _calendarStore = StateObject(wrappedValue: calendars)
         _timerStore = StateObject(wrappedValue: timer)
+        _courseStore = StateObject(wrappedValue: courses)
         _backupService = StateObject(wrappedValue: backup)
         _cloudSync = StateObject(wrappedValue: CloudSyncService(backup: backup))
     }
@@ -33,12 +36,16 @@ struct TodoRemindersApp: App {
                 .environmentObject(countdownStore)
                 .environmentObject(calendarStore)
                 .environmentObject(timerStore)
+                .environmentObject(courseStore)
                 .environmentObject(backupService)
                 .environmentObject(cloudSync)
                 .environmentObject(sharing)
+                .environment(\.timerStoreRef, timerStore)
+                .environment(\.countdownStoreRef, countdownStore)
                 .task { await NotificationScheduler.shared.requestAuthorization() }
                 // Android CloudSyncManager: local edits schedule a debounced upload.
                 .onReceive(store.$revision.dropFirst()) { _ in cloudSync.localChanged() }
+                .onReceive(courseStore.$book.dropFirst()) { _ in cloudSync.localChanged() }
         }
     }
 }
@@ -49,8 +56,8 @@ enum HomeRoute: Hashable {
     case smart(SmartListKind)
 }
 
-/// App sections. Each root view owns its own NavigationStack. Tabs stay alive in a ZStack (like a
-/// TabView) but the bar is the Android-style floating chrome, so the "+" and the bar coexist.
+/// App sections in the system TabView (Liquid Glass tab bar on iOS 26). Each root view owns its
+/// own NavigationStack; the round "+" floats above the tab bar (see AppChrome).
 struct RootTabView: View {
     @EnvironmentObject private var store: ReminderStore
     @StateObject private var chrome = AppChrome()
@@ -61,11 +68,11 @@ struct RootTabView: View {
     @AppStorage("navigation.countdown") private var showCountdown = true
     @AppStorage("navigation.quadrant") private var showQuadrant = true
     @AppStorage("navigation.timer") private var showTimer = true
+    @AppStorage("navigation.courses") private var showCourses = false
     @State private var utility: AppUtility?
-    /// Tabs are built the first time they are opened, then kept so their state survives switching.
-    @State private var loaded: Set<AppTab> = []
+    @State private var courseRoute: CourseRoute?
 
-    /// Android order: Reminders, Calendar, Countdown, Timer, Matrix.
+    /// Android order: Reminders, Calendar, Countdown, Timer, Matrix, Courses.
     private var tabs: [AppTab] {
         AppTab.allCases.filter { tab in
             switch tab {
@@ -74,30 +81,30 @@ struct RootTabView: View {
             case .countdown: showCountdown
             case .timer: showTimer
             case .quadrant: showQuadrant
+            case .courses: showCourses
             }
         }
     }
 
+    /// Setter also fires when the selected tab is tapped again, which pops that tab to its root.
+    private var selection: Binding<AppTab> {
+        Binding(get: { chrome.tab }, set: { chrome.select($0) })
+    }
+
     var body: some View {
-        ZStack {
+        TabView(selection: selection) {
             ForEach(tabs) { tab in
-                if loaded.contains(tab) || chrome.tab == tab {
-                    let selected = chrome.tab == tab
-                    tabContent(tab)
-                        .safeAreaInset(edge: .bottom, spacing: 0) {
-                            Color.clear.frame(height: chrome.bottomReserve(for: tab))
-                        }
-                        .opacity(selected ? 1 : 0)
-                        .allowsHitTesting(selected)
-                        .accessibilityHidden(!selected)
-                        .zIndex(selected ? 1 : 0)
-                }
+                tabContent(tab)
+                    .chromeAddButton(for: tab)
+                    .tabItem { Label(tab.title, systemImage: tab.symbol) }
+                    .tag(tab)
             }
         }
-        .animation(.easeInOut(duration: 0.22), value: chrome.tab)
-        .overlay { FloatingAppChrome(tabs: tabs) }
+        .tint(chrome.tab == .timer ? chrome.navTint[.timer] : nil)
         .environmentObject(chrome)
+        .environment(\.appChrome, chrome)
         .environment(\.openAppUtility, { utility = $0 })
+        .environment(\.openCourse, { courseRoute = $0 })
         .environment(\.locale, selectedLocale)
         .task {
             NotificationScheduler.shared.configure { reminderId in
@@ -105,13 +112,10 @@ struct RootTabView: View {
             }
         }
         .onAppear {
-            chrome.tab = AppTab(rawValue: storedTab) ?? .reminders
-            loaded.insert(chrome.tab)
+            let restored = AppTab(rawValue: storedTab) ?? .reminders
+            chrome.tab = tabs.contains(restored) ? restored : .reminders
         }
-        .onChange(of: chrome.tab) { _, tab in
-            storedTab = tab.rawValue
-            loaded.insert(tab)
-        }
+        .onChange(of: chrome.tab) { _, tab in storedTab = tab.rawValue }
         .preferredColorScheme(appearance == "light" ? .light : (appearance == "dark" ? .dark : nil))
         .onChange(of: tabs) { _, shown in
             if !shown.contains(chrome.tab) { chrome.tab = .reminders }
@@ -123,6 +127,9 @@ struct RootTabView: View {
             case .timerSkin: TimerSkinSheet()
             }
         }
+        .sheet(item: $courseRoute) { route in
+            CourseNavigator(initial: route, inSheet: true)
+        }
     }
 
     @ViewBuilder
@@ -133,6 +140,7 @@ struct RootTabView: View {
         case .countdown: CountdownRootView()
         case .timer: TimerRootView()
         case .quadrant: QuadrantRootView()
+        case .courses: CourseRootView()
         }
     }
 

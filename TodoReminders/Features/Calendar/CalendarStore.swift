@@ -247,6 +247,13 @@ final class CalendarStore: ObservableObject {
         return cal
     }
 
+    /// Adds a calendar with a fixed id (e.g. the "courses" calendar) when it is missing.
+    func ensureCalendar(_ calendar: EventCalendar) {
+        guard self.calendar(id: calendar.id) == nil else { return }
+        calendars.append(calendar)
+        persist()
+    }
+
     func updateCalendar(_ calendar: EventCalendar) {
         guard let i = calendars.firstIndex(where: { $0.id == calendar.id }) else { return }
         calendars[i] = calendar

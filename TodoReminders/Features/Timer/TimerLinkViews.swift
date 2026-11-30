@@ -1,247 +1,766 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Native linked-item header used by countdown and stopwatch (Android TimerLinkHeader).
+// MARK: - Header above the dial (Android TimerLinkHeader)
+
+/// Centered Liquid Glass capsule above the countdown / stopwatch dial. Shows the linked item, or for
+/// a few seconds a toast in its place ("Logged 25 min to …", "Not logged: under 30 s", …).
+/// Hidden in full screen, as on Android.
 @MainActor
 struct TimerLinkHeader: View {
     let mode: TimerMode
     var fullscreen = false
-    @EnvironmentObject private var timerStore: TimerStore
-    @Environment(\.dismiss) private var dismiss
-    @State private var showPicker = false
-    @State private var linkTargeted = false
-    @State private var detailLink: TimerLink?
 
     var body: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                Menu {
-                    Button { showPicker = true } label: { Label("Change", systemImage: "arrow.triangle.2.circlepath") }
-                    if let link = timerStore.link(for: mode) {
-                        Button { timerStore.removeLink(mode, target: link) } label: { Label("Unlink", systemImage: "link.badge.plus") }
-                    }
-                    Button { showPicker = true } label: { Label("Add Link", systemImage: "plus") }
-                    if mode == .countdown {
-                        Toggle(isOn: Binding(get: { timerStore.completeReminderOnFinish }, set: { timerStore.setCompleteReminderOnFinish($0) })) {
-                            Label("Complete When Finished", systemImage: "checkmark.circle")
-                        }
-                    }
-                    if !timerStore.links(for: mode).isEmpty {
-                        Button(role: .destructive) { timerStore.unlinkAll(mode) } label: { Label("Unlink All", systemImage: "trash") }
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: timerStore.link(for: mode).map { $0.kind.icon } ?? "link")
-                            .foregroundStyle(timerStore.link(for: mode)?.color ?? .secondary)
-                        Text(timerStore.link(for: mode)?.titleSnapshot ?? String(localized: "Link Timer"))
-                            .font(.subheadline.weight(.semibold)).lineLimit(1)
-                        if timerStore.links(for: mode).count > 1 {
-                            Text("+\(timerStore.links(for: mode).count - 1)").font(.caption.weight(.bold))
-                                .padding(.horizontal, 6).padding(.vertical, 2)
-                                .background(Capsule().fill(Color.secondary.opacity(0.2)))
-                        }
-                        Image(systemName: "chevron.down").font(.caption2)
-                    }
-                    .padding(.horizontal, 12).padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(linkTargeted ? Color.accentColor.opacity(0.25) : Color.secondary.opacity(0.12), in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .dropDestination(for: String.self) { values, _ in
-                    guard let value = values.first else { return false }
-                    if let link = TimerDropLink.read(value) { timerStore.addLink(mode, link); return true }
-                    return false
-                } isTargeted: { linkTargeted = $0 }
-                if let link = timerStore.link(for: mode) {
-                    Button { detailLink = link } label: { Image(systemName: "info.circle") }.buttonStyle(.plain)
-                }
-            }
-            if !fullscreen, !timerStore.links(for: mode).isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(timerStore.links(for: mode)) { link in
-                            Button { showPicker = true } label: {
-                                HStack(spacing: 4) {
-                                    Circle().fill(link.color).frame(width: 6, height: 6)
-                                    Text(link.titleSnapshot).font(.caption).lineLimit(1)
-                                    if let start = link.startDate { Text(start.formatted(date: .omitted, time: .shortened)).font(.caption2) }
-                                }.padding(.horizontal, 9).padding(.vertical, 5)
-                                    .background(Capsule().fill(Color.secondary.opacity(0.1)))
-                            }.buttonStyle(.plain)
-                        }
-                    }
-                }
-            }
-            TimerLinkNotices(mode: mode)
-        }
-        .sheet(isPresented: $showPicker) { TimerLinkPickerSheet(mode: mode) }
-        .sheet(item: $detailLink) { link in
-            NavigationStack {
-                TimerLinkDetailView(link: link)
-                    .navigationTitle("Linked Item").navigationBarTitleDisplayMode(.inline)
-                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { detailLink = nil } } }
-            }
-        }
+        if !fullscreen { TimerLinkHeaderContent(mode: mode) }
     }
+}
+
+/// What the link picker is opened for (Android onOpenPicker(add, target)).
+struct TimerLinkPickerRequest: Identifiable {
+    let id = UUID()
+    var adding = false
+    var target: TimerLink? = nil
 }
 
 @MainActor
-private struct TimerLinkNotices: View {
+private struct TimerLinkHeaderContent: View {
     let mode: TimerMode
     @EnvironmentObject private var store: TimerStore
+    @State private var picker: TimerLinkPickerRequest?
+    @State private var sourceLink: TimerLink?
+    @State private var logLink: TimerLink?
+    @State private var dropTargeted = false
+    @State private var pendingDrop: TimerLink?
+
+    /// Android toast lifetime and the age after which a logged entry is no longer announced.
+    private static let toastSeconds: UInt64 = 5
+    private static let toastMaxAgeMs: Int64 = 10 * 60_000
+
+    private enum Toast {
+        case short(TimerShortNotice)
+        case restored
+        case completion(TimerReminderCompletion)
+        case record([TimeLogEntry])
+
+        var key: String {
+            switch self {
+            case .short(let n): "short-\(n.id)"
+            case .restored: "restored"
+            case .completion(let n): "completion-\(n.id)-\(n.completed)"
+            case .record(let entries): "record-\(entries.first?.id ?? "")"
+            }
+        }
+    }
+
+    /// Android priority: short-run notice, restored, reminder completion, logged record.
+    private var toast: Toast? {
+        if let notice = store.shortTimerNotice, notice.mode == mode { return .short(notice) }
+        if store.restoredMode == mode { return .restored }
+        if mode == .countdown, let notice = store.reminderCompletionNotice { return .completion(notice) }
+        if let first = store.lastRecordGroup.first, first.mode == mode { return .record(store.lastRecordGroup) }
+        return nil
+    }
+
     var body: some View {
-        VStack(spacing: 6) {
-            if let notice = store.shortTimerNotice, notice.mode == mode {
-                HStack {
-                    Text("Short timers under 30 seconds are not logged.").font(.caption).foregroundStyle(.secondary)
-                    Button("Log") { store.logShortRun() }.font(.caption.weight(.semibold))
-                }.padding(.horizontal, 10).padding(.vertical, 6).reminderGlass(cornerRadius: 12)
+        let current = toast
+        ZStack {
+            if let current {
+                toastView(current)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            } else {
+                chip
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
-            if !store.lastRecordGroup.isEmpty, store.lastRecordGroup.first?.mode == mode {
-                HStack {
-                    Text("Logged \(timerLogWords(store.lastRecordGroup.reduce(0) { $0 + $1.activeMs }))").font(.caption)
-                    Spacer()
-                    Button("Undo") { store.undoLastRecord() }.font(.caption.weight(.semibold))
-                }.padding(.horizontal, 10).padding(.vertical, 6).reminderGlass(cornerRadius: 12)
+        }
+        .frame(maxWidth: .infinity, alignment: .center)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 10)
+        .animation(.easeInOut(duration: 0.2), value: current?.key)
+        .task(id: current?.key) { await autoDismiss(current) }
+        .sheet(item: $picker) { request in
+            TimerLinkPickerSheet(mode: mode, current: request.target, adding: request.adding)
+        }
+        .timerLinkSource($sourceLink)
+        .sheet(item: $logLink) { link in
+            NavigationStack {
+                TimerLinkDetailView(link: link)
+                    .navigationTitle("Logged Time").navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { logLink = nil } } }
             }
-            if let notice = store.reminderCompletionNotice, notice.link.kind == .reminder {
-                HStack {
-                    Text(notice.completed ? "Linked reminder completed" : "Linked reminder finished").font(.caption)
-                    Spacer()
-                    if notice.completed {
-                        Button("Undo") { store.undoReminderCompletion() }.font(.caption.weight(.semibold))
+        }
+        .confirmationDialog("Choose Link to Change", isPresented: Binding(
+            get: { pendingDrop != nil }, set: { if !$0 { pendingDrop = nil } }
+        ), titleVisibility: .visible) {
+            ForEach(store.links(for: mode)) { item in
+                Button(item.titleSnapshot) {
+                    if let replacement = pendingDrop { store.replaceLink(mode, target: item, replacement: replacement) }
+                    pendingDrop = nil
+                }
+            }
+            Button("Add Link") {
+                if let link = pendingDrop { store.addLink(mode, link) }
+                pendingDrop = nil
+            }
+            Button("Cancel", role: .cancel) { pendingDrop = nil }
+        }
+    }
+
+    // MARK: Chip
+
+    private var links: [TimerLink] { store.links(for: mode) }
+
+    private var chip: some View {
+        let link = store.link(for: mode)
+        return HStack(spacing: 0) {
+            if link == nil {
+                Button { picker = TimerLinkPickerRequest() } label: { chipLabel(link) }
+                    .buttonStyle(.plain)
+            } else {
+                Menu { linkMenu } label: { chipLabel(link) }
+                    .buttonStyle(.plain)
+            }
+            if let link {
+                Button { store.removeLink(mode, target: link) } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Unlink")
+            }
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, link != nil ? 4 : 16)
+        .frame(height: 40)
+        .frame(maxWidth: 300)
+        .background {
+            if dropTargeted { Capsule().fill(Color.accentColor.opacity(0.22)) }
+        }
+        .reminderGlass(cornerRadius: 20)
+        .scaleEffect(dropTargeted ? 1.04 : 1)
+        .animation(.snappy, value: dropTargeted)
+        .dropDestination(for: String.self) { values, _ in
+            guard let link = values.first.flatMap(TimerDropLink.read) else { return false }
+            handleDrop(link)
+            return true
+        } isTargeted: { dropTargeted = $0 }
+    }
+
+    private func chipLabel(_ link: TimerLink?) -> some View {
+        HStack(spacing: 7) {
+            Image(systemName: link?.kind.icon ?? "link")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(link?.color ?? Color.secondary)
+            Text(link.map { $0.titleSnapshot.isEmpty ? String(localized: "Untitled") : $0.titleSnapshot }
+                 ?? (dropTargeted ? String(localized: "Drop to Link") : String(localized: "Link Item")))
+                .font(.system(size: 15))
+                .foregroundStyle(link == nil ? Color.secondary : Color.primary)
+                .lineLimit(1)
+            if let link { detailText(link) }
+            if links.count > 1 {
+                Text("+\(links.count - 1)")
+                    .font(.system(size: 12))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1)
+                    .background(Color.secondary.opacity(0.16), in: Capsule())
+            }
+        }
+        .contentShape(Rectangle())
+        .frame(height: 40)
+    }
+
+    /// Time range of the linked occurrence, plus "+N min" while the stopwatch runs past an event's end.
+    @ViewBuilder
+    private func detailText(_ link: TimerLink) -> some View {
+        let canRunOver = mode == .stopwatch && store.stopwatch.running && !link.allDay && link.endDate != nil
+        if canRunOver {
+            TimelineView(.periodic(from: .now, by: 15)) { context in
+                detailLabel(link, now: context.date)
+            }
+        } else {
+            detailLabel(link, now: nil)
+        }
+    }
+
+    @ViewBuilder
+    private func detailLabel(_ link: TimerLink, now: Date?) -> some View {
+        let range = timerLinkTimeRange(link)
+        let overtime: String? = {
+            guard let now, let end = link.endDate else { return nil }
+            let minutes = Int(now.timeIntervalSince(end) / 60)
+            return minutes > 0 ? String(localized: "+\(minutes) min") : nil
+        }()
+        let detail = [range, overtime].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        if !detail.isEmpty {
+            Text(detail)
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .fixedSize()
+        }
+    }
+
+    // MARK: Menu (Android GlasmioCascadingMenu)
+
+    @ViewBuilder
+    private var linkMenu: some View {
+        if links.count == 1, let current = links.first {
+            itemActions(current)
+        }
+        if links.count > 1 {
+            ForEach(links) { item in
+                Menu {
+                    itemActions(item)
+                } label: {
+                    Label(item.titleSnapshot, systemImage: item.kind.icon)
+                }
+            }
+        }
+        Section {
+            Button { picker = TimerLinkPickerRequest(adding: true) } label: {
+                Label("Add Link", systemImage: "link.badge.plus")
+            }
+            if mode == .countdown, links.contains(where: { $0.kind == .reminder }) {
+                Button { store.setCompleteReminderOnFinish(!store.completeReminderOnFinish) } label: {
+                    if store.completeReminderOnFinish {
+                        Label("Complete When Finished", systemImage: "checkmark")
                     } else {
-                        Button("Complete") { store.completePendingReminder() }.font(.caption.weight(.semibold))
+                        Text("Complete When Finished")
                     }
-                    Button { store.dismissReminderCompletion() } label: { Image(systemName: "xmark") }.font(.caption)
-                }.padding(.horizontal, 10).padding(.vertical, 6).reminderGlass(cornerRadius: 12)
+                }
             }
-            if store.restoredMode == mode {
-                HStack { Text("Previous timer restored").font(.caption).foregroundStyle(.secondary); Spacer() }
+            if links.count > 1 {
+                Button(role: .destructive) { store.unlinkAll(mode) } label: {
+                    Label("Unlink All", systemImage: "xmark.circle")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func itemActions(_ item: TimerLink) -> some View {
+        Button { sourceLink = item } label: {
+            Label(viewTitle(item), systemImage: links.count > 1 ? "eye" : item.kind.icon)
+        }
+        Button { picker = TimerLinkPickerRequest(target: item) } label: {
+            Label("Change", systemImage: "arrow.triangle.2.circlepath")
+        }
+        Button { logLink = item } label: {
+            Label("Logged Time", systemImage: "clock.arrow.circlepath")
+        }
+        Button(role: .destructive) { store.removeLink(mode, target: item) } label: {
+            Label("Unlink", systemImage: "xmark.circle")
+        }
+    }
+
+    private func viewTitle(_ link: TimerLink) -> LocalizedStringKey {
+        switch link.kind {
+        case .event: "View Event"
+        case .reminder: "View Reminder"
+        case .countdown: "View Countdown"
+        case .course: "View Course"
+        }
+    }
+
+    /// Android drop handling: link when empty, replace a single link, ask which one when several.
+    private func handleDrop(_ link: TimerLink) {
+        let linked = links
+        if linked.contains(where: { $0.sameTarget(link) }) { return }
+        switch linked.count {
+        case 0: store.setLink(mode, link)
+        case 1: store.replaceLink(mode, target: linked[0], replacement: link)
+        default: pendingDrop = link
+        }
+    }
+
+    // MARK: Toasts
+
+    @ViewBuilder
+    private func toastView(_ toast: Toast) -> some View {
+        switch toast {
+        case .short:
+            toastCapsule(message: Text("Not logged: under 30 s"), action: Text("Log"),
+                         onAction: { store.logShortRun() }, onDismiss: { store.dismissShortNotice() })
+        case .restored:
+            Button { store.dismissRestoredNotice() } label: {
+                Text("Previous timer restored")
+                    .font(.system(size: 15))
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 18)
+                    .frame(height: 40)
+            }
+            .buttonStyle(.plain)
+            .reminderGlass(cornerRadius: 20)
+        case .completion(let notice):
+            let title = notice.link.titleSnapshot
+            toastCapsule(message: notice.completed ? Text("Completed “\(title)”") : Text("Complete “\(title)”?"),
+                         action: notice.completed ? Text("Undo") : Text("Complete"),
+                         onAction: { notice.completed ? store.undoReminderCompletion() : store.completePendingReminder() },
+                         onDismiss: { store.dismissReminderCompletion() })
+        case .record(let entries):
+            let message: Text = entries.count > 1
+                ? Text("Time logged to \(entries.count) items")
+                : Text("Logged \(timerLogWords(entries.first?.activeMs ?? 0)) to “\(entries.first?.link.titleSnapshot ?? "")”")
+            toastCapsule(icon: "checkmark", message: message, action: Text("Undo"),
+                         onAction: { store.undoLastRecord() }, onDismiss: { store.dismissLogToast() })
+        }
+    }
+
+    private func toastCapsule(icon: String? = nil, message: Text, action: Text,
+                              onAction: @escaping () -> Void, onDismiss: @escaping () -> Void) -> some View {
+        HStack(spacing: 8) {
+            if let icon {
+                Image(systemName: icon)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Color(argb: 0xFF34C759))
+            }
+            message
+                .font(.system(size: 15))
+                .foregroundStyle(.primary)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button(action: onAction) {
+                action.font(.system(size: 15, weight: .semibold))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 6)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Color.accentColor)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .frame(minHeight: 40)
+        .frame(maxWidth: 340)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onDismiss)
+        .reminderGlass(cornerRadius: 20)
+    }
+
+    private func autoDismiss(_ toast: Toast?) async {
+        guard let toast else { return }
+        if case .record(let entries) = toast, let first = entries.first,
+           TimerClock.nowMs() - first.createdAt > Self.toastMaxAgeMs {
+            store.dismissLogToast()
+            return
+        }
+        // A completion still waiting for "Complete" stays until answered, as on Android.
+        if case .completion(let notice) = toast, !notice.completed { return }
+        try? await Task.sleep(nanoseconds: Self.toastSeconds * 1_000_000_000)
+        guard !Task.isCancelled else { return }
+        switch toast {
+        case .short: store.dismissShortNotice()
+        case .restored: store.dismissRestoredNotice()
+        case .completion: store.dismissReminderCompletion()
+        case .record: store.dismissLogToast()
+        }
+    }
+}
+
+/// "10:00 – 11:00", with "Dec 1, " for another day and "All-day" for all-day items (Android timerLinkTimeRange).
+func timerLinkTimeRange(_ link: TimerLink) -> String {
+    if link.allDay { return String(localized: "All-day") }
+    guard let start = link.startDate else { return "" }
+    let end = link.endDate ?? start
+    let prefix = Calendar.current.isDateInToday(start) ? "" : start.formatted(.dateTime.month(.abbreviated).day()) + " "
+    return prefix + start.formatted(date: .omitted, time: .shortened) + "–" + end.formatted(date: .omitted, time: .shortened)
+}
+
+// MARK: - Opening the linked item (Android View Event / Reminder / Countdown)
+
+private struct TimerLinkSourceModifier: ViewModifier {
+    @Binding var link: TimerLink?
+    @EnvironmentObject private var countdownStore: CountdownStore
+
+    func body(content: Content) -> some View {
+        content.sheet(item: $link) { link in
+            switch link.kind {
+            case .event:
+                CalendarEventEditorView(mode: .edit(eventId: link.targetId))
+            case .reminder:
+                ReminderEditorView(mode: .edit(reminderId: link.targetId))
+            case .countdown:
+                NavigationStack {
+                    if countdownStore.item(id: link.targetId) != nil {
+                        CountdownItemDetailView(route: .own(link.targetId))
+                    } else {
+                        ContentUnavailableView("Countdown Deleted", systemImage: "trash")
+                    }
+                }
+            case .course:
+                CourseNavigator(initial: .detail(link.targetId), inSheet: true)
             }
         }
     }
 }
 
-/// Native searchable Events / Reminders / Countdowns picker. Course is absent because iOS has no course repository.
+extension View {
+    func timerLinkSource(_ link: Binding<TimerLink?>) -> some View {
+        modifier(TimerLinkSourceModifier(link: link))
+    }
+}
+
+// MARK: - Picker (Android TimerLinkPickerSheet)
+
+/// Events / Reminders / Countdowns / Courses picker. Single mode links, changes (`current`) or adds
+/// (`adding`); multiple mode (timer shortcuts) collects a selection and hands it to `onSelect`.
 @MainActor
 struct TimerLinkPickerSheet: View {
     let mode: TimerMode
-    var initialSelection: Set<TimerLink> = []
-    var allowsMultiple = false
+    var current: TimerLink?
+    var adding: Bool
+    var allowsMultiple: Bool
     var onSelect: (([TimerLink]) -> Void)?
+
     @EnvironmentObject private var timerStore: TimerStore
     @EnvironmentObject private var calendarStore: CalendarStore
     @EnvironmentObject private var reminderStore: ReminderStore
     @EnvironmentObject private var countdownStore: CountdownStore
+    @EnvironmentObject private var courseStore: CourseStore
     @Environment(\.dismiss) private var dismiss
-    @State private var kind: TimerLinkKind = .event
-    @State private var search = ""
-    @State private var day = Date()
-    @State private var selected: Set<TimerLink>
+    @State private var kind: TimerLinkKind
+    @State private var query = ""
+    @State private var eventDate: Date?
+    @State private var showDatePicker = false
+    @State private var selected: [TimerLink]
 
-    init(mode: TimerMode, initialSelection: Set<TimerLink> = [], allowsMultiple: Bool = false, onSelect: (([TimerLink]) -> Void)? = nil) {
-        self.mode = mode; self.initialSelection = initialSelection
-        self.allowsMultiple = allowsMultiple; self.onSelect = onSelect
-        _selected = State(initialValue: initialSelection)
+    init(mode: TimerMode, current: TimerLink? = nil, adding: Bool = false,
+         initialSelection: Set<TimerLink> = [], allowsMultiple: Bool = false,
+         onSelect: (([TimerLink]) -> Void)? = nil) {
+        self.mode = mode
+        self.current = current
+        self.adding = adding
+        self.allowsMultiple = allowsMultiple
+        self.onSelect = onSelect
+        _kind = State(initialValue: current?.kind ?? .event)
+        _selected = State(initialValue: initialSelection.sorted { $0.titleSnapshot < $1.titleSnapshot })
+    }
+
+    private var trimmedQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var selectedLinks: [TimerLink] { allowsMultiple ? selected : timerStore.links(for: mode) }
+
+    private var title: Text {
+        if allowsMultiple { return Text("Link Items") }
+        if let current { return Text("Change “\(current.titleSnapshot)”") }
+        return Text("Link To")
     }
 
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    Picker("Category", selection: $kind) {
-                        ForEach(TimerLinkKind.allCases) { Text($0.title).tag($0) }
-                    }.pickerStyle(.segmented)
-                    TextField("Search", text: $search)
-                    if kind == .event {
-                        DatePicker("Date", selection: $day, displayedComponents: .date)
-                        HStack {
-                            Button("Happening Now") { search = String(localized: "__happening_now__") }
-                            Button("Later") { search = String(localized: "__later__") }
-                            Button("All-Day") { search = String(localized: "__all_day__") }
-                        }.font(.caption)
-                    }
+                switch kind {
+                case .event: eventSections
+                case .reminder: reminderSections
+                case .countdown: countdownSection
+                case .course: courseSection
                 }
-                Section("Results") {
-                    ForEach(results) { link in
-                        Button { select(link) } label: {
-                            HStack(spacing: 10) {
-                                Image(systemName: link.kind.icon).foregroundStyle(link.color)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(link.titleSnapshot).lineLimit(2)
-                                    if let start = link.startDate {
-                                        Text(start.formatted(date: .abbreviated, time: link.allDay ? .omitted : .shortened)).font(.caption).foregroundStyle(.secondary)
-                                    }
-                                }
-                                Spacer()
-                                if selected.contains(link) { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor) }
-                            }
-                        }.buttonStyle(.plain)
+                if !adding, !allowsMultiple, let current {
+                    Section {
+                        Button("Don’t Link", role: .destructive) { pick(nil, replacing: current) }
                     }
                 }
             }
-            .navigationTitle("Link Timer").navigationBarTitleDisplayMode(.inline)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                Picker("Category", selection: $kind) {
+                    ForEach(TimerLinkKind.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+                .background(Color(.systemGroupedBackground))
+            }
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Search items"))
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Link") { apply(); dismiss() }.disabled(selected.isEmpty) }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { dismiss() } label: { Image(systemName: "xmark") }
+                        .accessibilityLabel("Close")
+                }
+                if allowsMultiple {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button { onSelect?(selected); dismiss() } label: { Image(systemName: "checkmark") }
+                            .accessibilityLabel("Done")
+                    }
+                }
             }
-            .onAppear { if timerStore.link(for: mode) == nil, kind == .event { /* keep the default category */ } }
         }
     }
 
-    private var results: [TimerLink] {
-        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        let links: [TimerLink]
-        switch kind {
-        case .event:
-            let cal = Calendar.current
-            let start = cal.startOfDay(for: day), end = cal.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86400)
-            let now = Date()
-            links = calendarStore.occurrences(from: start, to: end).filter { occ in
-                if query == String(localized: "__happening_now__") { return occ.start <= now && occ.end > now }
-                if query == String(localized: "__later__") { return occ.start > now }
-                if query == String(localized: "__all_day__") { return occ.event.allDay }
-                if !query.isEmpty { return occ.event.title.localizedCaseInsensitiveContains(query) || occ.event.notes.localizedCaseInsensitiveContains(query) }
-                return true
-            }.map { occ in
-                TimerLink(kind: .event, targetId: occ.event.id,
-                          occurrenceStartAt: Int64(occ.start.timeIntervalSince1970 * 1000),
-                          occurrenceEndAt: Int64(occ.end.timeIntervalSince1970 * 1000),
-                          containerId: occ.event.calendarId, titleSnapshot: occ.event.title,
-                          colorArgb: calendarStore.calendar(id: occ.event.calendarId)?.colorArgb, allDay: occ.event.allDay)
+    // MARK: Events
+
+    private enum EventGroup: Hashable {
+        case now, later, earlier, allDay, search
+
+        var title: LocalizedStringKey {
+            switch self {
+            case .now: "Happening Now"
+            case .later: "Later Today"
+            case .earlier: "Earlier Today"
+            case .allDay: "All-Day"
+            case .search: "Within 7 Days"
             }
-        case .reminder:
-            links = reminderStore.reminderLists.flatMap { list in list.reminders.filter { !$0.completed }.map { r in
-                TimerLink(kind: .reminder, targetId: r.id, occurrenceStartAt: r.effectiveDueAt.map { Int64($0.timeIntervalSince1970 * 1000) },
-                          containerId: list.id, titleSnapshot: r.title, colorArgb: list.colorArgb)
-            } }.filter { query.isEmpty || $0.titleSnapshot.localizedCaseInsensitiveContains(query) }
-                .sorted { ($0.startDate ?? .distantFuture) < ($1.startDate ?? .distantFuture) }
-        case .countdown:
-            links = countdownStore.items.compactMap { item -> TimerLink? in
-                let date = item.displayDate() ?? item.reminder.dueAt
-                return TimerLink(kind: .countdown, targetId: item.id,
-                                 occurrenceStartAt: date.map { Int64($0.timeIntervalSince1970 * 1000) },
-                                 containerId: nil, titleSnapshot: item.title, colorArgb: item.resolvedArgb)
-            }.filter { query.isEmpty || $0.titleSnapshot.localizedCaseInsensitiveContains(query) }
         }
-        return Array(links.prefix(300))
     }
-    private func select(_ link: TimerLink) {
-        if !allowsMultiple {
-            selected = [link]
-            onSelect?(Array(selected))
-            dismiss()
-        } else if selected.contains(link) { selected.remove(link) } else { selected.insert(link) }
+
+    private func occurrences(on day: Date) -> [EventOccurrence] {
+        let cal = Calendar.current
+        let start = cal.startOfDay(for: day)
+        let end = cal.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86_400)
+        return calendarStore.occurrences(from: start, to: end).sorted { $0.start < $1.start }
     }
-    private func apply() {
-        let links = selected.sorted { $0.titleSnapshot < $1.titleSnapshot }
-        if let onSelect { onSelect(links) } else {
-            if let first = links.first { timerStore.setLink(mode, first) }
-            for link in links.dropFirst() { timerStore.addLink(mode, link) }
+
+    private var eventGroups: [(EventGroup, [EventOccurrence])] {
+        let q = trimmedQuery
+        func matches(_ occ: EventOccurrence) -> Bool { q.isEmpty || occ.event.title.localizedCaseInsensitiveContains(q) }
+        if let eventDate {
+            return [(EventGroup.search, occurrences(on: eventDate).filter(matches))].filter { !$0.1.isEmpty }
         }
+        if !q.isEmpty {
+            let cal = Calendar.current
+            let today = cal.startOfDay(for: Date())
+            let from = cal.date(byAdding: .day, value: -7, to: today) ?? today
+            let to = cal.date(byAdding: .day, value: 8, to: today) ?? today
+            var seen = Set<String>()
+            let hits = calendarStore.occurrences(from: from, to: to)
+                .filter(matches)
+                .filter { seen.insert($0.id).inserted }
+                .sorted { $0.start < $1.start }
+            return [(EventGroup.search, hits)].filter { !$0.1.isEmpty }
+        }
+        let now = Date()
+        let all = occurrences(on: now)
+        let allDay = all.filter { $0.event.allDay }
+        let timed = all.filter { !$0.event.allDay }
+        return [
+            (EventGroup.now, timed.filter { $0.start <= now && now < $0.end }),
+            (EventGroup.later, timed.filter { $0.start > now }),
+            (EventGroup.earlier, timed.filter { $0.end <= now }.sorted { $0.start > $1.start }),
+            (EventGroup.allDay, allDay),
+        ].filter { !$0.1.isEmpty }
+    }
+
+    private func eventLink(_ occ: EventOccurrence) -> TimerLink {
+        TimerLink(kind: .event, targetId: occ.event.id,
+                  occurrenceStartAt: Int64(occ.start.timeIntervalSince1970 * 1000),
+                  occurrenceEndAt: Int64(occ.end.timeIntervalSince1970 * 1000),
+                  containerId: occ.event.calendarId, titleSnapshot: occ.event.title,
+                  colorArgb: calendarStore.calendar(id: occ.event.calendarId)?.colorArgb, allDay: occ.event.allDay)
+    }
+
+    @ViewBuilder
+    private var eventSections: some View {
+        if allowsMultiple {
+            Section {
+                HStack {
+                    Label("Date", systemImage: "calendar")
+                    Spacer()
+                    Button {
+                        showDatePicker.toggle()
+                    } label: {
+                        Group {
+                            if let eventDate { Text(eventDate, format: .dateTime.year().month().day()) } else { Text("Today") }
+                        }
+                        .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    if eventDate != nil {
+                        Button { eventDate = nil; showDatePicker = false } label: {
+                            Image(systemName: "xmark").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Clear date")
+                    }
+                }
+                if showDatePicker {
+                    DatePicker("", selection: Binding(get: { eventDate ?? Date() }, set: { eventDate = $0 }),
+                               displayedComponents: .date)
+                        .datePickerStyle(.graphical)
+                        .labelsHidden()
+                }
+            }
+        }
+        let groups = eventGroups
+        if groups.isEmpty {
+            Section {
+                Text(LocalizedStringKey(trimmedQuery.isEmpty && eventDate == nil ? "No events today" : "No results"))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .listRowBackground(Color.clear)
+            }
+        }
+        ForEach(Array(groups.enumerated()), id: \.offset) { _, entry in
+            let group = entry.0
+            let items = entry.1
+            Section {
+                ForEach(items) { occ in
+                    let link = eventLink(occ)
+                    pickerRow(link, title: occ.event.title.isEmpty ? String(localized: "Untitled") : occ.event.title,
+                              subtitle: allowsMultiple
+                                ? occ.start.formatted(date: .abbreviated, time: occ.event.allDay ? .omitted : .shortened)
+                                : timerLinkTimeRange(link),
+                              dot: link.color)
+                }
+            } header: {
+                Text(allowsMultiple && group == .search ? "Events" : group.title)
+            }
+        }
+    }
+
+    // MARK: Reminders
+
+    @ViewBuilder
+    private var reminderSections: some View {
+        let q = trimmedQuery
+        let candidates = reminderStore.reminderLists.flatMap { list in
+            list.reminders.filter { !$0.completed }.map { ReminderCandidate(list: list, reminder: $0) }
+        }
+        let matching = candidates.filter { c in
+            q.isEmpty || c.reminder.title.localizedCaseInsensitiveContains(q) || c.reminder.notes.localizedCaseInsensitiveContains(q)
+        }
+        let todayItems = matching.filter { c in c.reminder.effectiveDueAt.map { Calendar.current.isDateInToday($0) } ?? false }
+        let todayIds = Set(todayItems.map(\.id))
+        let flaggedItems = matching.filter { c in c.reminder.flagged && !todayIds.contains(c.id) }
+        let grouped = todayIds.union(flaggedItems.map(\.id))
+        let rest = (allowsMultiple || !q.isEmpty) ? matching.filter { !grouped.contains($0.id) } : []
+        let groups: [(LocalizedStringKey, [ReminderCandidate])] = [
+            (LocalizedStringKey("Due Today"), todayItems),
+            (LocalizedStringKey("Flagged"), flaggedItems),
+            (LocalizedStringKey(q.isEmpty ? "Other Reminders" : "Search Results"), rest),
+        ]
+        if groups.allSatisfy({ $0.1.isEmpty }) {
+            Section {
+                Text("No reminders").foregroundStyle(.secondary).frame(maxWidth: .infinity).listRowBackground(Color.clear)
+            }
+        }
+        ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
+            if !group.1.isEmpty {
+                Section {
+                    ForEach(group.1) { candidate in
+                        let list = candidate.list
+                        let reminder = candidate.reminder
+                        let link = TimerLink(kind: .reminder, targetId: reminder.id,
+                                             occurrenceStartAt: reminder.effectiveDueAt.map { Int64($0.timeIntervalSince1970 * 1000) },
+                                             containerId: list.id, titleSnapshot: reminder.title, colorArgb: list.colorArgb)
+                        pickerRow(link, title: reminder.title, subtitle: list.name, dot: list.color)
+                    }
+                } header: {
+                    Text(group.0)
+                }
+            }
+        }
+    }
+
+    private struct ReminderCandidate: Identifiable {
+        let list: ReminderList
+        let reminder: Reminder
+        var id: String { reminder.id }
+    }
+
+    // MARK: Countdowns
+
+    @ViewBuilder
+    private var countdownSection: some View {
+        let q = trimmedQuery
+        let matching = countdownStore.items.filter {
+            q.isEmpty || $0.title.localizedCaseInsensitiveContains(q) || $0.descriptionText.localizedCaseInsensitiveContains(q)
+        }
+        if matching.isEmpty {
+            Section {
+                Text("No countdowns").foregroundStyle(.secondary).frame(maxWidth: .infinity).listRowBackground(Color.clear)
+            }
+        } else {
+            Section {
+                ForEach(matching) { item in
+                    let date = item.displayDate() ?? item.reminder.dueAt
+                    let link = TimerLink(kind: .countdown, targetId: item.id,
+                                         occurrenceStartAt: date.map { Int64($0.timeIntervalSince1970 * 1000) },
+                                         containerId: nil, titleSnapshot: item.title, colorArgb: item.resolvedArgb)
+                    pickerRow(link, title: item.title,
+                              subtitle: item.descriptionText.isEmpty ? nil : item.descriptionText,
+                              icon: item.icon)
+                }
+            }
+        }
+    }
+
+    // MARK: Courses
+
+    @ViewBuilder
+    private var courseSection: some View {
+        let q = trimmedQuery
+        let book = courseStore.book
+        let matching = book.courses.filter { q.isEmpty || $0.name.localizedCaseInsensitiveContains(q) }
+        if matching.isEmpty {
+            Section {
+                Text("No courses").foregroundStyle(.secondary).frame(maxWidth: .infinity).listRowBackground(Color.clear)
+            }
+        } else {
+            Section {
+                ForEach(matching) { course in
+                    let next = nextCourseOccurrence(course.id, events: calendarStore.events, book: book)
+                    pickerRow(course.timerLink, title: course.displayName,
+                              subtitle: next.map { "\(CourseDay.label($0.day)) \(minuteText(CourseDay.minuteOfDay($0.start)))" },
+                              dot: course.color)
+                }
+            }
+        }
+    }
+
+    // MARK: Rows
+
+    private func pickerRow(_ link: TimerLink, title: String, subtitle: String?, dot: Color? = nil, icon: String? = nil) -> some View {
+        let isSelected = selectedLinks.contains { $0.sameTarget(link) }
+        let enabled = allowsMultiple || !isSelected || link.sameTarget(current)
+        return Button { pick(link, replacing: current) } label: {
+            HStack(spacing: 12) {
+                if let dot {
+                    Circle().fill(dot).frame(width: 10, height: 10)
+                } else if let icon {
+                    Image(systemName: icon).foregroundStyle(link.color).frame(width: 24)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).foregroundStyle(.primary).lineLimit(2)
+                    if let subtitle, !subtitle.isEmpty {
+                        Text(subtitle).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+                Spacer()
+                if isSelected {
+                    Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(Color.accentColor)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.45)
+    }
+
+    /// Android onPick: add, replace, unlink or set, then close (multiple mode just toggles).
+    private func pick(_ link: TimerLink?, replacing target: TimerLink?) {
+        if allowsMultiple {
+            guard let link else { return }
+            if let index = selected.firstIndex(where: { $0.sameTarget(link) }) { selected.remove(at: index) } else { selected.append(link) }
+            return
+        }
+        if adding, let link {
+            timerStore.addLink(mode, link)
+        } else if let target, let link {
+            timerStore.replaceLink(mode, target: target, replacement: link)
+        } else if let target {
+            timerStore.removeLink(mode, target: target)
+        } else {
+            timerStore.setLink(mode, link)
+        }
+        dismiss()
     }
 }
+
+// MARK: - Logged time for one linked item
 
 @MainActor
 private struct TimerLinkDetailView: View {
@@ -254,6 +773,7 @@ private struct TimerLinkDetailView: View {
     @State private var eventEditor: CalendarEventEditorView.Mode?
     @State private var reminderEditor: ReminderEditorView.Mode?
     @State private var showCountdownEditor = false
+    @State private var showCourse = false
     var body: some View {
         let entries = store.logs.activeEntries.filter { $0.link.sameTarget(link) }.sorted { $0.endedAt > $1.endedAt }
         List {
@@ -295,6 +815,9 @@ private struct TimerLinkDetailView: View {
             }
         }
         .sheet(item: $reminderEditor) { ReminderEditorView(mode: $0) }
+        .sheet(isPresented: $showCourse) {
+            CourseNavigator(initial: .detail(link.targetId), inSheet: true)
+        }
         .sheet(isPresented: $showCountdownEditor) {
             if let item = countdownStore.item(id: link.targetId) {
                 CountdownItemEditor(original: item)
@@ -308,6 +831,7 @@ private struct TimerLinkDetailView: View {
         case .event: eventEditor = .edit(eventId: link.targetId)
         case .reminder: reminderEditor = .edit(reminderId: link.targetId)
         case .countdown: showCountdownEditor = true
+        case .course: showCourse = true
         }
     }
 }

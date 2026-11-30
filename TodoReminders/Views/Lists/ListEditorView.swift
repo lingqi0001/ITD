@@ -1,36 +1,75 @@
 import SwiftUI
 
-/// Apple Reminders "New List" / "List Info" sheet, including the Android grocery-list type.
+/// "New List" / "List Info" sheet (Android NewListSheet): New List | Templates segments when
+/// creating, then name, List Type (Standard / Groceries / Smart List + Edit Filters), colour and icon.
 struct ListEditorView: View {
     let listId: String?
 
     @EnvironmentObject private var store: ReminderStore
     @Environment(\.dismiss) private var dismiss
 
+    private enum Tab: Hashable { case newList, templates }
+
+    @State private var tab: Tab = .newList
     @State private var name: String = ""
-    @State private var colorArgb: UInt32 = ListPalette.defaultArgb
-    @State private var icon: String = "list.bullet"
+    /// Android defaults a new list to Blue.
+    @State private var colorArgb: UInt32 = 0xFF007AFF
+    @State private var icon: String = ListEditorView.standardIcon
     @State private var listType = "standard"
-    @State private var sections: [ListSection] = []
-    @State private var originalSections: [ListSection] = []
+    @State private var smartFilters = CustomSmartFilters().normalizedForEditing()
     @State private var isGroup = false
     @State private var loaded = false
     @State private var baseline: ListEditorBaseline?
     @State private var showDiscard = false
+    @State private var showFilters = false
+    /// Converting a list that holds reminders into a smart list would hide them, so the option is
+    /// only offered for new lists, empty lists and lists that already are smart.
+    @State private var canBecomeSmart = true
 
     @FocusState private var nameFocused: Bool
-    @FocusState private var focusedSectionId: String?
 
-    init(listId: String?) {
+    private let initialType: String
+    private let initialName: String
+    private let initialFilters: CustomSmartFilters?
+
+    static let standardIcon = "list.bullet"
+    static let groceriesIcon = "carrot.fill"
+    static let smartIcon = "line.3.horizontal.decrease.circle.fill"
+
+    init(listId: String?, initialType: String = "standard", initialName: String = "",
+         initialFilters: CustomSmartFilters? = nil) {
         self.listId = listId
+        self.initialType = initialType
+        self.initialName = initialName
+        self.initialFilters = initialFilters
+    }
+
+    /// New smart list prefilled from tags (tag browser): "All Tags" or "#a, #b".
+    static func newSmartList(tags: [String], anyTag: Bool) -> ListEditorView {
+        var filters = CustomSmartFilters()
+        let name: String
+        if anyTag || tags.isEmpty {
+            filters.tags = "AnyTag"
+            name = String(localized: "All Tags")
+        } else {
+            filters.tags = "AllSelectedTags"
+            filters.includedTags = tags
+            name = tags.map { "#" + $0 }.joined(separator: ", ")
+        }
+        return ListEditorView(listId: nil, initialType: "smart_list", initialName: name, initialFilters: filters)
     }
 
     private var isEditing: Bool { listId != nil }
+    private var isSmart: Bool { listType == "smart_list" }
     private var color: Color { Color(argb: colorArgb) }
     private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var currentBaseline: ListEditorBaseline {
+        ListEditorBaseline(name: name, color: colorArgb, icon: icon, type: listType,
+                           filters: isSmart ? smartFilters : nil)
+    }
     private var isDirty: Bool {
         guard let baseline else { return false }
-        return baseline != ListEditorBaseline(name: name, color: colorArgb, icon: icon, type: listType, sections: sections)
+        return baseline != currentBaseline
     }
 
     private struct ListEditorBaseline: Equatable {
@@ -38,41 +77,76 @@ struct ListEditorView: View {
         var color: UInt32
         var icon: String
         var type: String
-        var sections: [ListSection]
+        var filters: CustomSmartFilters?
     }
 
     private let gridColumns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 6)
 
     var body: some View {
         NavigationStack {
-            Form {
-                headerSection
-                if !isGroup { listTypeSection }
-                colorSection
-                iconSection
-                if isEditing && !isGroup && listType == "standard" {
-                    sectionsSection
+            Group {
+                if isEditing {
+                    form
+                } else {
+                    // Android: New List and Templates are two pages of a horizontal pager — swipe or tap the segments.
+                    TabView(selection: $tab) {
+                        form.tag(Tab.newList)
+                        ListTemplatesView(embedded: true) { dismiss() }.tag(Tab.templates)
+                    }
+                    .tabViewStyle(.page(indexDisplayMode: .never))
+                    .animation(.snappy, value: tab)
+                }
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if !isEditing {
+                    Picker("", selection: $tab) {
+                        Text("New List").tag(Tab.newList)
+                        Text("Templates").tag(Tab.templates)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .padding(.horizontal, 20)
+                    .padding(.top, 4)
+                    .padding(.bottom, 10)
+                    .background(Color(.systemGroupedBackground))
                 }
             }
             .navigationTitle(isEditing ? Text("List Info") : Text("New List"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { if isDirty { showDiscard = true } else { dismiss() } }
+                    Button { if isDirty { showDiscard = true } else { dismiss() } } label: {
+                        Image(systemName: "xmark")
+                    }
+                    .accessibilityLabel("Close")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { save() }
-                        .fontWeight(.bold)
-                        .disabled(trimmedName.isEmpty)
+                    Button { save() } label: { Image(systemName: "checkmark") }
+                        .disabled(tab != .newList || trimmedName.isEmpty)
+                        .accessibilityLabel("Done")
                 }
             }
             .onAppear(perform: loadIfNeeded)
             .interactiveDismissDisabled(isDirty)
-            .confirmationDialog("Discard Changes?", isPresented: $showDiscard) {
+            .confirmationDialog(isEditing ? Text("Discard Changes?") : Text("Are you sure you want to discard this new list?"),
+                                isPresented: $showDiscard, titleVisibility: .visible) {
                 Button("Discard Changes", role: .destructive) { dismiss() }
                 Button("Keep Editing", role: .cancel) {}
             }
+            .sheet(isPresented: $showFilters) {
+                SmartListFiltersView(initial: smartFilters) { smartFilters = $0 }
+            }
         }
+    }
+
+    private var form: some View {
+        Form {
+            headerSection
+            if !isGroup { listTypeSection }
+            colorSection
+            iconSection
+        }
+        .animation(.snappy, value: listType)
     }
 
     // MARK: - Header (preview + name)
@@ -92,54 +166,95 @@ struct ListEditorView: View {
                     .shadow(color: color.opacity(0.45), radius: 10, x: 0, y: 4)
                     .accessibilityHidden(true)
 
-                HStack(spacing: 8) {
-                    TextField("List Name", text: $name)
-                        .font(.title2.bold())
-                        .foregroundStyle(color)
-                        .multilineTextAlignment(.center)
-                        .textInputAutocapitalization(.sentences)
-                        .submitLabel(.done)
-                        .focused($nameFocused)
-                        .onSubmit { if !trimmedName.isEmpty { save() } }
-                }
-                .padding(.vertical, 14)
-                .padding(.horizontal, 36)
-                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(alignment: .trailing) {
-                    if !name.isEmpty {
-                        Button {
-                            name = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.body)
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                        .padding(.trailing, 10)
-                        .accessibilityLabel("Clear")
-                    }
-                }
+                TextField("List Name", text: $name)
+                    .font(.title3.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                    .textInputAutocapitalization(.sentences)
+                    .submitLabel(.done)
+                    .focused($nameFocused)
+                    .onSubmit { if !trimmedName.isEmpty { save() } }
+                    .frame(height: 44)
+                    .padding(.horizontal, 16)
+                    .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
         }
     }
 
-    // MARK: - Colors
+    // MARK: - List type
+
+    private var typeBinding: Binding<String> {
+        Binding(get: { listType }, set: { next in
+            // Android: swap the icon along with the type unless the user picked one of their own.
+            let defaults = [Self.standardIcon, Self.groceriesIcon, Self.smartIcon]
+            if defaults.contains(icon) || icon == Self.defaultIcon(for: listType) {
+                icon = Self.defaultIcon(for: next)
+            }
+            listType = next
+        })
+    }
+
+    static func defaultIcon(for type: String) -> String {
+        switch type {
+        case "grocery": groceriesIcon
+        case "smart_list": smartIcon
+        default: standardIcon
+        }
+    }
+
+    private var typeBadgeSymbol: String {
+        switch listType {
+        case "grocery": "carrot.fill"
+        case "smart_list": "line.3.horizontal.decrease"
+        default: "list.bullet"
+        }
+    }
 
     private var listTypeSection: some View {
         Section {
-            Picker("List Type", selection: $listType) {
-                Text("Standard").tag("standard")
-                Text("Grocery").tag("grocery")
+            Picker(selection: typeBinding) {
+                Section {
+                    Text("Standard").tag("standard")
+                    Text("Groceries").tag("grocery")
+                }
+                if canBecomeSmart {
+                    Section {
+                        Text("Smart List").tag("smart_list")
+                    }
+                }
+            } label: {
+                Label {
+                    Text("List Type")
+                } icon: {
+                    SettingIcon(systemName: typeBadgeSymbol, color: color)
+                }
             }
-            .pickerStyle(.segmented)
+            .pickerStyle(.menu)
+
+            if isSmart {
+                Button { showFilters = true } label: {
+                    HStack(spacing: 6) {
+                        Spacer()
+                        Text("Edit Filters").foregroundStyle(.secondary)
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
         } footer: {
-            if listType == "grocery" {
-                Text("Grocery items are automatically grouped by aisle.")
+            switch listType {
+            case "grocery": Text("Organize grocery items automatically using sections.")
+            case "smart_list": Text("Organize using tags and other filters.")
+            default: EmptyView()
             }
         }
     }
+
+    // MARK: - Colors
 
     private var colorSection: some View {
         Section {
@@ -205,33 +320,6 @@ struct ListEditorView: View {
         }
     }
 
-    // MARK: - Sections
-
-    private var sectionsSection: some View {
-        Section {
-            ForEach($sections) { $section in
-                TextField("Section Name", text: $section.title)
-                    .focused($focusedSectionId, equals: section.id)
-            }
-            .onDelete { offsets in
-                sections.remove(atOffsets: offsets)
-            }
-            .onMove { source, destination in
-                sections.move(fromOffsets: source, toOffset: destination)
-            }
-
-            Button {
-                let new = ListSection(title: "")
-                sections.append(new)
-                focusedSectionId = new.id
-            } label: {
-                Label("Add Section", systemImage: "plus.circle.fill")
-            }
-        } header: {
-            Text("Sections")
-        }
-    }
-
     // MARK: - Actions
 
     private func loadIfNeeded() {
@@ -241,52 +329,42 @@ struct ListEditorView: View {
             name = list.name
             colorArgb = list.colorArgb
             icon = list.icon
-            listType = list.listType == "grocery" ? "grocery" : "standard"
-            sections = list.sections
-            originalSections = list.sections
+            listType = list.isSmartList ? "smart_list" : (list.isGrocery ? "grocery" : "standard")
+            smartFilters = (list.smartFilters ?? CustomSmartFilters()).normalizedForEditing()
             isGroup = list.isGroup
+            canBecomeSmart = list.isSmartList || list.reminders.isEmpty
         } else {
-            nameFocused = true
+            name = initialName
+            listType = initialType
+            icon = Self.defaultIcon(for: initialType)
+            if let initialFilters { smartFilters = initialFilters.normalizedForEditing() }
+            nameFocused = initialName.isEmpty
         }
-        baseline = ListEditorBaseline(name: name, color: colorArgb, icon: icon, type: listType, sections: sections)
+        baseline = currentBaseline
     }
 
     private func save() {
         let finalName = trimmedName
         guard !finalName.isEmpty else { return }
 
-        guard let listId, store.list(id: listId) != nil else {
-            store.addList(name: finalName, colorArgb: colorArgb, icon: icon, listType: listType)
+        guard let listId, var list = store.list(id: listId) else {
+            if isSmart {
+                store.saveSmartList(id: nil, name: finalName, filters: smartFilters, colorArgb: colorArgb, icon: icon)
+            } else {
+                store.addList(name: finalName, colorArgb: colorArgb, icon: icon, listType: listType)
+            }
             dismiss()
             return
         }
 
-        if var list = store.list(id: listId) {
-            list.name = finalName
-            list.colorArgb = colorArgb
-            list.icon = icon
-            list.listType = listType
-            if !isGroup && listType == "standard" {
-                let updatedSections = sections.compactMap { section -> ListSection? in
-                    let title = section.title.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !title.isEmpty else { return nil }
-                    var result = section
-                    result.title = title
-                    return result
-                }
-                let keptIDs = Set(updatedSections.map(\.id))
-                for index in list.reminders.indices {
-                    if let sectionID = list.reminders[index].sectionId, !keptIDs.contains(sectionID) {
-                        list.reminders[index].sectionId = nil
-                    }
-                }
-                list.sections = updatedSections
-            }
-            store.updateList(list)
-        }
+        list.name = finalName
+        list.colorArgb = colorArgb
+        list.icon = icon
+        list.listType = listType
+        list.smartFilters = isSmart ? smartFilters : nil
+        store.updateList(list)
         dismiss()
     }
-
 }
 
 #Preview("New List") {

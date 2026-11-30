@@ -90,18 +90,35 @@ final class ReminderStore: ObservableObject {
         }.sorted { ($0.reminder.effectiveDueAt ?? .distantFuture) < ($1.reminder.effectiveDueAt ?? .distantFuture) }
     }
 
-    func saveSmartList(id: String?, name: String, filters: CustomSmartFilters) {
+    /// Creates or updates a smart list. Colour and icon are optional so callers that only edit
+    /// filters keep what the list already has.
+    @discardableResult
+    func saveSmartList(id: String?, name: String, filters: CustomSmartFilters,
+                       colorArgb: UInt32? = nil, icon: String? = nil) -> String? {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { return }
+        guard !name.isEmpty else { return nil }
+        let resultId: String
         if let id, let index = lists.firstIndex(where: { $0.id == id && $0.isSmartList }) {
             lists[index].name = name
             lists[index].smartFilters = filters
+            if let colorArgb { lists[index].colorArgb = colorArgb }
+            if let icon { lists[index].icon = icon }
+            resultId = id
         } else if id == nil {
-            var list = ReminderList(name: name, colorArgb: 0xFF5856D6, icon: "line.3.horizontal.decrease.circle.fill")
+            var list = ReminderList(name: name, colorArgb: colorArgb ?? 0xFF5856D6,
+                                    icon: icon ?? "line.3.horizontal.decrease.circle.fill")
             list.listType = "smart_list"
             list.smartFilters = filters
             lists.append(list)
-        } else { return }
+            resultId = list.id
+        } else { return nil }
+        persist()
+        return resultId
+    }
+
+    func updateSmartFilters(_ filters: CustomSmartFilters, for listId: String) {
+        guard let index = lists.firstIndex(where: { $0.id == listId && $0.isSmartList }) else { return }
+        lists[index].smartFilters = filters
         persist()
     }
 
@@ -822,21 +839,27 @@ final class ReminderStore: ObservableObject {
         }
     }
 
-    private func persist() {
-        do { try persistThrowing() }
-        catch { print("Could not save reminders: \(error)") }
-    }
+    /// Serial queue: writes land in order, so an older snapshot can never overwrite a newer edit.
+    private static let writeQueue = DispatchQueue(label: "ReminderStore.write", qos: .utility)
 
-    private func persistThrowing() throws {
-        // Keep writes ordered so an older snapshot cannot overwrite a newer edit.
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .millisecondsSince1970
+    /// Snapshots the state on the main actor, then encodes and writes it off the main thread
+    /// (encoding the whole file synchronously on every tap made the UI hitch).
+    private func persist() {
         let payload = Payload(lists: lists, recentlyDeleted: recentlyDeleted, templates: templates,
                               groceryPreferences: groceryPreferences, pinnedListIds: pinnedListIds,
                               smartListPreferences: smartListPreferences, tagCatalog: tagCatalog,
                               todaySectionOrder: todaySectionOrder, mergeMap: mergeMap)
-        let data = try encoder.encode(payload)
-        try data.write(to: fileURL, options: .atomic)
+        let url = fileURL
+        Self.writeQueue.async {
+            do {
+                let encoder = JSONEncoder()
+                encoder.dateEncodingStrategy = .millisecondsSince1970
+                let data = try encoder.encode(payload)
+                try data.write(to: url, options: .atomic)
+            } catch {
+                print("Could not save reminders: \(error)")
+            }
+        }
         revision &+= 1
     }
 }

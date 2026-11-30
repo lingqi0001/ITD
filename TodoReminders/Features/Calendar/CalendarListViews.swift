@@ -6,9 +6,10 @@ import SwiftUI
 /// title, location and time, with swipe actions and a context menu.
 struct CalendarEventRow: View {
     @EnvironmentObject private var calendarStore: CalendarStore
-    @EnvironmentObject private var timerStore: TimerStore
+    @Environment(\.timerStoreRef) private var timerStore
     @Environment(\.openURL) private var openURL
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.openCourse) private var openCourse
 
     let occurrence: EventOccurrence
     /// Day the row is listed under (for "Starts…/Ends…" on multi-day events).
@@ -17,6 +18,8 @@ struct CalendarEventRow: View {
     let onDelete: (EventOccurrence) -> Void
     /// Android "Details" (swipe + menu header): opens the event editor.
     var onDetails: ((EventOccurrence) -> Void)? = nil
+    /// Android tap: opens the event sheet read-only ("Event" + Edit). Without it the row pushes details.
+    var onOpen: ((EventOccurrence) -> Void)? = nil
     @State private var showingTimer = false
 
     var body: some View {
@@ -25,7 +28,7 @@ struct CalendarEventRow: View {
         let readOnly = calendarStore.isReadOnly(event)
         // Android CalendarEventRow: no leading circle or colour bar; 17pt title, 14pt notes, then a
         // metadata line "● Calendar  9:00 – 10:00  ↻ Weekly  🔔  ⚑".
-        NavigationLink(value: CalendarRoute.event(id: event.id, occurrenceStart: occurrence.start)) {
+        EventRowLink(occurrence: occurrence, onOpen: onOpen) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(event.title.isEmpty ? String(localized: "New Event") : event.title)
                     .font(.system(size: 17))
@@ -84,6 +87,22 @@ struct CalendarEventRow: View {
                 }
             }
             eventTimerMenu
+            // Android: a class event's menu adds Course info / Cancel / Move / Make-up.
+            if let slot = event.courseSlot {
+                let day = CourseDay.epochDay(occurrence.start)
+                Section {
+                    Button { openCourse(.detail(slot.courseId)) } label: { Label("Course Info", systemImage: "book") }
+                    Button { openCourse(.reschedule(eventId: event.id, epochDay: day, mode: .cancel)) } label: {
+                        Label("Cancel Class", systemImage: "calendar.badge.minus")
+                    }
+                    Button { openCourse(.reschedule(eventId: event.id, epochDay: day, mode: .move)) } label: {
+                        Label("Move Class", systemImage: "arrow.triangle.swap")
+                    }
+                    Button { openCourse(.reschedule(eventId: event.id, epochDay: day, mode: .makeup)) } label: {
+                        Label("Make-up Class", systemImage: "calendar.badge.plus")
+                    }
+                }
+            }
             if let url = CalendarEventRow.link(event.url) {
                 Button { openURL(url) } label: { Label("Open URL", systemImage: "safari") }
             }
@@ -96,12 +115,14 @@ struct CalendarEventRow: View {
         let link = FeatureTimerLinks.event(occurrence, colorArgb: calendarStore.calendar(id: occurrence.event.calendarId)?.colorArgb ?? EventCalendar.personalArgb)
         return Menu {
             Button {
+                guard let timerStore else { return }
                 FeatureTimerLinks.open(link, mode: .countdown, in: timerStore)
                 showingTimer = true
             } label: {
                 Label("Timer", systemImage: "timer")
             }
             Button {
+                guard let timerStore else { return }
                 FeatureTimerLinks.open(link, mode: .stopwatch, in: timerStore)
                 showingTimer = true
             } label: {
@@ -189,7 +210,7 @@ struct CalendarReminderRow: View {
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture { sheet = .editReminder(id: r.id) }
+        .onTapGesture { sheet = .viewReminder(id: r.id) }
         // Android calendar reminder rows share the reminder swipe + long-press menu.
         .reminderRowActions(ref, leading: .none) { sheet = .editReminder(id: r.id) }
     }
@@ -294,7 +315,7 @@ struct CalendarAgendaList: View {
             ForEach(sections) { section in
                 Section {
                     ForEach(section.occurrences) { occ in
-                        CalendarEventRow(occurrence: occ, day: section.day) { pendingDelete = $0 } onDetails: { sheet = .editEvent(id: $0.event.id) }
+                        CalendarEventRow(occurrence: occ, day: section.day) { pendingDelete = $0 } onDetails: { sheet = .editEvent(id: $0.event.id) } onOpen: { sheet = .viewEvent(id: $0.event.id) }
                     }
                     ForEach(section.countdowns) { item in
                         CalendarCountdownRow(item: item)
@@ -365,7 +386,7 @@ struct CalendarSearchView: View {
                 Section("Events") {
                     ForEach(events) { event in
                         let occ = searchOccurrence(event)
-                        CalendarEventRow(occurrence: occ, showsDate: true) { pendingDelete = $0 } onDetails: { sheet = .editEvent(id: $0.event.id) }
+                        CalendarEventRow(occurrence: occ, showsDate: true) { pendingDelete = $0 } onDetails: { sheet = .editEvent(id: $0.event.id) } onOpen: { sheet = .viewEvent(id: $0.event.id) }
                     }
                 }
             }
@@ -416,4 +437,22 @@ struct CalendarSearchView: View {
     .environmentObject(ReminderStore())
     .environmentObject(CountdownStore())
     .environmentObject(TimerStore())
+}
+
+/// Tap target of `CalendarEventRow`: a sheet button when `onOpen` is set, otherwise a details push.
+private struct EventRowLink<Label: View>: View {
+    let occurrence: EventOccurrence
+    let onOpen: ((EventOccurrence) -> Void)?
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        if let onOpen {
+            Button { onOpen(occurrence) } label: { label() }
+                .buttonStyle(.plain)
+        } else {
+            NavigationLink(value: CalendarRoute.event(id: occurrence.event.id, occurrenceStart: occurrence.start)) {
+                label()
+            }
+        }
+    }
 }

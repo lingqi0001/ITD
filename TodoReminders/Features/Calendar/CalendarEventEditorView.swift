@@ -108,14 +108,19 @@ struct CalendarEventEditorView: View {
     @Environment(\.dismiss) private var dismiss
 
     let mode: Mode
+    /// Android `lockUntilEdit`: a calendar tap opens the event read-only ("Event"); "Edit" unlocks it.
+    let lockUntilEdit: Bool
+    @State private var locked: Bool
     @State private var draft: CalendarEventDraft
     @State private var baseline: CalendarEventDraft?
     @State private var loaded = false
     @State private var confirmDiscard = false
     @State private var pendingDelete: EventOccurrence?
 
-    init(mode: Mode) {
+    init(mode: Mode, lockUntilEdit: Bool = false) {
         self.mode = mode
+        self.lockUntilEdit = lockUntilEdit
+        _locked = State(initialValue: lockUntilEdit)
         let start: Date?
         if case .new(let s) = mode { start = s } else { start = nil }
         _draft = State(initialValue: CalendarEventDraft(start: start, calendarId: EventCalendar.personalId))
@@ -137,86 +142,94 @@ struct CalendarEventEditorView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    TextField("Title", text: $draft.title)
-                        .font(.body)
-                    TextField("Location or Video Call", text: $draft.location)
-                }
+                // Android NewEventContent order: Title → Starts / Ends / All-day / Repeat → Location
+                // → Options (Calendar, Alert, Travel Time) → Details (Notes, URL).
+                Group {
+                    Section {
+                        TextField("Title", text: $draft.title)
+                            .font(.body)
+                    }
 
-                Section {
-                    Toggle("All-day", isOn: $draft.allDay)
-                    DatePicker("Starts", selection: $draft.start,
-                               displayedComponents: draft.allDay ? [.date] : [.date, .hourAndMinute])
-                    DatePicker("Ends", selection: $draft.end,
-                               in: endRangeStart...,
-                               displayedComponents: draft.allDay ? [.date] : [.date, .hourAndMinute])
-                    if !draft.allDay {
-                        Picker("Travel Time", selection: $draft.travelTimeMinutes) {
-                            ForEach(EventLabels.travelOptions, id: \.self) { m in
-                                Text(EventLabels.travel(m)).tag(m)
+                    Section {
+                        DatePicker("Starts", selection: $draft.start,
+                                   displayedComponents: draft.allDay ? [.date] : [.date, .hourAndMinute])
+                        DatePicker("Ends", selection: $draft.end,
+                                   in: endRangeStart...,
+                                   displayedComponents: draft.allDay ? [.date] : [.date, .hourAndMinute])
+                        Toggle("All-day", isOn: $draft.allDay)
+                        NavigationLink {
+                            RepeatPickerView(rule: $draft.repeatRule, startDate: draft.start)
+                        } label: {
+                            LabeledContent("Repeat", value: EventLabels.repeatText(draft.repeatRule) ?? String(localized: "Never"))
+                        }
+                        if draft.repeatRule?.isActive == true {
+                            Picker("End Repeat", selection: endRepeatType) {
+                                Text("Never").tag(RepeatEndType.never)
+                                Text("On Date").tag(RepeatEndType.onDate)
+                            }
+                            if draft.repeatRule?.endType == .onDate {
+                                DatePicker("End Date", selection: endRepeatDate, in: Calendar.current.startOfDay(for: draft.start)..., displayedComponents: .date)
                             }
                         }
                     }
-                }
-                .environment(\.timeZone, editingTimeZone)
+                    .environment(\.timeZone, editingTimeZone)
 
-                Section {
-                    NavigationLink {
-                        RepeatPickerView(rule: $draft.repeatRule, startDate: draft.start)
-                    } label: {
-                        LabeledContent("Repeat", value: EventLabels.repeatText(draft.repeatRule) ?? String(localized: "Never"))
+                    Section {
+                        TextField("Location or Video Call", text: $draft.location)
+                    } header: {
+                        Text("Location")
                     }
-                    if draft.repeatRule?.isActive == true {
-                        Picker("End Repeat", selection: endRepeatType) {
-                            Text("Never").tag(RepeatEndType.never)
-                            Text("On Date").tag(RepeatEndType.onDate)
-                        }
-                        if draft.repeatRule?.endType == .onDate {
-                            DatePicker("End Date", selection: endRepeatDate, in: Calendar.current.startOfDay(for: draft.start)..., displayedComponents: .date)
-                        }
-                    }
-                }
 
-                Section {
-                    Picker(selection: $draft.calendarId) {
-                        ForEach(calendarStore.writableCalendars) { cal in
-                            HStack {
-                                CalendarColorDot(color: cal.color)
-                                Text(cal.name)
+                    Section {
+                        Picker(selection: $draft.calendarId) {
+                            ForEach(calendarStore.writableCalendars) { cal in
+                                HStack {
+                                    CalendarColorDot(color: cal.color)
+                                    Text(cal.name)
+                                }
+                                .tag(cal.id)
                             }
-                            .tag(cal.id)
+                        } label: {
+                            Text("Calendar")
                         }
-                    } label: {
-                        Text("Calendar")
-                    }
-                    .pickerStyle(.navigationLink)
-                }
-
-                Section {
-                    Picker("Alert", selection: $draft.alertMinutes) {
-                        ForEach(EventLabels.alertOptions, id: \.self) { m in
-                            Text(EventLabels.alert(m)).tag(m)
+                        .pickerStyle(.navigationLink)
+                        Picker("Alert", selection: $draft.alertMinutes) {
+                            ForEach(EventLabels.alertOptions, id: \.self) { m in
+                                Text(EventLabels.alert(m)).tag(m)
+                            }
                         }
-                    }
-                    if draft.alertMinutes != nil {
-                        ForEach(0..<min(draft.extraAlertMinutes.count + 1, eventMaxExtraAlerts), id: \.self) { index in
-                            Picker(extraAlertTitle(index), selection: extraAlertBinding(index)) {
-                                ForEach(EventLabels.alertOptions, id: \.self) { m in
-                                    Text(EventLabels.alert(m)).tag(m)
+                        if draft.alertMinutes != nil {
+                            ForEach(0..<min(draft.extraAlertMinutes.count + 1, eventMaxExtraAlerts), id: \.self) { index in
+                                Picker(extraAlertTitle(index), selection: extraAlertBinding(index)) {
+                                    ForEach(EventLabels.alertOptions, id: \.self) { m in
+                                        Text(EventLabels.alert(m)).tag(m)
+                                    }
                                 }
                             }
                         }
+                        if !draft.allDay {
+                            Picker("Travel Time", selection: $draft.travelTimeMinutes) {
+                                ForEach(EventLabels.travelOptions, id: \.self) { m in
+                                    Text(EventLabels.travel(m)).tag(m)
+                                }
+                            }
+                        }
+                    } header: {
+                        Text("Options")
+                    }
+
+                    Section {
+                        TextField("Notes", text: $draft.notes, axis: .vertical)
+                            .lineLimit(3...12)
+                        TextField("URL", text: $draft.url)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                    } header: {
+                        Text("Details")
                     }
                 }
-
-                Section {
-                    TextField("URL", text: $draft.url)
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    TextField("Notes", text: $draft.notes, axis: .vertical)
-                        .lineLimit(3...12)
-                }
+                .disabled(locked)
 
                 if !isNew, let existing, !calendarStore.isReadOnly(existing) {
                     Section {
@@ -227,18 +240,29 @@ struct CalendarEventEditorView: View {
                     }
                 }
             }
-            .navigationTitle(isNew ? Text("New Event") : Text("Edit Event"))
+            .navigationTitle(isNew ? Text("New Event") : locked ? Text("Event") : Text("Edit Event"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
+                    Button {
                         if hasChanges { confirmDiscard = true } else { dismiss() }
+                    } label: {
+                        Image(systemName: "xmark")
                     }
+                    .accessibilityLabel("Close")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(isNew ? "Add" : "Done") { save() }
-                        .fontWeight(.semibold)
+                    if locked {
+                        Button("Edit") {
+                            withAnimation(.snappy) { locked = false }
+                        }
+                    } else {
+                        Button(action: save) {
+                            Image(systemName: "checkmark")
+                        }
                         .disabled(!draft.canSave)
+                        .accessibilityLabel(isNew ? Text("Add") : Text("Done"))
+                    }
                 }
             }
             .confirmationDialog("Are you sure you want to discard this event?", isPresented: $confirmDiscard, titleVisibility: .visible) {

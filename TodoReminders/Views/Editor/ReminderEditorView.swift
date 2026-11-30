@@ -2,8 +2,15 @@ import SwiftUI
 import PhotosUI
 import UIKit
 
-/// Apple Reminders style "New Reminder" / "Details" sheet. Self-contained: owns its NavigationStack,
-/// edits a local draft and only writes to the store on Add / Done.
+/// "New Reminder" / "Details" sheet, laid out like Android's NewReminderSheet:
+///
+/// New Reminder: Title card → collapsible "Notes & URL" card → Date & Time card (Date / Time / Urgent,
+/// inline calendar & wheel) → Repeat card (when a date is set) → More Options (List, Details).
+/// Details (pushed from New Reminder, or the root when editing): Early Reminder → Organization
+/// (List, Section, Tags, Subtasks) → Flagged & Priority → Places & People (Location, When Messaging,
+/// Add Image). Editing a reminder additionally shows the title/notes/URL and schedule cards on top.
+///
+/// Edits a local draft and only writes to the store on the checkmark.
 struct ReminderEditorView: View {
     enum Mode: Identifiable {
         case new(listId: String?, preset: SmartListKind?)
@@ -18,6 +25,9 @@ struct ReminderEditorView: View {
     }
 
     let mode: Mode
+    /// Android calendar tap (`viewOnlyUntilEdit`): opens the main page read-only as "Edit Reminder";
+    /// the trailing "Edit" button unlocks it and turns into the checkmark.
+    let viewOnlyUntilEdit: Bool
 
     @EnvironmentObject private var store: ReminderStore
     @Environment(\.dismiss) private var dismiss
@@ -29,20 +39,17 @@ struct ReminderEditorView: View {
     @State private var loaded = false
     @State private var finished = false
     @State private var showDiscardDialog = false
-    @State private var showDeleteDialog = false
-    @State private var selectedPhotos: [PhotosPickerItem] = []
-    @State private var pendingPhotos: [Data] = []
-    @State private var importingPhotos = false
-    @State private var photoError = false
-    @State private var showCamera = false
-    @State private var previewImage: ImagePreview?
+    @State private var locked: Bool
+    @FocusState private var titleFocused: Bool
+
     static let timeZoneIdentifiers = TimeZone.knownTimeZoneIdentifiers.sorted {
         ($0 as NSString).lastPathComponent.localizedCaseInsensitiveCompare(($1 as NSString).lastPathComponent) == .orderedAscending
     }
-    @FocusState private var titleFocused: Bool
 
-    init(mode: Mode) {
+    init(mode: Mode, viewOnlyUntilEdit: Bool = false) {
         self.mode = mode
+        self.viewOnlyUntilEdit = viewOnlyUntilEdit
+        _locked = State(initialValue: viewOnlyUntilEdit)
         let initial: Reminder
         if case .new(_, let preset) = mode {
             initial = Self.makeDraft(preset: preset)
@@ -60,10 +67,10 @@ struct ReminderEditorView: View {
         return false
     }
 
-    private var isDirty: Bool { draft != baseline || listId != baselineListId || !pendingPhotos.isEmpty }
+    private var isDirty: Bool { draft != baseline || listId != baselineListId }
 
     private var canSave: Bool {
-        !draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && store.list(id: listId) != nil && !importingPhotos
+        !draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && store.list(id: listId) != nil
     }
 
     private var selectedList: ReminderList? { store.list(id: listId) }
@@ -77,70 +84,50 @@ struct ReminderEditorView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                textSection
-
-                if isNew {
-                    detailsLinkSection
+            Group {
+                if isNew || viewOnlyUntilEdit {
+                    mainBody
+                        .disabled(locked)
                 } else {
-                    ReminderDetailFields(draft: $draft)
-                }
-
-                organizationSection
-                photosSection
-                SubtasksSection(subtasks: $draft.subtasks)
-
-                if !isNew {
-                    deleteSection
+                    ReminderDetailsPage(draft: $draft, listId: $listId, showSchedule: true)
                 }
             }
-            .scrollDismissesKeyboard(.interactively)
-            .navigationTitle(isNew ? Text("New Reminder") : Text("Details"))
+            .navigationTitle(isNew ? Text("New Reminder") : viewOnlyUntilEdit ? Text("Edit Reminder") : Text("Details"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", action: cancel)
+                    Button(action: cancel) {
+                        Image(systemName: "xmark")
+                    }
+                    .accessibilityLabel("Close")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(action: save) {
-                        isNew ? Text("Add") : Text("Done")
+                    if locked {
+                        Button("Edit") {
+                            withAnimation(.snappy) { locked = false }
+                        }
+                    } else {
+                        Button(action: save) {
+                            Image(systemName: "checkmark")
+                        }
+                        .disabled(!canSave)
+                        .accessibilityLabel("Done")
                     }
-                    .bold()
-                    .disabled(!canSave)
                 }
             }
-            .confirmationDialog("Discard Changes?", isPresented: $showDiscardDialog, titleVisibility: .hidden) {
+            .confirmationDialog(
+                isNew ? Text("Are you sure you want to discard this new reminder?") : Text("Are you sure you want to discard your changes?"),
+                isPresented: $showDiscardDialog,
+                titleVisibility: .visible
+            ) {
                 Button("Discard Changes", role: .destructive) {
                     finished = true
                     dismiss()
                 }
                 Button("Keep Editing", role: .cancel) {}
             }
-            .alert("Unable to Add Photos", isPresented: $photoError) {
-                Button("OK", role: .cancel) { }
-            } message: {
-                Text("Some photos could not be loaded or saved. Please try again.")
-            }
         }
         .interactiveDismissDisabled(isDirty)
-        .sheet(isPresented: $showCamera) {
-            CameraCaptureView { image in
-                showCamera = false
-                guard let data = image?.jpegData(compressionQuality: 0.9) else { photoError = true; return }
-                pendingPhotos.append(data)
-            }
-            .ignoresSafeArea()
-        }
-        .sheet(item: $previewImage) { preview in
-            ZStack(alignment: .topTrailing) {
-                Color.black.ignoresSafeArea()
-                Image(uiImage: preview.image).resizable().scaledToFit()
-                    .padding(24)
-                Button { previewImage = nil } label: {
-                    Image(systemName: "xmark.circle.fill").font(.largeTitle).foregroundStyle(.white)
-                }.padding(24)
-            }
-        }
         .onAppear(perform: load)
         .onChange(of: listId) { _, newId in
             // Sections belong to a list: drop the section when it is not in the newly chosen list.
@@ -157,195 +144,43 @@ struct ReminderEditorView: View {
         }
     }
 
-    // MARK: - Sections
+    // MARK: - New Reminder main page
 
-    private var photosSection: some View {
-        Section("Images") {
-            PhotosPicker(selection: $selectedPhotos, maxSelectionCount: 10, matching: .images) {
-                Label("Add Photos", systemImage: "photo.badge.plus")
+    private var mainBody: some View {
+        Form {
+            // 1. Title card
+            Section {
+                TextField("Title or Describe Reminder", text: $draft.title, axis: .vertical)
+                    .focused($titleFocused)
             }
-            Button { showCamera = true } label: {
-                Label("Take Photo", systemImage: "camera")
-            }
-            .disabled(importingPhotos)
-            .onChange(of: selectedPhotos) { _, items in
-                guard !items.isEmpty else { return }
-                importingPhotos = true
-                Task {
-                    var failed = false
-                    for item in items {
-                        if let data = try? await item.loadTransferable(type: Data.self), UIImage(data: data) != nil {
-                            pendingPhotos.append(data)
-                        } else { failed = true }
-                    }
-                    selectedPhotos = []
-                    importingPhotos = false
-                    if failed { photoError = true }
-                }
-            }
-            if importingPhotos { ProgressView() }
-            if !draft.imageUris.isEmpty || !pendingPhotos.isEmpty {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 10) {
-                        ForEach(Array(draft.imageUris.enumerated()), id: \.offset) { entry in
-                            photoTile(ReminderAttachments.image(for: entry.element)) {
-                                draft.imageUris.remove(at: entry.offset)
-                            } preview: {
-                                previewImage = ReminderAttachments.image(for: entry.element).map(ImagePreview.init)
-                            }
-                        }
-                        ForEach(pendingPhotos.indices, id: \.self) { index in
-                            photoTile(UIImage(data: pendingPhotos[index])) {
-                                pendingPhotos.remove(at: index)
-                            } preview: {
-                                previewImage = UIImage(data: pendingPhotos[index]).map(ImagePreview.init)
-                            }
-                        }
-                    }.padding(.vertical, 4)
-                }
-            }
-        }
-    }
 
-    private func photoTile(_ image: UIImage?, remove: @escaping () -> Void, preview: @escaping () -> Void) -> some View {
-        ZStack(alignment: .topTrailing) {
-            Group {
-                if let image {
-                    Image(uiImage: image).resizable().scaledToFill()
-                } else {
-                    Image(systemName: "photo.badge.exclamationmark")
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(Color(.secondarySystemFill))
-                }
-            }
-            .frame(width: 88, height: 88).clipped()
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .onTapGesture { preview() }
-            .accessibilityLabel("Preview Photo")
-            Button(action: remove) {
-                Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette)
-                    .foregroundStyle(.white, .black.opacity(0.65))
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Remove Photo")
-            .padding(4)
-        }
-    }
+            // 2. Notes & URL card (one placeholder row that expands into Notes + URL)
+            NotesAndURLSection(notes: $draft.notes, url: $draft.url)
 
-    private var textSection: some View {
-        Section {
-            TextField("Title", text: $draft.title, axis: .vertical)
-                .font(.body.weight(.medium))
-                .focused($titleFocused)
-            TextField("Notes", text: $draft.notes, axis: .vertical)
-                .lineLimit(1...8)
-            TextField("URL", text: $draft.url)
-                .keyboardType(.URL)
-                .textContentType(.URL)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-        }
-    }
+            // 3 + 4. Date & Time card, then Repeat / End Repeat / Early Reminder when a date is set
+            ReminderScheduleSections(draft: $draft)
 
-    private var detailsLinkSection: some View {
-        Section {
-            NavigationLink {
-                Form {
-                    ReminderDetailFields(draft: $draft)
-                }
-                .scrollDismissesKeyboard(.interactively)
-                .navigationTitle("Details")
-                .navigationBarTitleDisplayMode(.inline)
-            } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Details")
-                    if let summary = detailsSummary {
-                        Text(summary)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
-                    }
-                }
-            }
-        }
-    }
-
-    private var organizationSection: some View {
-        Section {
-            NavigationLink {
-                ReminderListChooserView(listId: $listId, lists: store.reminderLists)
-            } label: {
-                LabeledContent {
-                    if let list = selectedList {
-                        HStack(spacing: 6) {
-                            Circle()
-                                .fill(list.color)
-                                .frame(width: 10, height: 10)
-                            Text(list.name)
-                        }
-                    }
+            // 5. More Options: List card
+            Section {
+                NavigationLink {
+                    ReminderListChooserView(listId: $listId, lists: store.reminderLists)
                 } label: {
-                    Label {
-                        Text("List")
-                    } icon: {
-                        SettingIcon(systemName: selectedList?.icon ?? "list.bullet", color: selectedList?.color ?? .gray)
-                    }
+                    ListRowLabel(list: selectedList)
                 }
+            } header: {
+                Text("More Options")
             }
 
-            if let list = selectedList, !list.sections.isEmpty {
-                Picker(selection: $draft.sectionId) {
-                    Text("None").tag(String?.none)
-                    ForEach(list.sections) { section in
-                        Text(section.title).tag(Optional(section.id))
-                    }
+            // Details card
+            Section {
+                NavigationLink {
+                    ReminderDetailsPage(draft: $draft, listId: $listId, showSchedule: false)
                 } label: {
-                    Label {
-                        Text("Section")
-                    } icon: {
-                        SettingIcon(systemName: "rectangle.split.1x2.fill", color: .gray)
-                    }
+                    EditorRowLabel("Details", systemImage: "info.circle")
                 }
-                .pickerStyle(.menu)
             }
         }
-    }
-
-    private var deleteSection: some View {
-        Section {
-            Button(role: .destructive) {
-                showDeleteDialog = true
-            } label: {
-                Text("Delete Reminder")
-                    .frame(maxWidth: .infinity)
-            }
-            .confirmationDialog("Delete Reminder?", isPresented: $showDeleteDialog, titleVisibility: .visible) {
-                Button("Delete Reminder", role: .destructive, action: delete)
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("This reminder will be deleted.")
-            }
-        }
-    }
-
-    /// One-line summary under the "Details" row (new mode).
-    private var detailsSummary: String? {
-        var parts: [String] = []
-        if draft.dateEnabled, let due = draft.dueAt {
-            var text = EditorFormat.day(due)
-            if draft.timeEnabled { text += ", " + EditorFormat.time(due) }
-            parts.append(text)
-        }
-        if draft.urgent { parts.append(String(localized: "Urgent")) }
-        if let rule = draft.repeatRule, rule.isActive { parts.append(RepeatEngine.summary(rule)) }
-        if !draft.tags.isEmpty { parts.append(draft.tags.map { "#" + $0 }.joined(separator: " ")) }
-        if draft.locationEnabled { parts.append(String(localized: "Location")) }
-        if draft.whenMessagingEnabled { parts.append(String(localized: "When Messaging")) }
-        if draft.flagged { parts.append(String(localized: "Flagged")) }
-        if draft.priorityLevel != .none { parts.append(draft.priorityLevel.title) }
-        let subtasks = draft.subtasks.filter { !$0.title.trimmingCharacters(in: .whitespaces).isEmpty }.count
-        if subtasks > 0 { parts.append(String(localized: "\(subtasks) subtasks")) }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        .scrollDismissesKeyboard(.interactively)
     }
 
     // MARK: - Actions
@@ -360,7 +195,7 @@ struct ReminderEditorView: View {
             baselineListId = resolved
             baseline = draft
             loaded = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { titleFocused = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { titleFocused = true }
         case .edit(let reminderId):
             guard let ref = store.reminder(id: reminderId) else {
                 loaded = true
@@ -387,13 +222,7 @@ struct ReminderEditorView: View {
 
     private func save() {
         guard canSave else { return }
-        var reminder = normalized()
-        do {
-            reminder.imageUris.append(contentsOf: try ReminderAttachments.save(pendingPhotos))
-        } catch {
-            photoError = true
-            return
-        }
+        let reminder = normalized()
         switch mode {
         case .new:
             store.addReminder(reminder, to: listId)
@@ -404,18 +233,11 @@ struct ReminderEditorView: View {
         dismiss()
     }
 
-    private func delete() {
-        guard case .edit(let reminderId) = mode else { return }
-        finished = true
-        store.deleteReminder(reminderId)
-        dismiss()
-    }
-
     /// Cleans the draft before it is stored, keeping the date / time / urgent / repeat fields consistent.
     private func normalized() -> Reminder {
         var r = draft
         r.title = r.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        r.url = r.url.trimmingCharacters(in: .whitespacesAndNewlines)
+        r.url = EditorURL.normalized(r.url)
         r.tags = r.tags.map { TagsEditorView.clean($0) }.filter { !$0.isEmpty }
         r.subtasks = r.subtasks.compactMap { sub in
             var s = sub
@@ -440,9 +262,9 @@ struct ReminderEditorView: View {
             r.earlyReminderMinutes = nil
             r.dueAt = nil
         } else if !r.timeEnabled {
+            // Android keeps the early reminder for date-only reminders (alerts at 9:00 that day).
             if let due = r.dueAt { r.dueAt = cal.startOfDay(for: due) }
             r.urgent = false
-            r.earlyReminderMinutes = nil
         }
         if let rule = r.repeatRule, !rule.isActive { r.repeatRule = nil }
         if r.locationEnabled && r.locationPreset == .none { r.locationPreset = .current }
@@ -477,39 +299,189 @@ struct ReminderEditorView: View {
     }
 }
 
-// MARK: - Detail fields (date, time, urgent, repeat, tags, location, messaging, flag, priority)
+// MARK: - Details page
 
+/// Android DetailsSubpage. `showSchedule` is true when it is the root page of an existing reminder.
+struct ReminderDetailsPage: View {
+    @Binding var draft: Reminder
+    @Binding var listId: String
+    let showSchedule: Bool
+
+    var body: some View {
+        Form {
+            if showSchedule {
+                Section {
+                    TextField("Title", text: $draft.title, axis: .vertical)
+                    TextField("Notes", text: $draft.notes, axis: .vertical)
+                        .lineLimit(1...8)
+                    URLTextField(url: $draft.url)
+                }
+                ReminderScheduleSections(draft: $draft)
+            } else if draft.dateEnabled {
+                Section {
+                    EarlyReminderPicker(minutes: $draft.earlyReminderMinutes)
+                }
+            }
+
+            ReminderOrganizationSection(draft: $draft, listId: $listId)
+            ReminderFlagPrioritySection(draft: $draft)
+            ReminderLocationSection(draft: $draft, showsHeader: true)
+            ReminderMessagingSection(draft: $draft)
+            ReminderImagesSection(imageUris: $draft.imageUris)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .navigationTitle("Details")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// MARK: - Detail fields used by the template and subtask editors
+
+/// Schedule, tags, flag / priority, location and messaging — the Details page without List / Section.
 struct ReminderDetailFields: View {
     @Binding var draft: Reminder
-    @State var showDatePicker = false
-    @State var showTimePicker = false
 
     init(draft: Binding<Reminder>) {
         self._draft = draft
     }
 
     var body: some View {
-        Group {
-            dateTimeSection
-            urgentSection
-            if draft.dateEnabled {
-                repeatSection
+        ReminderScheduleSections(draft: $draft)
+        Section {
+            TagsRow(tags: $draft.tags)
+        } header: {
+            Text("Organization")
+        }
+        ReminderFlagPrioritySection(draft: $draft)
+        ReminderLocationSection(draft: $draft, showsHeader: true)
+        ReminderMessagingSection(draft: $draft)
+    }
+}
+
+// MARK: - Notes & URL
+
+private struct NotesAndURLSection: View {
+    @Binding var notes: String
+    @Binding var url: String
+    @State private var expanded = false
+    @FocusState private var focus: Field?
+
+    private enum Field { case notes, url }
+
+    var body: some View {
+        Section {
+            if expanded || !notes.isEmpty || !url.isEmpty {
+                TextField("Notes", text: $notes, axis: .vertical)
+                    .lineLimit(1...8)
+                    .focused($focus, equals: .notes)
+                URLTextField(url: $url, focus: $focus, field: .url)
+            } else {
+                Button {
+                    withAnimation(.snappy) { expanded = true }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { focus = .notes }
+                } label: {
+                    Text("Notes & URL")
+                        .foregroundStyle(Color(.placeholderText))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
-            tagsSection
-            locationSection
-            messagingSection
-            flagPrioritySection
+        }
+        .onChange(of: focus) { _, newFocus in
+            // Collapse back to the single placeholder row when both fields are empty and unfocused.
+            guard newFocus == nil else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
+                if focus == nil && notes.isEmpty && url.isEmpty {
+                    withAnimation(.snappy) { expanded = false }
+                }
+            }
+        }
+    }
+}
+
+/// Single-line URL field: shown as a blue underlined link when not editing, `https://` added on commit.
+private struct URLTextField<Field: Hashable>: View {
+    @Binding var url: String
+    var focus: FocusState<Field?>.Binding?
+    var field: Field?
+    @FocusState private var ownFocus: Bool
+
+    init(url: Binding<String>) where Field == Never {
+        self._url = url
+        self.focus = nil
+        self.field = nil
+    }
+
+    init(url: Binding<String>, focus: FocusState<Field?>.Binding, field: Field) {
+        self._url = url
+        self.focus = focus
+        self.field = field
+    }
+
+    private var isFocused: Bool {
+        if let focus, let field { return focus.wrappedValue == field }
+        return ownFocus
+    }
+
+    var body: some View {
+        let showsLink = !isFocused && !url.trimmingCharacters(in: .whitespaces).isEmpty
+        Group {
+            if let focus, let field {
+                base.focused(focus, equals: field)
+            } else {
+                base.focused($ownFocus)
+            }
+        }
+        .foregroundStyle(showsLink ? Color.blue : Color.primary)
+        .underline(showsLink)
+        .onChange(of: isFocused) { _, focused in
+            if !focused { url = EditorURL.normalized(url) }
         }
     }
 
-    // MARK: Date & time
+    private var base: some View {
+        TextField("URL", text: $url)
+            .keyboardType(.URL)
+            .textContentType(.URL)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .submitLabel(.done)
+            .onSubmit { url = EditorURL.normalized(url) }
+    }
+}
+
+private enum EditorURL {
+    static func normalized(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.contains("://") else { return trimmed }
+        return "https://" + trimmed
+    }
+}
+
+// MARK: - Date & Time + Repeat
+
+/// Android DateAndTimeSectionCard + RepeatAndEarlySectionCard.
+struct ReminderScheduleSections: View {
+    @Binding var draft: Reminder
+    @State private var showDatePicker = false
+    @State private var showTimePicker = false
+    @State private var showCustomRepeat = false
+
+    var body: some View {
+        dateTimeSection
+        if draft.dateEnabled {
+            repeatSection
+        }
+    }
+
+    // MARK: Date & Time card
 
     private var dateTimeSection: some View {
         Section {
-            IconToggleRow(
+            ToggleRow(
                 title: "Date",
-                systemName: "calendar",
-                color: .red,
+                systemImage: "calendar",
                 subtitle: draft.dateEnabled ? draft.dueAt.map(EditorFormat.day) : nil,
                 isOn: dateOn,
                 onTap: {
@@ -527,11 +499,10 @@ struct ReminderDetailFields: View {
                     .labelsHidden()
             }
 
-            IconToggleRow(
+            ToggleRow(
                 title: "Time",
-                systemName: "clock.fill",
-                color: .blue,
-                subtitle: draft.timeEnabled ? draft.dueAt.map(EditorFormat.time) : nil,
+                systemImage: "clock",
+                subtitle: draft.timeEnabled ? draft.dueAt.map { EditorFormat.time($0, in: draft.timeZone) } : nil,
                 isOn: timeOn,
                 onTap: {
                     guard draft.timeEnabled else { return }
@@ -541,30 +512,38 @@ struct ReminderDetailFields: View {
                     }
                 }
             )
-            if draft.dateEnabled {
-                Picker("Time Zone", selection: $draft.timeZoneId) {
-                    Text("Current Time Zone").tag(String?.none)
-                    ForEach(ReminderEditorView.timeZoneIdentifiers, id: \.self) { id in
-                        Text(id.replacingOccurrences(of: "_", with: " ")).tag(Optional(id))
-                    }
-                }
-                .pickerStyle(.menu)
-            }
             if draft.timeEnabled && showTimePicker {
                 DatePicker("Time", selection: timeValue, displayedComponents: .hourAndMinute)
                     .datePickerStyle(.wheel)
                     .environment(\.timeZone, draft.timeZone)
                     .labelsHidden()
                     .frame(maxWidth: .infinity)
+                NavigationLink {
+                    TimeZonePickerView(selection: $draft.timeZoneId)
+                } label: {
+                    LabeledContent {
+                        Text(EditorFormat.timeZoneCity(draft.timeZoneId))
+                    } label: {
+                        EditorRowLabel("Time Zone", systemImage: "globe")
+                    }
+                }
             }
-        }
-    }
 
-    private var urgentSection: some View {
-        Section {
-            IconToggleRow(title: "Urgent", systemName: "alarm.fill", color: .orange, isOn: urgentOn)
+            ToggleRow(
+                title: "Urgent",
+                systemImage: "alarm",
+                subtitle: draft.urgent ? String(localized: "Alarm on: \(UIDevice.current.model)") : nil,
+                subtitleIsAccent: false,
+                isOn: urgentOn
+            )
+        } header: {
+            Text("Date & Time")
         } footer: {
-            Text("Urgent reminders use iOS Time Sensitive notifications and can break through Focus modes when allowed.")
+            if draft.urgent {
+                Text("Urgent reminders use iOS Time Sensitive notifications and can break through Focus modes when allowed.")
+            } else {
+                Text("Mark this reminder as urgent to set an alarm.")
+            }
         }
     }
 
@@ -576,6 +555,7 @@ struct ReminderDetailFields: View {
                     if on {
                         draft.dateEnabled = true
                         if draft.dueAt == nil { draft.dueAt = Calendar.current.startOfDay(for: Date()) }
+                        clampEndDate()
                         showDatePicker = true
                         showTimePicker = false
                     } else {
@@ -604,7 +584,6 @@ struct ReminderDetailFields: View {
                     } else {
                         draft.timeEnabled = false
                         draft.urgent = false
-                        draft.earlyReminderMinutes = nil
                         var cal = Calendar(identifier: .gregorian)
                         cal.timeZone = draft.timeZone
                         if let due = draft.dueAt { draft.dueAt = cal.startOfDay(for: due) }
@@ -615,12 +594,17 @@ struct ReminderDetailFields: View {
         )
     }
 
+    /// Android: switching Urgent on also turns on date + time and collapses both pickers.
     private var urgentOn: Binding<Bool> {
         Binding(
             get: { draft.urgent },
             set: { on in
                 withAnimation {
-                    if on && !draft.timeEnabled { enableTime() }
+                    if on {
+                        enableTime()
+                        showDatePicker = false
+                        showTimePicker = false
+                    }
                     draft.urgent = on
                 }
             }
@@ -648,6 +632,7 @@ struct ReminderDetailFields: View {
                 } else {
                     draft.dueAt = cal.startOfDay(for: newDate)
                 }
+                clampEndDate()
             }
         )
     }
@@ -665,32 +650,67 @@ struct ReminderDetailFields: View {
         )
     }
 
-    // MARK: Repeat / early reminder
+    /// The repeat end date never lies before the start date.
+    private func clampEndDate() {
+        guard var rule = draft.repeatRule, let endDay = rule.endDateEpochDay, let due = draft.dueAt else { return }
+        let startDay = EpochDay.from(due)
+        if endDay < startDay {
+            rule.endDateEpochDay = startDay
+            draft.repeatRule = rule
+        }
+    }
+
+    // MARK: Repeat card
+
+    private var currentPreset: RepeatPreset {
+        guard let rule = draft.repeatRule, rule.isActive else { return .never }
+        return rule.preset
+    }
 
     private var repeatSection: some View {
         Section {
-            NavigationLink {
-                RepeatPickerView(rule: $draft.repeatRule, startDate: draft.dueAt ?? Date())
-            } label: {
-                LabeledContent {
-                    Text(repeatSummary)
-                } label: {
-                    Label {
-                        Text("Repeat")
-                    } icon: {
-                        SettingIcon(systemName: "repeat", color: .gray)
+            Picker(selection: presetBinding) {
+                Section {
+                    ForEach(RepeatPreset.allCases.filter { $0 != .custom }) { preset in
+                        Text(preset.title).tag(preset)
                     }
                 }
+                Section {
+                    Text(RepeatPreset.custom.title).tag(RepeatPreset.custom)
+                }
+            } label: {
+                EditorRowLabel("Repeat", systemImage: "repeat")
+            }
+            .pickerStyle(.menu)
+
+            if currentPreset == .custom, let rule = draft.repeatRule {
+                Button {
+                    showCustomRepeat = true
+                } label: {
+                    HStack {
+                        Text(RepeatEngine.summary(rule))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
 
-            if let rule = draft.repeatRule, rule.isActive {
-                Picker("End Repeat", selection: endTypeBinding) {
+            if currentPreset != .never {
+                Picker(selection: endTypeBinding) {
                     Text("Never").tag(RepeatEndType.never)
                     Text("On Date").tag(RepeatEndType.onDate)
+                } label: {
+                    EditorRowLabel("End Repeat", systemImage: "calendar.badge.checkmark")
                 }
                 .pickerStyle(.menu)
 
-                if rule.endType == .onDate {
+                if draft.repeatRule?.endType == .onDate {
                     DatePicker(
                         "End Date",
                         selection: endDateBinding,
@@ -700,26 +720,42 @@ struct ReminderDetailFields: View {
                 }
             }
 
-            if draft.timeEnabled {
-                Picker(selection: $draft.earlyReminderMinutes) {
-                    ForEach(EarlyReminder.options, id: \.self) { minutes in
-                        Text(EarlyReminder.label(minutes)).tag(minutes)
+            EarlyReminderPicker(minutes: $draft.earlyReminderMinutes)
+        }
+        .sheet(isPresented: $showCustomRepeat) {
+            NavigationStack {
+                CustomRepeatView(rule: $draft.repeatRule, startDate: draft.dueAt ?? Date())
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button { showCustomRepeat = false } label: { Image(systemName: "checkmark") }
+                                .accessibilityLabel("Done")
+                        }
                     }
-                } label: {
-                    Label {
-                        Text("Early Reminder")
-                    } icon: {
-                        SettingIcon(systemName: "bell.fill", color: .purple)
-                    }
-                }
-                .pickerStyle(.navigationLink)
             }
         }
     }
 
-    private var repeatSummary: String {
-        guard let rule = draft.repeatRule, rule.isActive else { return String(localized: "Never") }
-        return RepeatEngine.summary(rule)
+    /// Picking "Custom" opens the custom repeat sheet instead of changing the rule directly.
+    private var presetBinding: Binding<RepeatPreset> {
+        Binding(
+            get: { currentPreset },
+            set: { preset in
+                switch preset {
+                case .custom:
+                    showCustomRepeat = true
+                case .never:
+                    withAnimation { draft.repeatRule = nil }
+                default:
+                    var next = ReminderRepeatRule()
+                    next.preset = preset
+                    if let old = draft.repeatRule {
+                        next.endType = old.endType
+                        next.endDateEpochDay = old.endDateEpochDay
+                    }
+                    withAnimation { draft.repeatRule = next }
+                }
+            }
+        )
     }
 
     private var endTypeBinding: Binding<RepeatEndType> {
@@ -737,7 +773,7 @@ struct ReminderDetailFields: View {
                 } else {
                     rule.endDateEpochDay = nil
                 }
-                draft.repeatRule = rule
+                withAnimation { draft.repeatRule = rule }
             }
         )
     }
@@ -755,77 +791,225 @@ struct ReminderDetailFields: View {
             }
         )
     }
+}
 
-    // MARK: Tags
+private struct EarlyReminderPicker: View {
+    @Binding var minutes: Int?
 
-    private var tagsSection: some View {
+    var body: some View {
+        Picker(selection: $minutes) {
+            ForEach(EarlyReminder.options, id: \.self) { option in
+                Text(EarlyReminder.label(option)).tag(option)
+            }
+        } label: {
+            EditorRowLabel("Early Reminder", systemImage: "bell")
+        }
+        .pickerStyle(.menu)
+    }
+}
+
+// MARK: - Organization (List, Section, Tags, Subtasks)
+
+private struct ReminderOrganizationSection: View {
+    @Binding var draft: Reminder
+    @Binding var listId: String
+    @EnvironmentObject private var store: ReminderStore
+
+    private var list: ReminderList? { store.list(id: listId) }
+
+    private var sectionName: String {
+        if let id = draft.sectionId, let section = list?.sections.first(where: { $0.id == id }) {
+            return section.title
+        }
+        return String(localized: "Others")
+    }
+
+    var body: some View {
         Section {
             NavigationLink {
-                TagsEditorView(tags: $draft.tags)
+                ReminderListChooserView(listId: $listId, lists: store.reminderLists)
+            } label: {
+                ListRowLabel(list: list)
+            }
+
+            NavigationLink {
+                SectionChooserView(sections: list?.sections ?? [], selection: $draft.sectionId)
             } label: {
                 LabeledContent {
-                    if !draft.tags.isEmpty {
-                        Text(draft.tags.map { "#" + $0 }.joined(separator: " "))
-                            .lineLimit(1)
-                    }
+                    Text(sectionName).lineLimit(1)
                 } label: {
-                    Label {
-                        Text("Tags")
-                    } icon: {
-                        SettingIcon(systemName: "number", color: .gray)
-                    }
+                    EditorRowLabel("Section", systemImage: "rectangle.split.1x2")
                 }
+            }
+
+            TagsRow(tags: $draft.tags)
+
+            NavigationLink {
+                Form {
+                    SubtasksSection(subtasks: $draft.subtasks)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .navigationTitle("Subtasks")
+                .navigationBarTitleDisplayMode(.inline)
+            } label: {
+                LabeledContent {
+                    Text("\(draft.subtasks.count)")
+                } label: {
+                    EditorRowLabel("Subtasks", systemImage: "list.bullet.indent")
+                }
+            }
+        } header: {
+            Text("Organization")
+        }
+    }
+}
+
+private struct TagsRow: View {
+    @Binding var tags: [String]
+
+    var body: some View {
+        NavigationLink {
+            TagsEditorView(tags: $tags)
+        } label: {
+            LabeledContent {
+                if !tags.isEmpty {
+                    Text(tags.map { "#" + $0 }.joined(separator: " "))
+                        .lineLimit(1)
+                }
+            } label: {
+                EditorRowLabel("Tags", systemImage: "number")
             }
         }
     }
+}
 
-    // MARK: Location
+// MARK: - Flagged & Priority
 
-    private static let locationPresets: [ReminderLocationPreset] = [.current, .home, .gettingIn, .gettingOut, .custom]
+private struct ReminderFlagPrioritySection: View {
+    @Binding var draft: Reminder
 
-    private var locationSection: some View {
+    var body: some View {
         Section {
-            IconToggleRow(
-                title: "Location",
-                systemName: "location.fill",
-                color: .blue,
-                subtitle: locationSubtitle,
-                isOn: locationOn
-            )
+            ToggleRow(title: "Flagged", systemImage: "flag", isOn: $draft.flagged)
+
+            Picker(selection: $draft.priority) {
+                ForEach(ReminderPriority.allCases) { p in
+                    Text(p.title).tag(p.rawValue)
+                }
+            } label: {
+                EditorRowLabel("Priority", systemImage: "exclamationmark")
+            }
+            .pickerStyle(.menu)
+        }
+    }
+}
+
+// MARK: - Places & People
+
+private struct ReminderLocationSection: View {
+    @Binding var draft: Reminder
+    let showsHeader: Bool
+
+    private static let presets: [ReminderLocationPreset] = [.current, .home, .gettingIn, .gettingOut, .custom]
+
+    var body: some View {
+        Section {
+            ToggleRow(title: "Location", systemImage: "location", isOn: locationOn)
             if draft.locationEnabled {
-                ForEach(Self.locationPresets, id: \.self) { preset in
-                    Button {
-                        draft.locationPreset = preset
-                    } label: {
-                        HStack {
-                            Text(preset.title)
-                                .foregroundStyle(Color.primary)
-                            Spacer()
-                            if draft.locationPreset == preset {
-                                Image(systemName: "checkmark")
-                                    .fontWeight(.semibold)
-                                    .foregroundStyle(Color.accentColor)
-                            }
-                        }
-                        .contentShape(Rectangle())
-                    }
-                }
+                presetCircles
                 if draft.locationPreset == .custom {
-                    TextField("Location Name", text: $draft.locationName)
+                    TextField("Custom Location", text: $draft.locationName)
                 }
-                Picker("Trigger", selection: $draft.locationTrigger) {
+                Picker(selection: $draft.locationTrigger) {
                     ForEach(LocationTriggerType.allCases, id: \.self) { trigger in
                         Text(trigger.title).tag(trigger)
                     }
+                } label: {
+                    EditorRowLabel(verbatim: locationName, systemImage: "mappin.and.ellipse")
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+                .pickerStyle(.menu)
             }
+        } header: {
+            if showsHeader { Text("Places & People") }
         } footer: {
             if draft.locationEnabled {
                 Text("Location alerts are not yet available. This location is saved for reference.")
             }
         }
+    }
+
+    private var presetCircles: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 12) {
+                ForEach(Self.presets, id: \.self) { preset in
+                    let selected = draft.locationPreset == preset
+                    Button {
+                        withAnimation(.snappy) { draft.locationPreset = preset }
+                    } label: {
+                        VStack(spacing: 6) {
+                            Circle()
+                                .fill(circleColor(preset, selected: selected))
+                                .frame(width: 56, height: 56)
+                                .overlay {
+                                    Image(systemName: symbol(preset))
+                                        .font(.system(size: 22, weight: .semibold))
+                                        .foregroundStyle(iconColor(preset, selected: selected))
+                                }
+                            Text(shortTitle(preset))
+                                .font(.caption.weight(selected ? .semibold : .regular))
+                                .foregroundStyle(selected ? Color.white : Color.primary)
+                                .lineLimit(1)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 2)
+                                .background(selected ? Color.blue : Color.clear, in: Capsule())
+                        }
+                        .frame(minWidth: 64)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(preset.title))
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    private func symbol(_ preset: ReminderLocationPreset) -> String {
+        switch preset {
+        case .current: "location.fill"
+        case .home: "house.fill"
+        case .gettingIn, .gettingOut: "car.fill"
+        case .custom, .none: "ellipsis"
+        }
+    }
+
+    private func shortTitle(_ preset: ReminderLocationPreset) -> String {
+        switch preset {
+        case .current: String(localized: "Current")
+        case .home: String(localized: "Home")
+        case .gettingIn: String(localized: "Getting In")
+        case .gettingOut: String(localized: "Getting Out")
+        case .custom, .none: String(localized: "Custom")
+        }
+    }
+
+    private func circleColor(_ preset: ReminderLocationPreset, selected: Bool) -> Color {
+        if selected { return preset == .home ? Color(argb: 0xFF32ADE6) : .blue }
+        if preset == .gettingIn || preset == .gettingOut { return .blue }
+        return Color(.systemGray4)
+    }
+
+    private func iconColor(_ preset: ReminderLocationPreset, selected: Bool) -> Color {
+        selected || preset == .gettingIn || preset == .gettingOut ? .white : .primary
+    }
+
+    private var locationName: String {
+        if draft.locationPreset == .custom {
+            let trimmed = draft.locationName.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? ReminderLocationPreset.custom.title : trimmed
+        }
+        return draft.locationPreset == .none ? ReminderLocationPreset.current.title : draft.locationPreset.title
     }
 
     private var locationOn: Binding<Bool> {
@@ -839,32 +1023,29 @@ struct ReminderDetailFields: View {
             }
         )
     }
+}
 
-    private var locationSubtitle: String? {
-        guard draft.locationEnabled, draft.locationPreset != .none else { return nil }
-        let name: String
-        if draft.locationPreset == .custom {
-            let trimmed = draft.locationName.trimmingCharacters(in: .whitespacesAndNewlines)
-            name = trimmed.isEmpty ? draft.locationPreset.title : trimmed
-        } else {
-            name = draft.locationPreset.title
-        }
-        return "\(draft.locationTrigger.title): \(name)"
-    }
+private struct ReminderMessagingSection: View {
+    @Binding var draft: Reminder
 
-    // MARK: When messaging
-
-    private var messagingSection: some View {
+    var body: some View {
         Section {
-            IconToggleRow(
-                title: "When Messaging",
-                systemName: "message.fill",
-                color: .green,
-                isOn: messagingOn
-            )
+            ToggleRow(title: "When Messaging", systemImage: "message", isOn: messagingOn)
             if draft.whenMessagingEnabled {
-                TextField("Contact Name", text: $draft.messagingContactName)
-                    .textContentType(.name)
+                NavigationLink {
+                    ContactNameView(name: $draft.messagingContactName)
+                } label: {
+                    HStack(spacing: 12) {
+                        RowGlyph(systemImage: "person.crop.circle")
+                        if draft.messagingContactName.trimmingCharacters(in: .whitespaces).isEmpty {
+                            Text("Select Contact...")
+                        } else {
+                            Text(draft.messagingContactName)
+                                .foregroundStyle(Color.blue)
+                                .lineLimit(1)
+                        }
+                    }
+                }
             }
         } footer: {
             if draft.whenMessagingEnabled {
@@ -879,25 +1060,106 @@ struct ReminderDetailFields: View {
             set: { on in withAnimation { draft.whenMessagingEnabled = on } }
         )
     }
+}
 
-    // MARK: Flag / priority
+/// "Add Image..." card with a thumbnail strip; picked photos are copied into app storage right away.
+private struct ReminderImagesSection: View {
+    @Binding var imageUris: [String]
+    @State private var selectedPhotos: [PhotosPickerItem] = []
+    @State private var importing = false
+    @State private var photoError = false
+    @State private var previewImage: ImagePreview?
 
-    private var flagPrioritySection: some View {
+    var body: some View {
         Section {
-            IconToggleRow(title: "Flag", systemName: "flag.fill", color: .orange, isOn: $draft.flagged)
-
-            Picker(selection: $draft.priority) {
-                ForEach(ReminderPriority.allCases) { p in
-                    Text(p.title).tag(p.rawValue)
-                }
-            } label: {
-                Label {
-                    Text("Priority")
-                } icon: {
-                    SettingIcon(systemName: "exclamationmark", color: .red)
+            PhotosPicker(selection: $selectedPhotos, maxSelectionCount: 5, matching: .images) {
+                HStack(spacing: 12) {
+                    RowGlyph(systemImage: "photo")
+                    Text("Add Image...")
+                        .foregroundStyle(Color.primary)
+                    if importing {
+                        Spacer()
+                        ProgressView()
+                    }
                 }
             }
-            .pickerStyle(.menu)
+            .disabled(importing)
+
+            if !imageUris.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(imageUris, id: \.self) { uri in
+                            thumbnail(uri)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+        }
+        .onChange(of: selectedPhotos) { _, items in
+            guard !items.isEmpty else { return }
+            importing = true
+            Task {
+                var failed = false
+                for item in items {
+                    if let data = try? await item.loadTransferable(type: Data.self), UIImage(data: data) != nil,
+                       let uris = try? ReminderAttachments.save([data]) {
+                        for uri in uris where !imageUris.contains(uri) { imageUris.append(uri) }
+                    } else {
+                        failed = true
+                    }
+                }
+                selectedPhotos = []
+                importing = false
+                if failed { photoError = true }
+            }
+        }
+        .alert("Unable to Add Photos", isPresented: $photoError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Some photos could not be loaded or saved. Please try again.")
+        }
+        .sheet(item: $previewImage) { preview in
+            ZStack(alignment: .topTrailing) {
+                Color.black.ignoresSafeArea()
+                Image(uiImage: preview.image).resizable().scaledToFit()
+                    .padding(24)
+                Button { previewImage = nil } label: {
+                    Image(systemName: "xmark.circle.fill").font(.largeTitle).foregroundStyle(.white)
+                }
+                .padding(24)
+                .accessibilityLabel("Close")
+            }
+        }
+    }
+
+    private func thumbnail(_ uri: String) -> some View {
+        let image = ReminderAttachments.image(for: uri)
+        return ZStack(alignment: .topTrailing) {
+            Group {
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else {
+                    Image(systemName: "photo.badge.exclamationmark")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Color(.secondarySystemFill))
+                }
+            }
+            .frame(width: 88, height: 68)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .onTapGesture { previewImage = image.map(ImagePreview.init) }
+            .accessibilityLabel("Preview Photo")
+
+            Button {
+                withAnimation { imageUris.removeAll { $0 == uri } }
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(.white, .black.opacity(0.65))
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Remove Photo")
+            .padding(4)
         }
     }
 }
@@ -958,10 +1220,6 @@ struct SubtasksSection: View {
 
 private struct SubtaskDetailEditor: View {
     @Binding var subtask: ReminderSubtask
-    @State private var selectedPhotos: [PhotosPickerItem] = []
-    @State private var showCamera = false
-    @State private var previewImage: ImagePreview?
-    @State private var photoError = false
 
     private var details: Binding<Reminder> {
         Binding(get: { subtask.details ?? Reminder(title: subtask.title) }, set: { subtask.details = $0 })
@@ -978,58 +1236,15 @@ private struct SubtaskDetailEditor: View {
         Form {
             Section { TextField("Subtask", text: $subtask.title, axis: .vertical) }
             ReminderDetailFields(draft: details)
-            Section("Images") {
-                PhotosPicker(selection: $selectedPhotos, maxSelectionCount: 10, matching: .images) {
-                    Label("Add Photos", systemImage: "photo.badge.plus")
-                }
-                Button { showCamera = true } label: { Label("Take Photo", systemImage: "camera") }
-                ScrollView(.horizontal) {
-                    HStack {
-                        ForEach(photos.wrappedValue, id: \.self) { uri in
-                            if let image = ReminderAttachments.image(for: uri) {
-                                Image(uiImage: image).resizable().scaledToFill().frame(width: 88, height: 88)
-                                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                                    .onTapGesture { previewImage = ImagePreview(image: image) }
-                                    .accessibilityLabel("Preview Photo")
-                                    .swipeActions { Button(role: .destructive) { photos.wrappedValue.removeAll { $0 == uri } } label: { Text("Delete") } }
-                            }
-                        }
-                    }
-                }
-            }
+            ReminderImagesSection(imageUris: photos)
         }
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Subtask Details")
         .navigationBarTitleDisplayMode(.inline)
-        .onChange(of: selectedPhotos) { _, items in
-            guard !items.isEmpty else { return }
-            Task {
-                for item in items {
-                    if let data = try? await item.loadTransferable(type: Data.self), UIImage(data: data) != nil,
-                       let uris = try? ReminderAttachments.save([data]) { photos.wrappedValue.append(contentsOf: uris) }
-                    else { photoError = true }
-                }
-                selectedPhotos = []
-            }
-        }
-        .sheet(isPresented: $showCamera) {
-            CameraCaptureView { image in
-                showCamera = false
-                guard let data = image?.jpegData(compressionQuality: 0.9), let uris = try? ReminderAttachments.save([data]) else { photoError = true; return }
-                photos.wrappedValue.append(contentsOf: uris)
-            }.ignoresSafeArea()
-        }
-        .sheet(item: $previewImage) { preview in
-            ZStack(alignment: .topTrailing) {
-                Color.black.ignoresSafeArea()
-                Image(uiImage: preview.image).resizable().scaledToFit().padding(24)
-                Button { previewImage = nil } label: { Image(systemName: "xmark.circle.fill").font(.largeTitle).foregroundStyle(.white) }.padding(24)
-            }
-        }
-        .alert("Unable to Add Photos", isPresented: $photoError) { Button("OK", role: .cancel) {} }
     }
 }
 
-// MARK: - List chooser
+// MARK: - Choosers
 
 private struct ReminderListChooserView: View {
     @Binding var listId: String
@@ -1050,11 +1265,7 @@ private struct ReminderListChooserView: View {
                         dismiss()
                     } label: {
                         HStack(spacing: 12) {
-                            Image(systemName: list.icon)
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundStyle(.white)
-                                .frame(width: 28, height: 28)
-                                .background(list.color, in: Circle())
+                            ListBadge(list: list)
                             Text(list.name)
                                 .foregroundStyle(Color.primary)
                             Spacer()
@@ -1074,25 +1285,201 @@ private struct ReminderListChooserView: View {
     }
 }
 
-// MARK: - Toggle row with icon tile
+private struct SectionChooserView: View {
+    let sections: [ListSection]
+    @Binding var selection: String?
+    @Environment(\.dismiss) private var dismiss
 
-private struct IconToggleRow: View {
+    var body: some View {
+        Form {
+            Section {
+                row(id: nil, title: String(localized: "Others"))
+                ForEach(sections) { section in
+                    row(id: section.id, title: section.title)
+                }
+            }
+        }
+        .navigationTitle("Section")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func row(id: String?, title: String) -> some View {
+        Button {
+            selection = id
+            dismiss()
+        } label: {
+            HStack {
+                Text(title).foregroundStyle(Color.primary)
+                Spacer()
+                if selection == id {
+                    Image(systemName: "checkmark")
+                        .fontWeight(.semibold)
+                        .foregroundStyle(Color.accentColor)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+    }
+}
+
+private struct TimeZonePickerView: View {
+    @Binding var selection: String?
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+
+    private var filtered: [String] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return ReminderEditorView.timeZoneIdentifiers }
+        return ReminderEditorView.timeZoneIdentifiers.filter {
+            $0.replacingOccurrences(of: "_", with: " ").localizedCaseInsensitiveContains(q)
+        }
+    }
+
+    var body: some View {
+        List {
+            if query.isEmpty {
+                row(id: nil, title: String(localized: "Current Time Zone"))
+            }
+            ForEach(filtered, id: \.self) { id in
+                row(id: id, title: EditorFormat.timeZoneCity(id), detail: id.replacingOccurrences(of: "_", with: " "))
+            }
+        }
+        .searchable(text: $query)
+        .navigationTitle("Time Zone")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func row(id: String?, title: String, detail: String? = nil) -> some View {
+        Button {
+            selection = id
+            dismiss()
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).foregroundStyle(Color.primary)
+                    if let detail {
+                        Text(detail).font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                if selection == id {
+                    Image(systemName: "checkmark")
+                        .fontWeight(.semibold)
+                        .foregroundStyle(Color.accentColor)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+    }
+}
+
+private struct ContactNameView: View {
+    @Binding var name: String
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("Contact Name", text: $name)
+                    .textContentType(.name)
+                    .submitLabel(.done)
+                    .focused($focused)
+                    .onSubmit { dismiss() }
+            }
+        }
+        .navigationTitle("Contacts")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { focused = true }
+    }
+}
+
+// MARK: - Row building blocks
+
+/// Monochrome leading glyph, as in Android's reminder sheet rows.
+private struct RowGlyph: View {
+    let systemImage: String
+
+    var body: some View {
+        Image(systemName: systemImage)
+            .font(.system(size: 17))
+            .foregroundStyle(.secondary)
+            .frame(width: 26)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct EditorRowLabel: View {
+    private let title: Text
+    let systemImage: String
+
+    init(_ title: LocalizedStringKey, systemImage: String) {
+        self.title = Text(title)
+        self.systemImage = systemImage
+    }
+
+    init(verbatim: String, systemImage: String) {
+        self.title = Text(verbatim)
+        self.systemImage = systemImage
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            RowGlyph(systemImage: systemImage)
+            title.foregroundStyle(Color.primary)
+        }
+    }
+}
+
+private struct ListBadge: View {
+    let list: ReminderList?
+
+    var body: some View {
+        Image(systemName: list?.icon ?? "list.bullet")
+            .font(.system(size: 13, weight: .bold))
+            .foregroundStyle(.white)
+            .frame(width: 28, height: 28)
+            .background(list?.color ?? Color.orange, in: Circle())
+            .accessibilityHidden(true)
+    }
+}
+
+/// "List" row: colored list badge, the label, then the list name.
+private struct ListRowLabel: View {
+    let list: ReminderList?
+
+    var body: some View {
+        LabeledContent {
+            Text(list?.name ?? String(localized: "Reminders"))
+                .lineLimit(1)
+        } label: {
+            HStack(spacing: 12) {
+                ListBadge(list: list)
+                Text("List").foregroundStyle(Color.primary)
+            }
+        }
+    }
+}
+
+/// Glyph + title (+ blue subtitle) + switch. Tapping the row (not the switch) runs `onTap`.
+private struct ToggleRow: View {
     let title: LocalizedStringKey
-    let systemName: String
-    let color: Color
+    let systemImage: String
     var subtitle: String? = nil
+    var subtitleIsAccent: Bool = true
     @Binding var isOn: Bool
     var onTap: (() -> Void)? = nil
 
     var body: some View {
         HStack(spacing: 12) {
-            SettingIcon(systemName: systemName, color: color)
+            RowGlyph(systemImage: systemImage)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                 if let subtitle {
                     Text(subtitle)
-                        .font(.footnote)
-                        .foregroundStyle(Color.blue)
+                        .font(.subheadline)
+                        .foregroundStyle(subtitleIsAccent ? Color.blue : Color.secondary)
+                        .lineLimit(1)
                 }
             }
             Spacer(minLength: 8)
@@ -1115,8 +1502,16 @@ private enum EditorFormat {
         return date.formatted(.dateTime.weekday(.wide).day().month(.wide).year())
     }
 
-    static func time(_ date: Date) -> String {
-        date.formatted(date: .omitted, time: .shortened)
+    static func time(_ date: Date, in zone: TimeZone = .current) -> String {
+        var style = Date.FormatStyle(date: .omitted, time: .shortened)
+        style.timeZone = zone
+        return date.formatted(style)
+    }
+
+    /// City part of a zone id ("Asia/Shanghai" → "Shanghai"); nil means the device's zone.
+    static func timeZoneCity(_ identifier: String?) -> String {
+        let id = identifier ?? TimeZone.current.identifier
+        return (id as NSString).lastPathComponent.replacingOccurrences(of: "_", with: " ")
     }
 }
 

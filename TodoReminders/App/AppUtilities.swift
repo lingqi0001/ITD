@@ -33,6 +33,7 @@ struct AppSettingsSheet: View {
     @AppStorage("navigation.countdown") private var showCountdown = true
     @AppStorage("navigation.quadrant") private var showQuadrant = true
     @AppStorage("navigation.timer") private var showTimer = true
+    @AppStorage("navigation.courses") private var showCourses = false
     var body: some View {
         NavigationStack {
             Form {
@@ -59,6 +60,7 @@ struct AppSettingsSheet: View {
                     Toggle("Countdown", isOn: $showCountdown)
                     Toggle("Quadrant", isOn: $showQuadrant)
                     Toggle("Timer", isOn: $showTimer)
+                    Toggle("Courses", isOn: $showCourses)
                 } header: {
                     Text("Navigation")
                 } footer: {

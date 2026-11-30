@@ -434,6 +434,16 @@ struct CountdownInfoSheet: View {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
+                    // Android time-record rows: left swipe deletes (full swipe too).
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        Button(role: .destructive) {
+                            // `logs` is a nested store, so tell this view's store to refresh.
+                            timerStore.objectWillChange.send()
+                            withAnimation { timerStore.logs.undo([record.id]) }
+                        } label: {
+                            Label("Delete", systemImage: "trash")
+                        }
+                    }
                 }
             }
         }

@@ -1,13 +1,16 @@
 import SwiftUI
 import UIKit
 
-// Android-style app chrome: a floating glass navigation bar at the bottom-left and the round "+"
-// button at the bottom-right, living side by side (Android MainActivity TodoNavigationBar +
-// ReminderAddButton). The system TabView bar is not used: on iOS 26 it floats over every
-// `.bottomBar` toolbar, which made the old bottom "+" buttons impossible to tap.
+// App chrome on top of the native TabView. The tab bar itself is the system one (Liquid Glass on
+// iOS 26); this file only manages the round floating "+" each page registers, which sits above the
+// system tab bar at the bottom-trailing corner.
+//
+// Performance note: pages talk to AppChrome through a plain environment reference
+// (`\.appChrome`), so registering an action or reporting depth never invalidates the pages
+// themselves. Only the small "+" host view observes AppChrome.
 
 enum AppTab: String, CaseIterable, Identifiable {
-    case reminders, calendar, countdown, timer, quadrant
+    case reminders, calendar, countdown, timer, quadrant, courses
 
     var id: String { rawValue }
 
@@ -18,6 +21,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .countdown: "Countdown"
         case .timer: "Timer"
         case .quadrant: "Quadrant"
+        case .courses: "Courses"
         }
     }
 
@@ -28,12 +32,11 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .countdown: "clock"
         case .timer: "stopwatch"
         case .quadrant: "square.grid.2x2"
+        case .courses: "book"
         }
     }
 }
 
-/// Shared state of the floating chrome. Every tab root reports how deep its NavigationStack is and
-/// registers what the "+" does; pushed screens (a list, a smart list) can stack their own action on top.
 @MainActor
 final class AppChrome: ObservableObject {
     struct AddAction {
@@ -50,15 +53,18 @@ final class AppChrome: ObservableObject {
     @Published private(set) var depth: [AppTab: Int] = [:]
     @Published private(set) var actions: [AppTab: [AddAction]] = [:]
     @Published private(set) var suppressed: [AppTab: Set<String>] = [:]
-    /// Bumped when the current tab is tapped again: roots pop back to their first page.
-    @Published private(set) var popToRoot: [AppTab: Int] = [:]
-    /// Tint of the selected tab item (the Timer tab follows the timer palette, Android TimerNavTint).
-    @Published var navTint: [AppTab: Color] = [:]
-    /// The calendar tab's view mode (CalendarRootView.DisplayMode raw value), switched from the compact bar.
-    @Published var calendarMode: String = "month"
+    /// Tint of the selected tab item (the Timer tab follows the timer palette).
+    @Published private(set) var navTint: [AppTab: Color] = [:]
+
+    /// Called when the already-selected tab is tapped again. Not published: nothing renders it.
+    private var popHandlers: [AppTab: () -> Void] = [:]
 
     func setDepth(_ value: Int, for tab: AppTab) {
         if depth[tab] != value { depth[tab] = value }
+    }
+
+    func setNavTint(_ color: Color, for tab: AppTab) {
+        if navTint[tab] != color { navTint[tab] = color }
     }
 
     func setSuppressed(_ reason: String, _ on: Bool, for tab: AppTab) {
@@ -80,9 +86,13 @@ final class AppChrome: ObservableObject {
         actions[tab] = list
     }
 
+    func setPopHandler(_ handler: (() -> Void)?, for tab: AppTab) {
+        popHandlers[tab] = handler
+    }
+
     func select(_ newTab: AppTab) {
         if newTab == tab {
-            popToRoot[newTab, default: 0] += 1
+            if let handler = popHandlers[newTab] { withAnimation(.snappy) { handler() } }
         } else {
             tab = newTab
         }
@@ -92,38 +102,40 @@ final class AppChrome: ObservableObject {
 
     func isSuppressed(_ tab: AppTab) -> Bool { !(suppressed[tab] ?? []).isEmpty }
 
-    var showsNavBar: Bool { isAtRoot(tab) && !isSuppressed(tab) }
-
     func addAction(for tab: AppTab) -> AddAction? {
         guard !isSuppressed(tab) else { return nil }
         let atRoot = isAtRoot(tab)
         return actions[tab]?.last { !$0.rootOnly || atRoot }
     }
-
-    var currentAdd: AddAction? { addAction(for: tab) }
-
-    /// Space a tab's content keeps clear at the bottom for the floating bar / "+" button.
-    func bottomReserve(for tab: AppTab) -> CGFloat {
-        let barShown = isAtRoot(tab) && !isSuppressed(tab)
-        return (barShown || addAction(for: tab) != nil) ? AppChromeMetrics.reserve : 0
-    }
 }
 
 enum AppChromeMetrics {
-    static let barHeight: CGFloat = 52
-    static let addSize: CGFloat = 46
+    static let addSize: CGFloat = 52
     static let sideMargin: CGFloat = 20
-    /// Android keeps a 78 dp slot for the "+" so the bar never slides when a page has no add button.
-    static let addReserve: CGFloat = 78
-    static let maxBarWidth: CGFloat = 290
+    static let bottomMargin: CGFloat = 12
+    /// Space kept clear under scrolling content so the last row can scroll out from under the "+".
     static let reserve: CGFloat = 64
     static let appear = Animation.spring(response: 0.42, dampingFraction: 0.78)
+}
+
+// MARK: - Non-observing environment reference
+
+private struct AppChromeKey: EnvironmentKey {
+    static let defaultValue: AppChrome? = nil
+}
+
+extension EnvironmentValues {
+    /// AppChrome without subscribing to its changes. Nil outside the main tab view (e.g. full-screen covers).
+    var appChrome: AppChrome? {
+        get { self[AppChromeKey.self] }
+        set { self[AppChromeKey.self] = newValue }
+    }
 }
 
 // MARK: - Registration helpers
 
 private struct ChromeAddModifier: ViewModifier {
-    @EnvironmentObject private var chrome: AppChrome
+    @Environment(\.appChrome) private var chrome
     let tab: AppTab
     let id: String
     let enabled: Bool
@@ -136,13 +148,14 @@ private struct ChromeAddModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onAppear { sync() }
-            .onDisappear { chrome.unregister(id: id, for: tab) }
+            .onDisappear { chrome?.unregister(id: id, for: tab) }
             .onChange(of: enabled) { _, _ in sync() }
             .onChange(of: tint) { _, _ in sync() }
             .onChange(of: iconTint) { _, _ in sync() }
     }
 
     private func sync() {
+        guard let chrome else { return }
         if enabled {
             chrome.register(.init(id: id, rootOnly: rootOnly, tint: tint, iconTint: iconTint, label: label, perform: action), for: tab)
         } else {
@@ -152,32 +165,43 @@ private struct ChromeAddModifier: ViewModifier {
 }
 
 private struct ChromeDepthModifier: ViewModifier {
-    @EnvironmentObject private var chrome: AppChrome
+    @Environment(\.appChrome) private var chrome
     let tab: AppTab
     let depth: Int
 
     func body(content: Content) -> some View {
         content
-            .onAppear { chrome.setDepth(depth, for: tab) }
+            .onAppear { chrome?.setDepth(depth, for: tab) }
             .onChange(of: depth) { _, value in
-                withAnimation(AppChromeMetrics.appear) { chrome.setDepth(value, for: tab) }
+                withAnimation(AppChromeMetrics.appear) { chrome?.setDepth(value, for: tab) }
             }
     }
 }
 
 private struct ChromeSuppressModifier: ViewModifier {
-    @EnvironmentObject private var chrome: AppChrome
+    @Environment(\.appChrome) private var chrome
     let tab: AppTab
     let reason: String
     let active: Bool
 
     func body(content: Content) -> some View {
         content
-            .onAppear { chrome.setSuppressed(reason, active, for: tab) }
-            .onDisappear { chrome.setSuppressed(reason, false, for: tab) }
+            .onAppear { chrome?.setSuppressed(reason, active, for: tab) }
+            .onDisappear { chrome?.setSuppressed(reason, false, for: tab) }
             .onChange(of: active) { _, value in
-                withAnimation(AppChromeMetrics.appear) { chrome.setSuppressed(reason, value, for: tab) }
+                withAnimation(AppChromeMetrics.appear) { chrome?.setSuppressed(reason, value, for: tab) }
             }
+    }
+}
+
+private struct ChromePopModifier: ViewModifier {
+    @Environment(\.appChrome) private var chrome
+    let tab: AppTab
+    let action: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { chrome?.setPopHandler(action, for: tab) }
     }
 }
 
@@ -197,12 +221,12 @@ extension View {
                                    iconTint: iconTint, label: label, action: action))
     }
 
-    /// Reports the navigation depth of a tab's stack: the bar only shows on the first page.
+    /// Reports the navigation depth of a tab's stack (root-only "+" actions hide on pushed pages).
     func chromeDepth(_ tab: AppTab, _ depth: Int) -> some View {
         modifier(ChromeDepthModifier(tab: tab, depth: depth))
     }
 
-    /// Hides both the bar and the "+" while `active` (search, selection, full screen…).
+    /// Hides the "+" while `active` (search, selection, full screen…).
     func chromeSuppressed(_ tab: AppTab, _ reason: String, _ active: Bool) -> some View {
         modifier(ChromeSuppressModifier(tab: tab, reason: reason, active: active))
     }
@@ -211,210 +235,99 @@ extension View {
     func onChromePopToRoot(_ tab: AppTab, perform action: @escaping () -> Void) -> some View {
         modifier(ChromePopModifier(tab: tab, action: action))
     }
-}
 
-private struct ChromePopModifier: ViewModifier {
-    @EnvironmentObject private var chrome: AppChrome
-    let tab: AppTab
-    let action: () -> Void
-
-    func body(content: Content) -> some View {
-        content.onChange(of: chrome.popToRoot[tab] ?? 0) { _, _ in
-            withAnimation(.snappy) { action() }
-        }
+    /// Floating "+" for `tab`, above the system tab bar. Applied once per tab by RootTabView.
+    func chromeAddButton(for tab: AppTab) -> some View {
+        modifier(ChromeAddHost(tab: tab))
     }
 }
 
-// MARK: - Floating bar + "+"
+// MARK: - Floating "+"
 
-struct FloatingAppChrome: View {
+/// The only view that observes AppChrome inside a tab: keeps changes to the "+" from re-rendering pages.
+private struct ChromeAddHost: ViewModifier {
+    let tab: AppTab
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaInset(edge: .bottom, spacing: 0) { ChromeReserve(tab: tab) }
+            .overlay(alignment: .bottomTrailing) { ChromeAddOverlay(tab: tab) }
+    }
+}
+
+private struct ChromeReserve: View {
     @EnvironmentObject private var chrome: AppChrome
-    let tabs: [AppTab]
+    let tab: AppTab
 
     var body: some View {
-        GeometryReader { geo in
-            let safeBottom = geo.safeAreaInsets.bottom
-            // Sit just above the home indicator; devices without one get a fixed margin.
-            let bottomPad = safeBottom > 0 ? max(safeBottom - 12, 8) : 16
-            let width = geo.size.width
-            let barWidth = min(AppChromeMetrics.maxBarWidth,
-                               max(180, width - AppChromeMetrics.sideMargin - AppChromeMetrics.addReserve))
-            let centered = (width - barWidth) / 2
-            let maxRight = width - AppChromeMetrics.addReserve - barWidth
-            let barX = max(AppChromeMetrics.sideMargin, min(centered, maxRight))
-            let add = chrome.currentAdd
+        Color.clear
+            .frame(height: chrome.addAction(for: tab) != nil ? AppChromeMetrics.reserve : 0)
+            .allowsHitTesting(false)
+    }
+}
 
-            ZStack(alignment: .bottomLeading) {
-                Color.clear.allowsHitTesting(false)
-                if chrome.showsNavBar && chrome.tab == .calendar {
-                    // Android calendar: the bar collapses into a round Reminders button and the
-                    // Year / Month / Week / Day switcher grows beside it.
-                    CalendarCompactBar(maxWidth: barWidth - AppChromeMetrics.barHeight - 10)
-                        .offset(x: AppChromeMetrics.sideMargin)
-                        .transition(.scale(scale: 0.72, anchor: .bottomLeading).combined(with: .opacity))
-                } else if chrome.showsNavBar {
-                    FloatingTabBar(tabs: tabs)
-                        .frame(width: barWidth, height: AppChromeMetrics.barHeight)
-                        .offset(x: barX)
-                        .transition(.scale(scale: 0.9, anchor: .bottom).combined(with: .opacity))
-                }
-                if let add {
-                    FloatingAddButton(action: add, accent: chrome.navTint[.reminders] ?? .accentColor)
-                        .frame(width: AppChromeMetrics.addSize, height: AppChromeMetrics.addSize)
-                        .offset(x: width - AppChromeMetrics.sideMargin - AppChromeMetrics.addSize,
-                                y: -(AppChromeMetrics.barHeight - AppChromeMetrics.addSize) / 2)
-                        .transition(.scale(scale: 0.4).combined(with: .opacity))
-                        .id(add.id)
-                }
+private struct ChromeAddOverlay: View {
+    @EnvironmentObject private var chrome: AppChrome
+    let tab: AppTab
+
+    var body: some View {
+        let add = chrome.addAction(for: tab)
+        ZStack {
+            if let add {
+                FloatingAddButton(action: add)
+                    .transition(.scale(scale: 0.4).combined(with: .opacity))
+                    .id(add.id)
             }
-            .padding(.bottom, bottomPad)
-            .frame(width: width, height: geo.size.height, alignment: .bottomLeading)
-            .animation(AppChromeMetrics.appear, value: chrome.showsNavBar)
-            .animation(.spring(response: 0.45, dampingFraction: 0.85), value: chrome.tab == .calendar)
-            .animation(AppChromeMetrics.appear, value: add?.id)
         }
-        .ignoresSafeArea(.container, edges: .bottom)
+        .padding(.trailing, AppChromeMetrics.sideMargin)
+        .padding(.bottom, AppChromeMetrics.bottomMargin)
+        .animation(AppChromeMetrics.appear, value: add?.id)
         .ignoresSafeArea(.keyboard)
     }
 }
 
-/// Glass capsule with one item per tab; the selected item sits on a tinted platter that slides
-/// between items (Android GlasmioTabBar).
-private struct FloatingTabBar: View {
-    @EnvironmentObject private var chrome: AppChrome
-    @Namespace private var platter
-    let tabs: [AppTab]
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(tabs) { tab in
-                let selected = chrome.tab == tab
-                let tint = chrome.navTint[tab] ?? Color.accentColor
-                Button {
-                    withAnimation(.spring(response: 0.36, dampingFraction: 0.82)) { chrome.select(tab) }
-                    UISelectionFeedbackGenerator().selectionChanged()
-                } label: {
-                    VStack(spacing: 2) {
-                        Image(systemName: tab.symbol)
-                            .font(.system(size: 17, weight: .semibold))
-                            .symbolVariant(selected ? .fill : .none)
-                        Text(tab.title)
-                            .font(.system(size: 10, weight: .semibold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                    }
-                    .foregroundStyle(selected ? tint : Color.primary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background {
-                        if selected {
-                            Capsule(style: .continuous)
-                                .fill(tint.opacity(0.14))
-                                .padding(4)
-                                .matchedGeometryEffect(id: "platter", in: platter)
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text(tab.title))
-                .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-            }
-        }
-        .padding(.horizontal, 2)
-        .reminderGlass(cornerRadius: AppChromeMetrics.barHeight / 2)
-        .shadow(color: .black.opacity(0.10), radius: 12, y: 4)
-    }
-}
-
-/// Round 52 pt button standing for the collapsed bar, then the Y / M / W / D capsule (Android compactItem + TodoTabBar).
-private struct CalendarCompactBar: View {
-    @EnvironmentObject private var chrome: AppChrome
-    @Namespace private var platter
-    let maxWidth: CGFloat
-
-    private struct Mode: Identifiable {
-        let id: String
-        let label: String
-    }
-
-    private static let modes: [Mode] = [
-        Mode(id: "year", label: String(localized: "calendar.mode.year.short", defaultValue: "Y")),
-        Mode(id: "month", label: String(localized: "calendar.mode.month.short", defaultValue: "M")),
-        Mode(id: "week", label: String(localized: "calendar.mode.week.short", defaultValue: "W")),
-        Mode(id: "day", label: String(localized: "calendar.mode.day.short", defaultValue: "D")),
-    ]
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Button {
-                withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { chrome.select(.reminders) }
-            } label: {
-                Image(systemName: AppTab.reminders.symbol)
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Color.primary)
-                    .frame(width: AppChromeMetrics.barHeight, height: AppChromeMetrics.barHeight)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(ChromePressStyle())
-            .reminderGlass(cornerRadius: AppChromeMetrics.barHeight / 2)
-            .accessibilityLabel(Text(AppTab.reminders.title))
-
-            HStack(spacing: 0) {
-                ForEach(Self.modes) { mode in
-                    let selected = chrome.calendarMode == mode.id
-                    Button {
-                        withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) { chrome.calendarMode = mode.id }
-                        UISelectionFeedbackGenerator().selectionChanged()
-                    } label: {
-                        Text(mode.label)
-                            .font(.system(size: 15, weight: selected ? .semibold : .medium))
-                            .foregroundStyle(selected ? Color(argb: 0xFFFF3B30) : Color.primary)
-                            .frame(width: 52, height: AppChromeMetrics.barHeight)
-                            .background {
-                                if selected {
-                                    Capsule(style: .continuous)
-                                        .fill(Color(argb: 0xFFFF3B30).opacity(0.14))
-                                        .padding(5)
-                                        .matchedGeometryEffect(id: "mode", in: platter)
-                                }
-                            }
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-                }
-            }
-            .padding(.horizontal, 2)
-            .fixedSize()
-            .reminderGlass(cornerRadius: AppChromeMetrics.barHeight / 2)
-        }
-        .shadow(color: .black.opacity(0.10), radius: 12, y: 4)
-    }
-}
-
-/// The 46 pt round "+" (Android ReminderAddButton): prominent glass in the page's colour.
+/// Round "+" in the page's colour: native tinted Liquid Glass on iOS 26, a filled circle before.
 private struct FloatingAddButton: View {
     let action: AppChrome.AddAction
-    let accent: Color
 
     var body: some View {
-        let fill = action.tint ?? accent
+        let fill = action.tint ?? Color.accentColor
         Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             action.perform()
         } label: {
             Image(systemName: "plus")
-                .font(.system(size: 20, weight: .semibold))
+                .font(.system(size: 22, weight: .semibold))
                 .foregroundStyle(action.iconTint)
                 .frame(width: AppChromeMetrics.addSize, height: AppChromeMetrics.addSize)
-                .background(Circle().fill(fill))
-                .overlay(Circle().strokeBorder(Color.white.opacity(0.28), lineWidth: 0.7))
+                .modifier(AddButtonBackground(fill: fill))
                 .contentShape(Circle())
-                .shadow(color: fill.opacity(0.35), radius: 10, y: 4)
-                .animation(.spring(response: 0.4, dampingFraction: 0.85), value: fill)
         }
-        .buttonStyle(ChromePressStyle())
+        .buttonStyle(.plain)
         .accessibilityLabel(Text(action.label))
+    }
+}
+
+private struct AddButtonBackground: ViewModifier {
+    let fill: Color
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular.tint(fill).interactive(), in: Circle())
+        } else {
+            fallback(content)
+        }
+        #else
+        fallback(content)
+        #endif
+    }
+
+    private func fallback(_ content: Content) -> some View {
+        content
+            .background(Circle().fill(fill))
+            .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
     }
 }
 

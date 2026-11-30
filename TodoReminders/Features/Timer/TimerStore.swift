@@ -386,6 +386,8 @@ final class TimerStore: ObservableObject {
         logs.append(notice.entries); lastRecordGroup = notice.entries; shortTimerNotice = nil
     }
     func dismissLogToast() { lastRecordGroup = [] }
+    func dismissShortNotice() { shortTimerNotice = nil }
+    func dismissRestoredNotice() { restoredMode = nil }
     func undoLastRecord() { logs.undo(Set(lastRecordGroup.map(\.id))); lastRecordGroup = [] }
 
     private func queueReminderCompletion(_ link: TimerLink) {

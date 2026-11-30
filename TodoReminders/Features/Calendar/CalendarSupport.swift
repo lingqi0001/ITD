@@ -13,6 +13,9 @@ enum CalendarSheet: Identifiable {
     case newEvent(start: Date?)
     case editEvent(id: String)
     case editReminder(id: String)
+    /// Calendar taps (Android `lockUntilEdit`): read-only until the user taps "Edit".
+    case viewEvent(id: String)
+    case viewReminder(id: String)
     case newReminder
     case calendars
     case importBirthdays
@@ -22,6 +25,8 @@ enum CalendarSheet: Identifiable {
         case .newEvent(let start): "new-\(start?.timeIntervalSince1970 ?? 0)"
         case .editEvent(let id): "edit-\(id)"
         case .editReminder(let id): "reminder-\(id)"
+        case .viewEvent(let id): "view-\(id)"
+        case .viewReminder(let id): "view-reminder-\(id)"
         case .newReminder: "new-reminder"
         case .calendars: "calendars"
         case .importBirthdays: "import-birthdays"
@@ -42,6 +47,10 @@ struct CalendarSheetHost: ViewModifier {
                 CalendarEventEditorView(mode: .edit(eventId: id))
             case .editReminder(let id):
                 ReminderEditorView(mode: .edit(reminderId: id))
+            case .viewEvent(let id):
+                CalendarEventEditorView(mode: .edit(eventId: id), lockUntilEdit: true)
+            case .viewReminder(let id):
+                ReminderEditorView(mode: .edit(reminderId: id), viewOnlyUntilEdit: true)
             case .newReminder:
                 ReminderEditorView(mode: .new(listId: nil, preset: nil))
             case .calendars:

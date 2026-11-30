@@ -15,6 +15,8 @@ struct CalendarManagerSheet: View {
     @State private var importingFile = false
     @State private var exportingFile = false
     @State private var importMessage: String?
+    /// Android SwipeableListRow on calendars: left swipe shows Info · Delete (delete asks first).
+    @State private var pendingDeleteId: String?
 
     private var exportDocumentValue: CalendarICSDocument {
         CalendarICSInterchange.document(name: String(localized: "Calendar"), events: calendarStore.events)
@@ -91,6 +93,17 @@ struct CalendarManagerSheet: View {
             .fileExporter(isPresented: $exportingFile, document: exportDocumentValue,
                           contentType: CalendarICSInterchange.fileType,
                           defaultFilename: "calendar.ics", onCompletion: { _ in })
+            .confirmationDialog(
+                "Are you sure you want to delete this calendar? All of its events will be deleted.",
+                isPresented: Binding(get: { pendingDeleteId != nil }, set: { if !$0 { pendingDeleteId = nil } }),
+                titleVisibility: .visible
+            ) {
+                Button("Delete Calendar", role: .destructive) {
+                    if let id = pendingDeleteId { withAnimation { calendarStore.deleteCalendar(id: id) } }
+                    pendingDeleteId = nil
+                }
+                Button("Cancel", role: .cancel) { pendingDeleteId = nil }
+            }
             .alert("Import Calendar", isPresented: Binding(get: { importMessage != nil }, set: { if !$0 { importMessage = nil } })) {
                 Button("OK", role: .cancel) { importMessage = nil }
             } message: {
@@ -135,6 +148,17 @@ struct CalendarManagerSheet: View {
             }
             .buttonStyle(.borderless)
             .accessibilityLabel(Text("Calendar Info"))
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if calendarStore.canDelete(cal) {
+                Button(role: .destructive) { pendingDeleteId = cal.id } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+            }
+            Button { editingId = cal.id } label: {
+                Label("Info", systemImage: "info.circle")
+            }
+            .tint(.gray)
         }
     }
 

@@ -164,12 +164,12 @@ enum ListPalette {
     ]
 
     static let icons: [String] = [
-        "list.bullet", "bookmark.fill", "key.fill", "gift.fill", "birthday.cake.fill", "graduationcap.fill",
+        "face.smiling", "list.bullet", "bookmark.fill", "key.fill", "gift.fill", "birthday.cake.fill", "graduationcap.fill",
         "backpack.fill", "pencil.and.ruler.fill", "doc.fill", "book.fill", "wallet.pass.fill", "creditcard.fill",
         "banknote.fill", "dumbbell.fill", "figure.run", "fork.knife", "wineglass.fill", "pills.fill",
         "stethoscope", "chair.lounge.fill", "house.fill", "building.2.fill", "building.columns.fill", "tent.fill",
         "tv.fill", "music.note", "tv.and.mediabox", "gamecontroller.fill", "headphones", "leaf.fill",
-        "carrot.fill", "figure.stand", "figure.2", "figure.2.and.child.holdinghands", "face.smiling",
+        "carrot.fill", "figure.stand", "figure.2", "figure.2.and.child.holdinghands",
     ]
 }
 

@@ -5,6 +5,8 @@ import UniformTypeIdentifiers
 struct HomeView: View {
     @EnvironmentObject private var store: ReminderStore
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.openAppUtility) private var openUtility
 
     @State private var path: [HomeRoute] = []
     @State private var searchText = ""
@@ -430,52 +432,58 @@ struct HomeView: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            Button { sheet = .navigation } label: { Image(systemName: "sidebar.left") }
-                .accessibilityLabel("Show Sidebar")
+        // Android phone home has no leading button; the sidebar toggle only exists in the wide
+        // (tablet) layout, so iPad keeps it.
+        if horizontalSizeClass == .regular {
+            ToolbarItem(placement: .topBarLeading) {
+                Button { sheet = .navigation } label: { Image(systemName: "sidebar.left") }
+                    .accessibilityLabel("Show Sidebar")
+            }
         }
         ToolbarItem(placement: .principal) {
             // Apple Reminders shows no title on the home screen; "Lists" is kept for the back button.
             Text(verbatim: "")
         }
         if isEditingLists {
+            // Android edit mode: New Group + New List share one capsule, Done is a separate blue ✓.
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button { newGroupMembers = []; showNewGroup = true } label: { Image(systemName: "folder.badge.plus") }
+                Button { newGroupMembers = []; showNewGroup = true } label: { Image(systemName: "rectangle.stack.badge.plus") }
                     .accessibilityLabel("New Group")
                 Button { sheet = .newList } label: { Image(systemName: "list.bullet.rectangle.portrait") }
                     .accessibilityLabel("Add List")
+            }
+            ToolbarItem(placement: .confirmationAction) {
                 Button { withAnimation { isEditingLists = false; draggingHomeItem = nil } } label: {
                     Image(systemName: "checkmark")
-                }.accessibilityLabel("Done")
+                }
+                .tint(Color(argb: 0xFF0A84FF))
+                .accessibilityLabel("Done")
             }
-        } else if !isSearching {
-            // Android home pill: New List, More, Search.
+        } else if !searchPresented && !isSearching {
+            // Android home pill: New List · More · Search. Hidden while the search bar is open.
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button { sheet = .newList } label: {
                     Image(systemName: "list.bullet.rectangle.portrait")
                 }
                 .accessibilityLabel("Add List")
                 Menu {
+                    // Android order: Edit Lists, Templates, Join Shared List | Sync, Settings.
                     Button { withAnimation { isEditingLists = true } } label: {
                         Label("Edit Lists", systemImage: "pencil")
-                    }
-                    Button { newGroupMembers = []; showNewGroup = true } label: {
-                        Label("New Group", systemImage: "folder.badge.plus")
-                    }
-                    Button { sheet = .recentlyDeleted } label: {
-                        Label("Recently Deleted", systemImage: "trash")
                     }
                     Button { sheet = .templates } label: {
                         Label("Templates", systemImage: "doc.on.doc")
                     }
-                    Button { sheet = .tags } label: {
-                        Label("Tags", systemImage: "number")
-                    }
-                    Button { sheet = .smartListEditor(nil) } label: {
-                        Label("New Smart List", systemImage: "line.3.horizontal.decrease.circle")
+                    Button { openUtility(.sync) } label: {
+                        Label("Join Shared List", systemImage: "square.and.arrow.up")
                     }
                     Divider()
-                    AppUtilityMenuItems()
+                    Button { openUtility(.sync) } label: {
+                        Label("Sync", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    Button { openUtility(.settings) } label: {
+                        Label("Settings", systemImage: "gearshape")
+                    }
                 } label: {
                     Image(systemName: "ellipsis")
                 }
@@ -508,7 +516,7 @@ struct HomeView: View {
         case .tags:
             TagBrowserView()
         case .smartListEditor(let id):
-            CustomSmartListEditor(listId: id)
+            if let id { ListEditorView(listId: id) } else { ListEditorView(listId: nil, initialType: "smart_list") }
         case .smartListSettings:
             SmartListSettingsView()
         case .tag(let tag):

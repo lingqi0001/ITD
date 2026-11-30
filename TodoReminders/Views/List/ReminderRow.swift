@@ -2,8 +2,8 @@ import SwiftUI
 
 /// One reminder row (Android UserListContent row): completion circle in a 34pt column, 17pt title
 /// with priority marks and the flag beside it, 14pt notes, a 14pt metadata line (list, date, repeat,
-/// urgent, subtasks), #tags, location, a URL pill and image thumbnails. The info button only appears
-/// while the title is being edited inline, like Android's inline edit card.
+/// urgent, subtasks), #tags, location, a URL pill and image thumbnails. Tapping the row turns it into
+/// Android's inline edit card: editable title and notes, an info button and the quick-action bar.
 struct ReminderRow: View {
     let ref: ReminderRef
     var showListName: Bool = false
@@ -17,9 +17,15 @@ struct ReminderRow: View {
 
     @State private var pendingCompletion = false
     @State private var feedbackTick = 0
-    @State private var isEditingTitle = false
+    /// Android inline edit card: tapping the row turns it into an editable card with quick actions.
+    @State private var isEditing = false
     @State private var draftTitle = ""
-    @FocusState private var titleFocused: Bool
+    @State private var draftNotes = ""
+    @State private var presentingSheet = false
+    @FocusState private var focus: EditField?
+    @ObservedObject private var coordinator = InlineEditCoordinator.shared
+
+    private enum EditField: Hashable { case title, notes }
 
     private var reminder: Reminder { ref.reminder }
     private var list: ReminderList? { store.list(id: ref.listId) }
@@ -27,28 +33,45 @@ struct ReminderRow: View {
     private var showsCompleted: Bool { reminder.completed || pendingCompletion }
 
     var body: some View {
+        Group {
+            if isEditing {
+                editCard
+                    .transition(.scale(scale: 0.94).combined(with: .opacity))
+            } else {
+                displayRow
+                    .transition(.opacity)
+            }
+        }
+        .padding(.vertical, 5)
+        .sensoryFeedback(.success, trigger: feedbackTick)
+        .onChange(of: focus) { _, newFocus in
+            // Android collapses the card when the keyboard goes away (scroll, tap elsewhere).
+            guard isEditing, newFocus == nil else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                if isEditing && focus == nil && !presentingSheet { finishEditing() }
+            }
+        }
+        .onChange(of: coordinator.activeId) { _, active in
+            if isEditing && active != reminder.id { finishEditing() }
+        }
+    }
+
+    // MARK: - Display row
+
+    private var displayRow: some View {
         HStack(alignment: .center, spacing: 0) {
             completionButton
                 .frame(width: 34, alignment: .leading)
 
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .center, spacing: 8) {
-                    titleView
-                    if reminder.flagged && !isEditingTitle {
+                    titleText
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if reminder.flagged {
                         Image(systemName: "flag.fill")
                             .font(.system(size: 15))
                             .foregroundStyle(showsCompleted ? Color.secondary : Color.orange)
                             .accessibilityLabel(Text("Flagged"))
-                    }
-                    if isEditingTitle {
-                        Button(action: onInfo) {
-                            Image(systemName: "info.circle")
-                                .font(.system(size: 20))
-                                .frame(width: 30, height: 30)
-                        }
-                        .buttonStyle(.borderless)
-                        .tint(.primary)
-                        .accessibilityLabel(Text("Show Details"))
                     }
                 }
 
@@ -60,37 +83,128 @@ struct ReminderRow: View {
                         .padding(.top, 3)
                 }
 
-                metadataLine
-
-                if !reminder.tags.isEmpty {
-                    Text(reminder.tags.map { "#" + $0 }.joined(separator: "  "))
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(tagColor)
-                        .lineLimit(2)
-                        .padding(.top, 3)
-                }
-
-                if let locationName {
-                    Label(locationName, systemImage: "location.fill")
-                        .font(.system(size: 14))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .padding(.top, 3)
-                }
-
-                if !trimmedURL.isEmpty { urlPill.padding(.top, 6) }
-
-                if !reminder.imageUris.isEmpty { imageStrip.padding(.top, 6) }
+                detailBlock
             }
             .padding(.top, 4)
             .padding(.trailing, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: beginEditing)
         }
-        .padding(.vertical, 5)
-        .sensoryFeedback(.success, trigger: feedbackTick)
-        .onChange(of: titleFocused) { _, focused in
-            if !focused && isEditingTitle { commitTitle() }
+    }
+
+    /// Metadata line, #tags, location, URL pill and image strip (shared by the row and the card).
+    @ViewBuilder
+    private var detailBlock: some View {
+        metadataLine
+
+        if !reminder.tags.isEmpty {
+            Text(reminder.tags.map { "#" + $0 }.joined(separator: "  "))
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(tagColor)
+                .lineLimit(2)
+                .padding(.top, 3)
         }
+
+        if let locationName {
+            Label(locationName, systemImage: "location.fill")
+                .font(.system(size: 14))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .padding(.top, 3)
+        }
+
+        if !trimmedURL.isEmpty { urlPill.padding(.top, 6) }
+
+        if !reminder.imageUris.isEmpty { imageStrip.padding(.top, 6) }
+    }
+
+    // MARK: - Inline edit card
+
+    private var editCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: 0) {
+                completionButton
+                    .frame(width: 34, alignment: .leading)
+                if !reminder.priorityLevel.marks.isEmpty {
+                    Text(reminder.priorityLevel.marks + " ")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(tint)
+                }
+                TextField("Title", text: $draftTitle)
+                    .font(.system(size: 17))
+                    .focused($focus, equals: .title)
+                    .submitLabel(.done)
+                    .onSubmit(finishEditing)
+                Button(action: openInfo) {
+                    Image(systemName: "info.circle")
+                        .font(.system(size: 20))
+                        .frame(width: 30, height: 30)
+                }
+                .buttonStyle(.borderless)
+                .tint(.primary)
+                .accessibilityLabel(Text("Show Details"))
+            }
+
+            VStack(alignment: .leading, spacing: 0) {
+                TextField("Add Note", text: $draftNotes, axis: .vertical)
+                    .font(.system(size: 14))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1...6)
+                    .focused($focus, equals: .notes)
+                    .padding(.top, 2)
+
+                detailBlock
+
+                ReminderQuickActionBar(
+                    reminder: reminder,
+                    apply: applyChange,
+                    openDetails: openInfo,
+                    presentingSheet: $presentingSheet
+                )
+            }
+            .padding(.leading, 34)
+        }
+        .padding(.top, 10)
+        .padding(.bottom, 10)
+        .padding(.leading, 14)
+        .padding(.trailing, 16)
+        .background(InlineEditCardStyle.background(colorScheme), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func beginEditing() {
+        draftTitle = reminder.title
+        draftNotes = reminder.notes
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) { isEditing = true }
+        coordinator.activeId = reminder.id
+        DispatchQueue.main.async { focus = .title }
+    }
+
+    /// Saves the title / notes and closes the card.
+    private func finishEditing() {
+        guard isEditing else { return }
+        applyChange { _ in }
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.9)) { isEditing = false }
+        focus = nil
+        if coordinator.activeId == reminder.id { coordinator.activeId = nil }
+    }
+
+    private func openInfo() {
+        finishEditing()
+        onInfo()
+    }
+
+    /// Writes the typed title / notes plus `change` to the stored reminder. An emptied title keeps the old one.
+    private func applyChange(_ change: (inout Reminder) -> Void) {
+        guard let found = store.reminder(id: reminder.id) else { return }
+        var updated = found.reminder
+        if isEditing {
+            let title = draftTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !title.isEmpty { updated.title = title }
+            updated.notes = draftNotes.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        change(&updated)
+        if updated != found.reminder { store.updateReminder(updated, in: found.listId) }
     }
 
     /// Android tag colour (0xFF174A7E), lifted in dark mode so it stays readable.
@@ -178,6 +292,8 @@ struct ReminderRow: View {
     /// Like Apple: the circle fills immediately and the reminder completes a moment later,
     /// so a second tap in between cancels it.
     private func toggleCompletion() {
+        // Android: completing from the card saves the typed text and closes the card.
+        if isEditing { finishEditing() }
         feedbackTick += 1
         if pendingCompletion {
             withAnimation(.easeOut(duration: 0.15)) { pendingCompletion = false }
@@ -199,22 +315,6 @@ struct ReminderRow: View {
 
     // MARK: - Title
 
-    @ViewBuilder
-    private var titleView: some View {
-        if isEditingTitle {
-            TextField("Title", text: $draftTitle)
-                .font(.system(size: 17))
-                .focused($titleFocused)
-                .submitLabel(.done)
-                .onSubmit(commitTitle)
-        } else {
-            titleText
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-                .onTapGesture(perform: beginEditingTitle)
-        }
-    }
-
     private var titleText: Text {
         let title = reminder.title.isEmpty ? String(localized: "New Reminder") : reminder.title
         let base = Text(title).font(.system(size: 17)).foregroundColor(showsCompleted ? .secondary : .primary)
@@ -222,22 +322,6 @@ struct ReminderRow: View {
         guard !marks.isEmpty else { return base }
         return Text(marks + " ").font(.system(size: 17, weight: .semibold))
             .foregroundColor(showsCompleted ? .secondary : tint) + base
-    }
-
-    private func beginEditingTitle() {
-        draftTitle = reminder.title
-        isEditingTitle = true
-        DispatchQueue.main.async { titleFocused = true }
-    }
-
-    private func commitTitle() {
-        let trimmed = draftTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        isEditingTitle = false
-        titleFocused = false
-        guard !trimmed.isEmpty, trimmed != reminder.title, let found = store.reminder(id: reminder.id) else { return }
-        var updated = found.reminder
-        updated.title = trimmed
-        store.updateReminder(updated, in: found.listId)
     }
 
     // MARK: - Detail line
