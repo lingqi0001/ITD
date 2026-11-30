@@ -47,7 +47,7 @@ private struct QuadrantOverview: View {
                 Menu {
                     QuadrantOptionsMenuContent(onSelect: nil, quadrants: nil)
                     Divider()
-                    Button { controller.printItems = controller.sortedItems(store, calendars: calendarStore) } label: {
+                    Button { ListPrintTools.printText(controller.printableText(controller.sortedItems(store, calendars: calendarStore), reminders: store, calendars: calendarStore), title: String(localized: "Eisenhower Matrix")) } label: {
                         Label("Print", systemImage: "printer")
                     }
                     Divider()
@@ -281,7 +281,7 @@ private struct QuadrantDetailView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     QuadrantOptionsMenuContent(onSelect: { selection = []; editMode = .active }, quadrants: [quadrant])
-                    Button { controller.printItems = rows } label: { Label("Print", systemImage: "printer") }
+                    Button { ListPrintTools.printText(controller.printableText(rows, reminders: store, calendars: calendarStore), title: quadrant.title) } label: { Label("Print", systemImage: "printer") }
                 } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel(Text("Matrix Options"))
             }
         }

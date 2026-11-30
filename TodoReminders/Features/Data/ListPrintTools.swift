@@ -67,6 +67,21 @@ enum ListPrintTools {
         controller.printFormatter = UIMarkupTextPrintFormatter(markupText: html(for: list))
         controller.present(animated: true, completionHandler: nil)
     }
+
+    /// Plain-text AirPrint used by the Eisenhower Matrix (Android printUserLists).
+    @MainActor
+    static func printText(_ text: String, title: String) {
+        let info = UIPrintInfo(dictionary: nil)
+        info.outputType = .general
+        info.jobName = title
+        let formatter = UISimpleTextPrintFormatter(text: text)
+        formatter.font = UIFont.systemFont(ofSize: 11)
+        formatter.perPageContentInsets = UIEdgeInsets(top: 36, left: 36, bottom: 36, right: 36)
+        let controller = UIPrintInteractionController.shared
+        controller.printInfo = info
+        controller.printFormatter = formatter
+        controller.present(animated: true, completionHandler: nil)
+    }
 }
 
 struct ActivitySheet: UIViewControllerRepresentable {
