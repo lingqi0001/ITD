@@ -1058,7 +1058,7 @@ enum GroceryLexicon {
             result[pair.chinese] = pair.category
         }
         return result
-    }
+    }()
 
     static let phraseEntries: [(term: String, category: GroceryCategory)] =
         exactCategories.map { (term: $0.key, category: $0.value) }.sorted { $0.term.count > $1.term.count }
@@ -1077,5 +1077,5 @@ enum GroceryLexicon {
         result["白葡萄酒"] = "white wine"
         result["婴儿湿巾"] = "baby wipe"
         return result
-    }
+    }()
 }

@@ -96,7 +96,7 @@ actor PocketBaseClient {
 
     init(_ session: PocketBaseSession) {
         active = session
-        session = URLSession(configuration: .ephemeral)
+        self.session = URLSession(configuration: .ephemeral)
     }
 
     func update(_ session: PocketBaseSession) { active = session }

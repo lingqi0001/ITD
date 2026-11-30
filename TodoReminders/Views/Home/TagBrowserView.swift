@@ -54,7 +54,9 @@ struct TagBrowserView: View {
                 Button("Delete Tag", role: .destructive) { if let tag = deleting { store.deleteTag(tag) }; deleting = nil }
                 Button("Cancel", role: .cancel) { deleting = nil }
             }
-            .sheet(item: $selectedTag) { tag in TagRemindersView(tag: tag) }
+            .sheet(isPresented: Binding(get: { selectedTag != nil }, set: { if !$0 { selectedTag = nil } })) {
+                if let tag = selectedTag { TagRemindersView(tag: tag) }
+            }
         }
         .presentationDetents([.medium, .large])
     }

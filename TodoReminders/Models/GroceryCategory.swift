@@ -126,7 +126,7 @@ enum GroceryCategorizer {
     private static func inferCategory(_ normalized: String) -> GroceryCategory? {
         if containsCJK(normalized), let inferred = inferChineseCategory(normalized) { return inferred }
         guard let last = normalized.split(separator: " ").last.map(String.init) else { return nil }
-        switch last {
+        return switch last {
         case "juice", "soda", "lemonade": .beverages
         case "tea", "coffee", "latte", "espresso": .coffeeTea
         case "wine", "beer", "ale", "whiskey": .wineBeerSpirits

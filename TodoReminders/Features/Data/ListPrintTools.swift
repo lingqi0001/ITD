@@ -1,80 +1,71 @@
 import UIKit
 import SwiftUI
 
-/// Native AirPrint renderer for a reminder list, including section grouping and nested subtasks.
-final class ReminderListPrintRenderer: UIPrintPageRenderer {
-    private let list: ReminderList
-    private let titleAttributes: [NSAttributedString.Key: Any]
-    private let bodyAttributes: [NSAttributedString.Key: Any]
-
-    init(list: ReminderList) {
-        self.list = list
-        titleAttributes = [.font: UIFont.boldSystemFont(ofSize: 22), .foregroundColor: UIColor.label]
-        bodyAttributes = [.font: UIFont.systemFont(ofSize: 11), .foregroundColor: UIColor.label]
-        super.init()
-        headerHeight = 34
-        footerHeight = 30
-    }
-
-    override func drawHeader(for page: Int, in printableRect: CGRect) {
-        let title = NSAttributedString(string: list.name, attributes: titleAttributes)
-        title.draw(in: CGRect(x: printableRect.minX, y: printableRect.minY, width: printableRect.width, height: 28))
-    }
-
-    override func drawFooter(for page: Int, in printableRect: CGRect) {
-        let text = NSAttributedString(string: String(localized: "Page \(page + 1)"), attributes: [.font: UIFont.systemFont(ofSize: 9), .foregroundColor: UIColor.secondaryLabel])
-        let size = text.size()
-        text.draw(in: CGRect(x: printableRect.maxX - size.width, y: printableRect.minY + 8, width: size.width, height: size.height))
-    }
-
-    override func drawContent(for page: Int, in printableRect: CGRect) {
-        let formatter = DateFormatter(); formatter.dateStyle = .medium; formatter.timeStyle = .short
-        var y = printableRect.minY
-        func line(_ text: String, bold: Bool = false, indent: CGFloat = 0, size: CGFloat = 11) {
-            let attrs: [NSAttributedString.Key: Any] = bold
-                ? [.font: UIFont.boldSystemFont(ofSize: size + 1), .foregroundColor: UIColor.label]
-                : [.font: UIFont.systemFont(ofSize: size), .foregroundColor: UIColor.label]
-            let attributed = NSAttributedString(string: text, attributes: attrs)
-            let width = printableRect.width - indent
-            let bounds = attributed.boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
-            attributed.draw(in: CGRect(x: printableRect.minX + indent, y: y, width: width, height: bounds.height))
-            y += bounds.height + 5
-        }
-        for section in [nil] + list.sections.map { Optional($0) } {
-            if let section { line(section.title, bold: true, size: 13); y += 3 }
-            let rows = list.sortedReminders.filter { section == nil ? ($0.sectionId == nil) : ($0.sectionId == section?.id) }
-            for reminder in rows {
-                let mark = reminder.completed ? "☑" : "☐"
-                var detail = "\(mark) \(reminder.title)"
-                if let due = reminder.effectiveDueAt { detail += reminder.timeEnabled ? " — \(formatter.string(from: due))" : " — \(formatter.string(from: due).components(separatedBy: ",").first ?? "")" }
-                line(detail)
-                if !reminder.notes.isEmpty { line(reminder.notes, indent: 18, size: 10) }
-                for subtask in reminder.subtasks { line("\(subtask.completed ? "☑" : "☐") \(subtask.title)", indent: 18, size: 10) }
+/// AirPrint for a reminder list (Android TodoPrintHelper): title, sections, reminders with
+/// due dates, notes and nested subtasks. HTML markup lets UIKit paginate the output.
+enum ListPrintTools {
+    static func html(for list: ReminderList) -> String {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        var body = "<h1 style=\"color:\(cssColor(list.colorArgb))\">\(escape(list.name))</h1>"
+        let sections: [ListSection?] = [nil] + list.sections.map { Optional($0) }
+        for section in sections {
+            let rows = list.sortedReminders.filter { r in
+                guard list.showCompleted || !r.completed else { return false }
+                return section == nil
+                    ? (r.sectionId == nil || !list.sections.contains { $0.id == r.sectionId })
+                    : r.sectionId == section?.id
             }
-            y += 7
+            if rows.isEmpty { continue }
+            if let section { body += "<h2>\(escape(section.title))</h2>" }
+            body += "<ul>"
+            for reminder in rows { body += item(reminder, formatter: formatter) }
+            body += "</ul>"
         }
+        return """
+        <html><head><meta charset="utf-8"><style>
+        body { font-family: -apple-system, sans-serif; font-size: 11pt; }
+        h1 { font-size: 22pt; margin: 0 0 12pt; } h2 { font-size: 13pt; margin: 14pt 0 4pt; }
+        ul { list-style: none; padding-left: 0; margin: 0; } ul ul { padding-left: 18pt; }
+        li { margin: 4pt 0; } .meta { color: #666; font-size: 9.5pt; } .done { color: #888; text-decoration: line-through; }
+        </style></head><body>\(body)</body></html>
+        """
     }
 
-    func pdfData() throws -> Data {
-        let paper = UIPrintPaper(bestFitFor: list.reminders.isEmpty ? [CGRect(x: 0, y: 0, width: 560, height: 400)] : [CGRect(x: 0, y: 0, width: 560, height: 780)], withPages: 1)
-        setPrintableRect(paper.printableRect, forPageAt: 0)
-        let output = NSMutableData()
-        guard let consumer = CGDataConsumer(data: output) else { throw BackupError("Could not create PDF") }
-        var mediaBox = paper.paperSize
-        guard let context = CGContext(consumer: consumer, mediaBox: &mediaBox, nil) else { throw BackupError("Could not create PDF context") }
-        prepare(forPrintingJob: 1)
-        let pages = numberOfPages
-        guard pages > 0 else { throw BackupError("Nothing to print") }
-        for page in 0..<pages {
-            var box = paper.paperSize
-            context.beginPage(mediaBox: &box)
-            if page == 0 { drawHeader(for: page, in: printableRect) }
-            drawContent(for: page, in: printableRect)
-            drawFooter(for: page, in: printableRect)
-            context.endPage()
+    private static func item(_ reminder: Reminder, formatter: DateFormatter) -> String {
+        formatter.timeStyle = reminder.timeEnabled ? .short : .none
+        var html = "<li><span class=\"\(reminder.completed ? "done" : "")\">\(reminder.completed ? "☑" : "☐") \(escape(reminder.title))</span>"
+        if reminder.flagged { html += " ⚑" }
+        if let due = reminder.effectiveDueAt { html += "<div class=\"meta\">\(escape(formatter.string(from: due)))</div>" }
+        if !reminder.notes.isEmpty { html += "<div class=\"meta\">\(escape(reminder.notes))</div>" }
+        if !reminder.subtasks.isEmpty {
+            html += "<ul>"
+            for subtask in reminder.subtasks {
+                html += "<li class=\"\(subtask.completed ? "done" : "")\">\(subtask.completed ? "☑" : "☐") \(escape(subtask.title))</li>"
+            }
+            html += "</ul>"
         }
-        context.closePDF()
-        return output as Data
+        return html + "</li>"
+    }
+
+    private static func escape(_ text: String) -> String {
+        text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\n", with: "<br>")
+    }
+
+    private static func cssColor(_ argb: UInt32) -> String {
+        String(format: "#%06X", argb & 0xFFFFFF)
+    }
+
+    @MainActor
+    static func print(_ list: ReminderList) {
+        let info = UIPrintInfo(dictionary: nil)
+        info.outputType = .general
+        info.jobName = list.name
+        let controller = UIPrintInteractionController.shared
+        controller.printInfo = info
+        controller.printFormatter = UIMarkupTextPrintFormatter(markupText: html(for: list))
+        controller.present(animated: true, completionHandler: nil)
     }
 }
 
@@ -82,15 +73,4 @@ struct ActivitySheet: UIViewControllerRepresentable {
     let items: [Any]
     func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: items, applicationActivities: nil) }
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
-}
-
-struct ListPrintTools {
-    static func print(_ list: ReminderList, from presenter: UIViewController) {
-        let renderer = ReminderListPrintRenderer(list: list)
-        renderer.prepare(forPrintingJob: 1)
-        UIPrintInteractionController.shared.printFormatter = renderer
-        UIPrintInteractionController.shared.present(from: presenter.view, animated: true) { _, _, _, error in
-            if let error { print("Print failed: \(error)") }
-        }
-    }
 }

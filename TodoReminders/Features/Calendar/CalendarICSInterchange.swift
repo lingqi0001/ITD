@@ -158,10 +158,26 @@ struct CalendarICSDocument: FileDocument {
             throw CocoaError(.fileReadCorruptFile)
         }
         self.text = text
-        self.name = configuration.file.lastPathComponent
+        self.name = configuration.file.filename ?? "Calendar.ics"
     }
 
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
         FileWrapper(regularFileWithContents: Data(text.utf8))
+    }
+
+    var fileName: String {
+        let base = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let safe = (base.isEmpty ? "Calendar" : base).replacingOccurrences(of: "/", with: "-")
+        return safe.lowercased().hasSuffix(".ics") ? safe : safe + ".ics"
+    }
+}
+
+extension CalendarICSDocument: Transferable {
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(exportedContentType: CalendarICSInterchange.fileType) { document in
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(document.fileName)
+            try Data(document.text.utf8).write(to: url, options: .atomic)
+            return SentTransferredFile(url)
+        }
     }
 }

@@ -175,7 +175,7 @@ struct TimerLinkPickerSheet: View {
                                     }
                                 }
                                 Spacer()
-                                if selected.contains(link) { Image(systemName: "checkmark.circle.fill").foregroundStyle(.accentColor) }
+                                if selected.contains(link) { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor) }
                             }
                         }.buttonStyle(.plain)
                     }
@@ -264,7 +264,7 @@ private struct TimerLinkDetailView: View {
                     LabeledContent("Date", value: start.formatted(date: .abbreviated, time: link.allDay ? .omitted : .shortened))
                 }
                 if let end = link.endDate {
-                    LabeledContent("Duration", value: timerLogWords(Int64(end.timeIntervalSince(start ?? end) * 1000)))
+                    LabeledContent("Duration", value: timerLogWords(Int64(end.timeIntervalSince(link.startDate ?? end) * 1000)))
                 }
             }
             Section("Logged Time") {
@@ -312,10 +312,10 @@ private struct TimerLinkDetailView: View {
     }
 }
 enum TimerDropLink {
-    static let type = UTType("com.glasmio.timer.link")
+    static let typeId = "com.glasmio.timer.link"
     static func write(_ link: TimerLink) -> String {
         guard let data = try? JSONEncoder().encode(link), let text = String(data: data, encoding: .utf8) else { return "" }
-        UIPasteboard.general.setItems([[type.identifier: text]], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(300)])
+        UIPasteboard.general.setItems([[typeId: text]], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(300)])
         return text
     }
     static func read(_ text: String) -> TimerLink? { try? JSONDecoder().decode(TimerLink.self, from: Data(text.utf8)) }

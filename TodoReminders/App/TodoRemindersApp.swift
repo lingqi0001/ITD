@@ -2,14 +2,28 @@ import SwiftUI
 
 @main
 struct TodoRemindersApp: App {
-    @StateObject private var store = ReminderStore()
-    @StateObject private var countdownStore = CountdownStore()
-    @StateObject private var calendarStore = CalendarStore()
-    @StateObject private var timerStore = TimerStore()
+    @StateObject private var store: ReminderStore
+    @StateObject private var countdownStore: CountdownStore
+    @StateObject private var calendarStore: CalendarStore
+    @StateObject private var timerStore: TimerStore
+    @StateObject private var backupService: TodoBackupService
+    @StateObject private var cloudSync: CloudSyncService
+    @StateObject private var sharing = SharingService()
 
     init() {
         // Attach the notification delegate before any notification can arrive.
         _ = NotificationScheduler.shared
+        let reminders = ReminderStore()
+        let countdowns = CountdownStore()
+        let calendars = CalendarStore()
+        let timer = TimerStore()
+        let backup = TodoBackupService(reminders: reminders, calendar: calendars, countdown: countdowns, timer: timer)
+        _store = StateObject(wrappedValue: reminders)
+        _countdownStore = StateObject(wrappedValue: countdowns)
+        _calendarStore = StateObject(wrappedValue: calendars)
+        _timerStore = StateObject(wrappedValue: timer)
+        _backupService = StateObject(wrappedValue: backup)
+        _cloudSync = StateObject(wrappedValue: CloudSyncService(backup: backup))
     }
 
     var body: some Scene {
@@ -19,7 +33,12 @@ struct TodoRemindersApp: App {
                 .environmentObject(countdownStore)
                 .environmentObject(calendarStore)
                 .environmentObject(timerStore)
+                .environmentObject(backupService)
+                .environmentObject(cloudSync)
+                .environmentObject(sharing)
                 .task { await NotificationScheduler.shared.requestAuthorization() }
+                // Android CloudSyncManager: local edits schedule a debounced upload.
+                .onReceive(store.$revision.dropFirst()) { _ in cloudSync.localChanged() }
         }
     }
 }

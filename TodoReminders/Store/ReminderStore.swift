@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Single source of truth for lists and reminders. Persists to Documents/reminders.json
 /// using the same JSON shape as the Android UserListStore payload ({"version":2,"lists":[...]}).
-struct DeletedReminder: Codable, Identifiable {
+struct DeletedReminder: Codable, Identifiable, Equatable {
     var reminder: Reminder
     var deletedAt: Date
     var originalListId: String?
@@ -26,13 +26,13 @@ struct ImportMergeMapEntry: Codable, Equatable, Identifiable {
     }
 }
 
-struct ListTemplate: Codable, Identifiable {
+struct ListTemplate: Codable, Identifiable, Equatable {
     var id: String = UUID().uuidString
     var snapshot: ReminderList
 }
 
 /// Per-list manual grocery placement, matching Android's `GroceryPreference` backup data.
-struct GroceryPreference: Codable, Hashable {
+struct GroceryPreference: Codable, Hashable, Equatable {
     var listId: String
     var normalizedItem: String
     var categoryId: String

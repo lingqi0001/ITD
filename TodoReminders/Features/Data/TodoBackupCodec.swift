@@ -112,13 +112,10 @@ struct AndroidBackupList: Codable, Equatable {
         count = list.reminders.filter { !$0.completed }.count
     }
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case id, name, colorArgb, icon, count, reminders, sections, columns, showCompleted,
              othersCollapsed, sort, ascending, isGroup, parentGroupId, templateId, listType, smartFilters
     }
-
-    static let allCases: [CodingKeys] = [.id, .name, .colorArgb, .icon, .count, .reminders, .sections, .columns,
-        .showCompleted, .othersCollapsed, .sort, .ascending, .isGroup, .parentGroupId, .templateId, .listType, .smartFilters]
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -126,7 +123,7 @@ struct AndroidBackupList: Codable, Equatable {
         for key in CodingKeys.allCases {
             if key == .colorArgb { map["colorArgb"] = .int(Int64(try c.decode(Int32.self, forKey: key))) }
             else if key == .count { _ = try c.decode(Int.self, forKey: key) }
-            else { map[key.rawValue] = try c.decode(BackupJSON.self, forKey: key) }
+            else if let value = try c.decodeIfPresent(BackupJSON.self, forKey: key) { map[key.rawValue] = value }
         }
         list = try BackupJSONCodec.decode(.object(map), as: ReminderList.self)
         colorArgb = try c.decode(Int32.self, forKey: .colorArgb)
@@ -157,11 +154,11 @@ struct TodoBackupData: Codable, Equatable {
     var events: [CalendarEvent]
     var countdowns: [BackupCountdown]
     var timeLogs: [TimeLogEntry]
-    var deletedEvents: [BackupJSON]
+    var deletedEvents: BackupJSON
     var courses: BackupJSON
     var intervals: [IntervalSequence]
     var timerShortcuts: [TimerPreset]
-    var deletedCountdowns: [BackupJSON]
+    var deletedCountdowns: BackupJSON
     var preferences: [BackupPreferenceGroup]
 
     init(reminders: TodoDataSnapshot, calendars: [EventCalendar] = [], events: [CalendarEvent] = [],
@@ -230,7 +227,7 @@ enum TodoBackupCodec {
     static func encode(_ data: TodoBackupData, sourceId: String, includeMedia: Bool = false) throws -> Data {
         var clean = data
         if !includeMedia {
-            clean.lists = clean.lists.map { item in var v = item; v.list = stripMedia(v.list); return v }
+            clean.lists = clean.lists.map { item in var v = item; v.list.reminders = v.list.reminders.map(stripMedia); return v }
             clean.templates = clean.templates.map { item in var v = item; v.reminders = v.reminders.map(stripMedia); return v }
             clean.recentlyDeleted = clean.recentlyDeleted.map { item in var v = item; v.reminder = stripMedia(v.reminder); return v }
             clean.events = clean.events.map { v in var e = v; e.imageUris = []; return e }
@@ -309,8 +306,8 @@ enum TodoBackupCodec {
         }
         for subtask in r.subtasks {
             guard !subtask.id.isEmpty, !subtask.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                  subtaskIds.insert(subtask.id).inserted else { throw BackupError("Invalid or duplicate subtask") }
-            if let detail = subtask.details { try validateReminder(detail, active: &active, subtasks: &subtaskIds, depth: depth + 1) }
+                  subtasks.insert(subtask.id).inserted else { throw BackupError("Invalid or duplicate subtask") }
+            if let detail = subtask.details { try validateReminder(detail, active: &active, subtasks: &subtasks, depth: depth + 1) }
         }
     }
 }

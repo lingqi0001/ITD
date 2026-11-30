@@ -147,6 +147,8 @@ final class CloudSyncService: ObservableObject {
 
     private let backup: TodoBackupService
     private var client: PocketBaseClient?
+    /// Authenticated transport shared with list/template sharing.
+    var activeClient: PocketBaseClient? { client }
     private var debounce: Task<Void, Never>?
     private var poll: Task<Void, Never>?
     private var syncing = false
@@ -263,8 +265,6 @@ final class CloudSyncService: ObservableObject {
             status = .error(error.localizedDescription); errorMessage = error.localizedDescription
         }
     }
-
-    private var revisionTaken: UInt64 { 0 } // replaced immediately before network work in syncNow's local capture guard
 
     private var baselineURL: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("cloud_sync_baseline.json")

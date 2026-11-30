@@ -293,7 +293,7 @@ final class TimerStore: ObservableObject {
 
     func addLink(_ mode: TimerMode, _ link: TimerLink) {
         guard mode != .interval, !links(for: mode).contains(where: { $0.sameTarget(link) }) else { return }
-        if link(for: mode) == nil { setLink(mode, link); return }
+        if self.link(for: mode) == nil { setLink(mode, link); return }
         let now = TimerClock.nowMs()
         if mode == .countdown {
             countdownLinks.additional.append(AdditionalTimerLink(link: link, baselineMs: countdownElapsedMs(now: now), startedAt: now))

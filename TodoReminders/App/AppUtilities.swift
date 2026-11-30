@@ -43,12 +43,14 @@ struct AppSettingsSheet: View {
                         Text("Dark").tag("dark")
                     }
                 }
-                Section("Language") {
+                Section {
                     Picker("Language", selection: $appLanguage) {
                         Text("System").tag("system")
                         Text("English").tag("en")
                         Text("Simplified Chinese").tag("zh")
                     }
+                } header: {
+                    Text("Language")
                 } footer: {
                     Text("Changes apply immediately to system-localized controls.")
                 }
@@ -70,21 +72,6 @@ struct AppSettingsSheet: View {
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-        }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-    }
-}
-
-struct AppSyncSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    var body: some View {
-        NavigationStack {
-            ContentUnavailableView("Sync Not Available", systemImage: "arrow.triangle.2.circlepath",
-                description: Text("Sync has not been implemented in the iOS app yet. Your data is stored on this device."))
-                .navigationTitle("Sync")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)

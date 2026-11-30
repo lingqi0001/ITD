@@ -24,6 +24,7 @@ struct ListDetailView: View {
     @State private var selecting = false
     @State private var selectedIds: Set<String> = []
     @State private var confirmDeleteSelection = false
+    @State private var showShare = false
 
     /// Draft text of each inline "New Reminder" row, keyed by section key.
     @State private var newTitles: [String: String] = [:]
@@ -61,7 +62,7 @@ struct ListDetailView: View {
         let completedCount = list.reminders.filter(\.completed).count
         let isEmpty = visible.isEmpty && list.sections.isEmpty
 
-        return List {
+        let base = List {
             Text(list.name)
                 .font(.largeTitle.bold())
                 .foregroundStyle(list.color)
@@ -91,63 +92,71 @@ struct ListDetailView: View {
         }
         .navigationTitle(list.name)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            // The large colored title lives in the first row, so keep the bar title empty.
-            ToolbarItem(placement: .principal) {
-                Color.clear.frame(width: 1, height: 1)
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                if selecting {
-                    Button("Done") { selecting = false; selectedIds.removeAll() }
-                } else {
-                    optionsMenu(list)
-                }
-            }
-            ToolbarItemGroup(placement: .bottomBar) {
-                if selecting {
-                    Button("Select All") { selectedIds = Set(visible.map(\.id)) }
-                    Spacer()
-                    Menu {
-                        Button {
-                            for id in selectedIds {
-                                if store.reminder(id: id)?.reminder.completed == false { store.toggleCompleted(id) }
-                            }
-                            selecting = false; selectedIds.removeAll()
-                        } label: { Label("Mark as Completed", systemImage: "checkmark.circle") }
-                        Button {
-                            for id in selectedIds {
-                                if let ref = store.reminder(id: id), !ref.reminder.flagged { store.toggleFlag(id) }
-                            }
-                            selecting = false; selectedIds.removeAll()
-                        } label: { Label("Flag", systemImage: "flag") }
-                        Menu("Move to List") {
-                            ForEach(store.reminderLists.filter { $0.id != listId }) { target in
-                                Button(target.name) {
-                                    for id in selectedIds {
-                                        if let ref = store.reminder(id: id) { store.updateReminder(ref.reminder, in: target.id) }
-                                    }
-                                    selecting = false; selectedIds.removeAll()
-                                }
-                            }
-                        }
-                        Button(role: .destructive) { confirmDeleteSelection = true } label: {
-                            Label("Delete", systemImage: "trash")
-                        }
-                    } label: { Label("Actions", systemImage: "ellipsis.circle") }
-                    .disabled(selectedIds.isEmpty)
-                } else {
-                    Button {
-                        editorMode = .new(listId: listId, preset: nil)
-                    } label: {
-                        Label("New Reminder", systemImage: "plus.circle.fill")
-                            .labelStyle(.titleAndIcon)
-                            .font(.body.bold())
-                    }
-                    .tint(list.color)
-                    Spacer()
-                }
+        .toolbar { toolbarContent(list, visible: visible) }
+        return decorated(base, list: list, completedCount: completedCount)
+    }
+
+    @ToolbarContentBuilder
+    private func toolbarContent(_ list: ReminderList, visible: [Reminder]) -> some ToolbarContent {
+        // The large colored title lives in the first row, so keep the bar title empty.
+        ToolbarItem(placement: .principal) {
+            Color.clear.frame(width: 1, height: 1)
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            if selecting {
+                Button("Done") { selecting = false; selectedIds.removeAll() }
+            } else {
+                optionsMenu(list)
             }
         }
+        ToolbarItemGroup(placement: .bottomBar) {
+            if selecting {
+                Button("Select All") { selectedIds = Set(visible.map(\.id)) }
+                Spacer()
+                Menu {
+                    Button {
+                        for id in selectedIds {
+                            if store.reminder(id: id)?.reminder.completed == false { store.toggleCompleted(id) }
+                        }
+                        selecting = false; selectedIds.removeAll()
+                    } label: { Label("Mark as Completed", systemImage: "checkmark.circle") }
+                    Button {
+                        for id in selectedIds {
+                            if let ref = store.reminder(id: id), !ref.reminder.flagged { store.toggleFlag(id) }
+                        }
+                        selecting = false; selectedIds.removeAll()
+                    } label: { Label("Flag", systemImage: "flag") }
+                    Menu("Move to List") {
+                        ForEach(store.reminderLists.filter { $0.id != listId }) { target in
+                            Button(target.name) {
+                                for id in selectedIds {
+                                    if let ref = store.reminder(id: id) { store.updateReminder(ref.reminder, in: target.id) }
+                                }
+                                selecting = false; selectedIds.removeAll()
+                            }
+                        }
+                    }
+                    Button(role: .destructive) { confirmDeleteSelection = true } label: {
+                        Label("Delete", systemImage: "trash")
+                    }
+                } label: { Label("Actions", systemImage: "ellipsis.circle") }
+                .disabled(selectedIds.isEmpty)
+            } else {
+                Button {
+                    editorMode = .new(listId: listId, preset: nil)
+                } label: {
+                    Label("New Reminder", systemImage: "plus.circle.fill")
+                        .labelStyle(.titleAndIcon)
+                        .font(.body.bold())
+                }
+                .tint(list.color)
+                Spacer()
+            }
+        }
+    }
+
+    private func decorated<V: View>(_ base: V, list: ReminderList, completedCount: Int) -> some View {
+        base
         .tint(list.color)
         .sheet(item: $editorMode) { mode in
             ReminderEditorView(mode: mode)
@@ -206,6 +215,7 @@ struct ListDetailView: View {
         } message: {
             Text("This will delete all reminders in this list.")
         }
+        .sheet(isPresented: $showShare) { ListShareSheet(listId: listId) }
     }
 
     // MARK: - Completed bar
@@ -361,6 +371,16 @@ struct ListDetailView: View {
                 showSaveTemplate = true
             } label: {
                 Label("Save as Template", systemImage: "doc.on.doc")
+            }
+            Button {
+                showShare = true
+            } label: {
+                Label("Share List", systemImage: "person.crop.circle.badge.plus")
+            }
+            Button {
+                ListPrintTools.print(list)
+            } label: {
+                Label("Print", systemImage: "printer")
             }
 
             Menu {

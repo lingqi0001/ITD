@@ -36,7 +36,7 @@ struct ReminderEditorView: View {
     @State private var photoError = false
     @State private var showCamera = false
     @State private var previewImage: ImagePreview?
-    private static let timeZoneIdentifiers = TimeZone.knownTimeZoneIdentifiers.sorted {
+    static let timeZoneIdentifiers = TimeZone.knownTimeZoneIdentifiers.sorted {
         ($0 as NSString).lastPathComponent.localizedCaseInsensitiveCompare(($1 as NSString).lastPathComponent) == .orderedAscending
     }
     @FocusState private var titleFocused: Bool
@@ -429,7 +429,7 @@ struct ReminderEditorView: View {
             }
             return s
         }
-        if r.timeZoneId == nil, r.dateEnabled { r.timeZoneId = Time.current.identifier }
+        if r.timeZoneId == nil, r.dateEnabled { r.timeZoneId = TimeZone.current.identifier }
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = r.timeZone
         if !r.dateEnabled || r.dueAt == nil {
@@ -640,7 +640,7 @@ private struct ReminderDetailFields: View {
         Binding(
             get: { draft.dueAt ?? Calendar.current.startOfDay(for: Date()) },
             set: { newDate in
-                let cal = Calendar(identifier: .gregorian)
+                var cal = Calendar(identifier: .gregorian)
                 cal.timeZone = draft.timeZone
                 if draft.timeEnabled, let old = draft.dueAt {
                     let t = cal.dateComponents([.hour, .minute], from: old)
@@ -656,7 +656,7 @@ private struct ReminderDetailFields: View {
         Binding(
             get: { draft.dueAt ?? Date() },
             set: { newTime in
-                let cal = Calendar(identifier: .gregorian)
+                var cal = Calendar(identifier: .gregorian)
                 cal.timeZone = draft.timeZone
                 let base = draft.dueAt ?? newTime
                 let t = cal.dateComponents([.hour, .minute], from: newTime)

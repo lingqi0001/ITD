@@ -86,7 +86,7 @@ final class TodoBackupService: ObservableObject {
         reminders.rescheduleAll()
 
         let oldCountdowns = countdown.exportData()
-        guard countdown.importData(try BackupJSONCodec.encodeData(snapshot.data.countdowns.map(\.item), dates: true)) else {
+        guard countdown.importData(try BackupJSONCodec.encodeData(CountdownPayload(items: snapshot.data.countdowns.map(\.item)), dates: true)) else {
             if let oldCountdowns { _ = countdown.importData(oldCountdowns) }
             throw BackupError("Could not restore countdowns")
         }
@@ -121,7 +121,7 @@ final class TodoBackupService: ObservableObject {
 
     func rollback(_ snapshot: FullTodoSnapshot, revision: UInt64) {
         reminders.rollback(snapshot.data.reminderSnapshot.mergingMappings(snapshot.mergeMap), revision: revision)
-        if let data = try? BackupJSONCodec.encodeData(snapshot.data.countdowns.map(\.item), dates: true) { _ = countdown.importData(data) }
+        if let data = try? BackupJSONCodec.encodeData(CountdownPayload(items: snapshot.data.countdowns.map(\.item)), dates: true) { _ = countdown.importData(data) }
         try? restoreCalendar(snapshot.data.calendars, events: snapshot.data.events)
         try? restoreTimer(snapshot.data)
     }
@@ -170,8 +170,8 @@ struct ImportPlanner {
 
         var templateMap: [String: String] = [:]
         for template in imported.templates {
-            let digest = AndroidBackupTemplate(template).digest
-            if let same = result.data.templates.first(where: { $0.id == template.id && AndroidBackupTemplate($0).digest == digest }) {
+            let digest = backupDigest(template)
+            if let same = result.data.templates.first(where: { $0.id == template.id && backupDigest($0) == digest }) {
                 counts.duplicatesSkipped += 1; templateMap[template.id] = same.id; continue
             }
             if let existing = result.data.templates.first(where: { $0.id == template.id }) {
@@ -181,14 +181,14 @@ struct ImportPlanner {
             } else {
                 result.data.templates.append(template); templateMap[template.id] = template.id; counts.newTemplates += 1
             }
-            mappings.append(map("template", source: template.id, digest: digest, local: templateMap[template.id]!, localValue: AndroidBackupTemplate(result.data.templates.last!)))
+            mappings.append(map("template", source: template.id, digest: digest, local: templateMap[template.id]!, localValue: result.data.templates.last!))
         }
 
         var listMap: [String: String] = [:]
         for wrapper in imported.lists {
             let list = wrapper.list
-            let digest = AndroidBackupList(wrapper).digest
-            if let same = result.data.lists.first(where: { $0.list.id == list.id && AndroidBackupList($0).digest == digest }) {
+            let digest = backupDigest(wrapper)
+            if let same = result.data.lists.first(where: { $0.list.id == list.id && backupDigest($0) == digest }) {
                 counts.duplicatesSkipped += 1; listMap[list.id] = same.list.id; continue
             }
             var candidate = remapList(list, templates: templateMap)
@@ -206,7 +206,7 @@ struct ImportPlanner {
         for deleted in imported.recentlyDeleted where deleted.deletedAt > Date().addingTimeInterval(-30 * 24 * 60 * 60) {
             if result.data.recentlyDeleted.contains(where: { $0.id == deleted.id && $0 == deleted }) { counts.duplicatesSkipped += 1; continue }
             if result.data.recentlyDeleted.contains(where: { $0.id == deleted.id }) {
-                var copy = deleted; copy.reminder.id = newCopyId("deleted", deleted.id, digest(deleted))
+                var copy = deleted; copy.reminder.id = newCopyId("deleted", deleted.id, backupDigest(deleted))
                 copy.originalListId = copy.originalListId.flatMap { listMap[$0] }
                 result.data.recentlyDeleted.append(copy); counts.conflictCopies += 1
             } else {
@@ -232,7 +232,7 @@ struct ImportPlanner {
         for value in imported {
             if current.contains(where: { $0 == value }) { counts.duplicatesSkipped += 1; continue }
             if current.contains(where: { $0.reminder.id == value.reminder.id }) {
-                var copy = value; copy.reminder.id = newCopyId("countdown", value.reminder.id, digest(value))
+                var copy = value; copy.reminder.id = newCopyId("countdown", value.reminder.id, backupDigest(value))
                 current.append(copy); counts.conflictCopies += 1
             } else { current.append(value); counts.newCountdowns += 1 }
         }
@@ -264,9 +264,9 @@ struct ImportPlanner {
         return result.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
     }
 
-    private func map(_ kind: String, source: String, digest: String, local: String, localValue: BackupJSON) -> ImportMergeMapEntry {
+    private func map(_ kind: String, source: String, digest: String, local: String, localValue: some Encodable) -> ImportMergeMapEntry {
         ImportMergeMapEntry(sourceId: sourceId, kind: kind, sourceEntityId: source, digest: digest,
-                            localId: local, localDigest: localValue.digest)
+                            localId: local, localDigest: backupDigest(localValue))
     }
 
     private func newCopyId(_ kind: String, _ id: String, _ digest: String) -> String {
@@ -278,6 +278,6 @@ private extension String {
     var digestValue: String { SHA256.hash(data: Data(utf8)).map { String(format: "%02x", $0) }.joined() }
 }
 
-private func digest<T: Encodable>(_ value: T) -> String {
+private func backupDigest<T: Encodable>(_ value: T) -> String {
     (try? BackupJSONCodec.object(value))?.digest ?? ""
 }

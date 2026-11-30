@@ -247,7 +247,7 @@ struct HomeView: View {
             CustomSmartListEditor(listId: id)
         case .navigation:
             ReminderNavigationDrawer { route in
-                sheet = nil
+                self.sheet = nil
                 path.append(route)
             }
         }

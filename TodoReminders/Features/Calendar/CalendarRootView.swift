@@ -43,7 +43,7 @@ struct CalendarRootView: View {
 
     private var selectedDate: Date {
         get { Date(timeIntervalSince1970: selectedDateStorage) }
-        set { selectedDateStorage = newValue.timeIntervalSince1970 }
+        nonmutating set { selectedDateStorage = newValue.timeIntervalSince1970 }
     }
 
     private var pathBinding: Binding<[CalendarRoute]> {

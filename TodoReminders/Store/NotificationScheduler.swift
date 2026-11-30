@@ -175,6 +175,7 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
+        let notification = response.notification
         let id = notification.request.content.userInfo["reminderId"] as? String
         switch response.actionIdentifier {
         case reminderCompleteActionIdentifier:

@@ -246,8 +246,8 @@ final class QuadrantController: ObservableObject {
     }
     func isListIncluded(_ id: String) -> Bool { !excludedListIds.contains(id) }
     func isCalendarIncluded(_ id: String) -> Bool { !excludedCalendarIds.contains(id) }
-    func setList(_ id: String, included: Bool) { included ? excludedListIds.remove(id) : excludedListIds.insert(id) }
-    func setCalendar(_ id: String, included: Bool) { included ? excludedCalendarIds.remove(id) : excludedCalendarIds.insert(id) }
+    func setList(_ id: String, included: Bool) { if included { excludedListIds.remove(id) } else { excludedListIds.insert(id) } }
+    func setCalendar(_ id: String, included: Bool) { if included { excludedCalendarIds.remove(id) } else { excludedCalendarIds.insert(id) } }
 
     func find(_ key: String, reminders: ReminderStore, calendars: CalendarStore) -> QuadrantItem? {
         sortedItems(reminders, calendars: calendars).first { $0.key == key }
@@ -284,7 +284,7 @@ final class QuadrantController: ObservableObject {
         persistOrder(rows + all.filter { $0.quadrant != quadrant }.map(\.key))
     }
     private func persistOrder(_ keys: [String]) {
-        let fresh = Set(keys), seen = Set<String>()
+        let fresh = Set(keys); var seen = Set<String>()
         manualOrder = (keys + manualOrder.filter { !fresh.contains($0) }).filter { seen.insert($0).inserted }
         sort = .manual; reverse = false
     }

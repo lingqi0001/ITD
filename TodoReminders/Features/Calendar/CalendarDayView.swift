@@ -246,8 +246,8 @@ struct CalendarTimedBlock: Identifiable {
     let occurrence: EventOccurrence?
     let reminder: ReminderRef?
     /// Minutes since the start of the day.
-    let start: Int
-    let end: Int
+    var start: Int
+    var end: Int
     var lane: Int = 0
     var lanes: Int = 1
     var countdown: CountdownItem? = nil
@@ -450,13 +450,13 @@ struct CalendarTimeline: View {
                 LongPressGesture(minimumDuration: 0.45)
                     .sequenced(before: DragGesture(minimumDistance: 0))
                     .onChanged { value in
-                        guard editable, value.first == true else { return }
+                        guard editable, case .second(true, let drag) = value else { return }
                         if draggingId != block.id { beginDrag(block, mode: .move) }
-                        dragTranslation = value.second?.translation.height ?? 0
-                        dragHorizontal = value.second?.translation.width ?? 0
+                        dragTranslation = drag?.translation.height ?? 0
+                        dragHorizontal = drag?.translation.width ?? 0
                     }
                     .onEnded { value in
-                        guard editable, value.first == true else { return }
+                        guard editable, case .second(true, _) = value else { return }
                         commitDrag(original)
                         resetDrag()
                     }
@@ -617,7 +617,7 @@ struct CalendarTimeline: View {
             guard let due = reminder.dueAt else { return }
             let clamped = min(max(delta, -block.start), 1440 - block.end)
             reminder.dueAt = due.addingTimeInterval(TimeInterval(clamped * 60))
-            if !reminder.isRepeating, dayDelta != 0 {
+            if reminder.repeatRule?.isActive != true, dayDelta != 0 {
                 reminder.dueAt = CalendarDateMath.addDays(dayDelta, to: reminder.dueAt ?? due)
             }
             reminderStore.updateReminder(reminder, in: ref.listId)

@@ -5,6 +5,7 @@ struct ListTemplatesView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selected: ListTemplate?
     @State private var pendingDelete: ListTemplate?
+    @State private var sharingTemplate: ListTemplate?
     @State private var listName = ""
 
     var body: some View {
@@ -32,6 +33,9 @@ struct ListTemplatesView: View {
                         }
                     }
                     .contextMenu {
+                        Button { sharingTemplate = template } label: {
+                            Label("Share Template", systemImage: "square.and.arrow.up")
+                        }
                         Button(role: .destructive) { pendingDelete = template } label: {
                             Label("Delete Template", systemImage: "trash")
                         }
@@ -46,6 +50,7 @@ struct ListTemplatesView: View {
                 }
             }
             .navigationTitle("Templates")
+            .sheet(item: $sharingTemplate) { TemplateShareSheet(template: $0) }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Done") { dismiss() } }

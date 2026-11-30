@@ -22,7 +22,7 @@ struct TimerRootView: View {
         Binding(get: { (try? JSONDecoder().decode([String].self, from: pathData)) ?? [] },
                 set: { pathData = (try? JSONEncoder().encode($0)) ?? Data() })
     }
-    private var modeRail: some View {
+    private func modeRail(_ palette: TimerPalette) -> some View {
         VStack(spacing: 8) {
             ForEach(TimerMode.allCases) { mode in
                 Button { store.mode = mode } label: {
@@ -59,7 +59,7 @@ struct TimerRootView: View {
 
     private var forcedScheme: ColorScheme? {
         guard store.mode == .countdown, let theme = store.activePreset?.theme else { return nil }
-        switch theme { case .system: nil; case .light: .light; case .dark: .dark }
+        switch theme { case .system: return nil; case .light: return .light; case .dark: return .dark }
     }
 
     var body: some View {
@@ -72,7 +72,7 @@ struct TimerRootView: View {
                     TimerPageBackground(palette: palette, dark: dark)
                     if geo.size.width >= 700 {
                         HStack(spacing: 0) {
-                            modeRail
+                            modeRail(palette)
                                 .frame(width: 190)
                                 .padding(.top, 12)
                             pageContent(palette: palette, pageColor: pageColor, dark: dark)

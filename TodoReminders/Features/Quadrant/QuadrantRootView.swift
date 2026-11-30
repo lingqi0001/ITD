@@ -17,7 +17,7 @@ struct QuadrantRootView: View {
 
     var body: some View {
         NavigationStack(path: pathBinding) {
-            QuadrantOverview(onOpen: { path.append($0) })
+            QuadrantOverview(onOpen: { pathBinding.wrappedValue.append($0) })
                 .navigationDestination(for: Quadrant.self) { QuadrantDetailView(quadrant: $0) }
         }
         .environmentObject(controller)
@@ -487,6 +487,7 @@ private struct QuadrantGlyph: View {
 }
 
 /// Cross-root drag requires the shared Android drag context. Within this feature, Cut/Paste uses a private UIPasteboard type.
+@MainActor
 enum QuadrantClipboard {
     static let typeId = "com.glasmio.quadrant.item"
     static func write(_ item: QuadrantItem, store: ReminderStore) {

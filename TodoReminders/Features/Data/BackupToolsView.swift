@@ -9,7 +9,7 @@ struct BackupToolsView: View {
     @State private var mode: ImportMode = .merge
     @State private var plan: ImportPlan?
     @State private var expectedRevision: UInt64 = 0
-    @State private var error: String?
+    @State private var errorText: String?
     @State private var exporting = false
     @State private var showImporter = false
     @State private var shareEnvelope: ShareEnvelope?
@@ -26,7 +26,7 @@ struct BackupToolsView: View {
                             let url = FileManager.default.temporaryDirectory.appendingPathComponent("Todo-\(Int(Date().timeIntervalSince1970)).json")
                             try data.write(to: url, options: .atomic)
                             shareEnvelope = ShareEnvelope(url: url)
-                        } catch { error = error.localizedDescription }
+                        } catch { errorText = error.localizedDescription }
                         exporting = false
                     } label: { Label("Export Backup", systemImage: "square.and.arrow.up") }
                     .disabled(exporting)
@@ -63,14 +63,14 @@ struct BackupToolsView: View {
                         let scoped = url.startAccessingSecurityScopedResource()
                         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                         envelope = try TodoBackupCodec.decode(Data(contentsOf: url)).envelope
-                        plan = nil; error = nil
-                    } catch { error = error.localizedDescription }
-                case .failure(let failure): error = failure.localizedDescription
+                        plan = nil; errorText = nil
+                    } catch { errorText = error.localizedDescription }
+                case .failure(let failure): errorText = failure.localizedDescription
                 }
             }
-            .alert("Import Error", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
-                Button("OK") { error = nil }
-            } message: { Text(error ?? "") }
+            .alert("Import Error", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
+                Button("OK") { errorText = nil }
+            } message: { Text(errorText ?? "") }
             .sheet(item: $shareEnvelope) { ActivitySheet(items: [$0.url]) }
         }
     }
@@ -90,7 +90,7 @@ struct BackupToolsView: View {
             ForEach(plan.warnings, id: \.self) { Text($0).font(.footnote).foregroundStyle(.orange) }
             Button("Apply Import", role: .destructive) {
                 do { try service.commit(plan, expectedRevision: expectedRevision); self.plan = nil; envelope = nil }
-                catch { error = error.localizedDescription }
+                catch { errorText = error.localizedDescription }
             }
             .buttonStyle(.borderedProminent)
         }

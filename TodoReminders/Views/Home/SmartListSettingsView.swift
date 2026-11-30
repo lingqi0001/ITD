@@ -8,7 +8,7 @@ struct SmartListSettingsView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("Smart Lists") {
+                Section {
                     ForEach(store.orderedSmartLists) { kind in
                         HStack {
                             SmartListIcon(kind: kind)
