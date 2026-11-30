@@ -862,4 +862,17 @@ final class ReminderStore: ObservableObject {
         }
         revision &+= 1
     }
+
+    /// Synchronous, throwing write used by transactional backup and cloud commits.
+    private func persistThrowing() throws {
+        let payload = Payload(lists: lists, recentlyDeleted: recentlyDeleted, templates: templates,
+                              groceryPreferences: groceryPreferences, pinnedListIds: pinnedListIds,
+                              smartListPreferences: smartListPreferences, tagCatalog: tagCatalog,
+                              todaySectionOrder: todaySectionOrder, mergeMap: mergeMap)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .millisecondsSince1970
+        let data = try encoder.encode(payload)
+        try Self.writeQueue.sync { try data.write(to: fileURL, options: .atomic) }
+        revision &+= 1
+    }
 }

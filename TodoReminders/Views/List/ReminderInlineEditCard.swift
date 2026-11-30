@@ -125,14 +125,14 @@ struct ReminderQuickActionBar: View {
             Button { apply(Self.clearDate) } label: { checkLabel("None", checked: !reminder.dateEnabled) }
             let cal = Calendar.current
             let today = cal.startOfDay(for: Date())
-            Button { apply { Self.setDay($0, today) } } label: { Label("Today", systemImage: "calendar") }
-            Button { apply { Self.setDay($0, cal.date(byAdding: .day, value: 1, to: today) ?? today) } } label: {
+            Button { apply { Self.setDay(&$0, today) } } label: { Label("Today", systemImage: "calendar") }
+            Button { apply { Self.setDay(&$0, cal.date(byAdding: .day, value: 1, to: today) ?? today) } } label: {
                 Label("Tomorrow", systemImage: "calendar")
             }
-            Button { apply { Self.setDay($0, Self.thisWeekend(from: today)) } } label: {
+            Button { apply { Self.setDay(&$0, Self.thisWeekend(from: today)) } } label: {
                 Label("This Weekend", systemImage: "calendar")
             }
-            Button { apply { Self.setDay($0, cal.date(byAdding: .day, value: 7, to: today) ?? today) } } label: {
+            Button { apply { Self.setDay(&$0, cal.date(byAdding: .day, value: 7, to: today) ?? today) } } label: {
                 Label("Next Week", systemImage: "calendar")
             }
             Button(action: openDetails) { Label("Custom", systemImage: "ellipsis") }
@@ -170,7 +170,7 @@ struct ReminderQuickActionBar: View {
                 }
             } label: { checkLabel("None", checked: !reminder.timeEnabled) }
             ForEach(Self.timePresets) { preset in
-                Button { apply { Self.setTime($0, hour: preset.hour) } } label: {
+                Button { apply { Self.setTime(&$0, hour: preset.hour) } } label: {
                     Label(preset.label, systemImage: "clock")
                 }
             }
