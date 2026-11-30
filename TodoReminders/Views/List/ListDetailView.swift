@@ -284,8 +284,8 @@ struct ListDetailView: View {
                     }
                 }
             }
-            .listRowBackground(Color.clear)
             .onMove(perform: selecting ? nil : moveHandler(list, reminders: reminders))
+            .listRowBackground(Color.clear)
 
             if !selecting { newReminderRow(list, sectionId: section?.id) }
         }
