@@ -328,7 +328,7 @@ private extension UIImage {
         return sum / Double(count) / 255
     }
 }
-/ MARK: - Run page
+// MARK: - Run page
 
 /// Phase colours taken from the timer skin (Android IntervalTints / intervalTintsOf): work is the skin's accent,
 /// rest its face colour (or a quiet neutral), warm-up / cool-down are softer versions of those two.
