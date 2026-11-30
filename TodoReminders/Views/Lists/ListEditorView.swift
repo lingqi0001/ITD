@@ -15,6 +15,8 @@ struct ListEditorView: View {
     @State private var originalSections: [ListSection] = []
     @State private var isGroup = false
     @State private var loaded = false
+    @State private var baseline: ListEditorBaseline?
+    @State private var showDiscard = false
 
     @FocusState private var nameFocused: Bool
     @FocusState private var focusedSectionId: String?
@@ -26,6 +28,18 @@ struct ListEditorView: View {
     private var isEditing: Bool { listId != nil }
     private var color: Color { Color(argb: colorArgb) }
     private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var isDirty: Bool {
+        guard let baseline else { return false }
+        return baseline != ListEditorBaseline(name: name, color: colorArgb, icon: icon, type: listType, sections: sections)
+    }
+
+    private struct ListEditorBaseline: Equatable {
+        var name: String
+        var color: UInt32
+        var icon: String
+        var type: String
+        var sections: [ListSection]
+    }
 
     private let gridColumns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 6)
 
@@ -44,7 +58,7 @@ struct ListEditorView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel") { if isDirty { showDiscard = true } else { dismiss() } }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { save() }
@@ -53,6 +67,11 @@ struct ListEditorView: View {
                 }
             }
             .onAppear(perform: loadIfNeeded)
+            .interactiveDismissDisabled(isDirty)
+            .confirmationDialog("Discard Changes?", isPresented: $showDiscard) {
+                Button("Discard Changes", role: .destructive) { dismiss() }
+                Button("Keep Editing", role: .cancel) {}
+            }
         }
     }
 
@@ -197,6 +216,9 @@ struct ListEditorView: View {
             .onDelete { offsets in
                 sections.remove(atOffsets: offsets)
             }
+            .onMove { source, destination in
+                sections.move(fromOffsets: source, toOffset: destination)
+            }
 
             Button {
                 let new = ListSection(title: "")
@@ -226,6 +248,7 @@ struct ListEditorView: View {
         } else {
             nameFocused = true
         }
+        baseline = ListEditorBaseline(name: name, color: colorArgb, icon: icon, type: listType, sections: sections)
     }
 
     private func save() {
@@ -238,41 +261,32 @@ struct ListEditorView: View {
             return
         }
 
-        if !isGroup && listType == "standard" {
-            applySectionChanges(listId: listId)
-        }
-
-        // Re-read after section edits so updateList does not overwrite them.
         if var list = store.list(id: listId) {
             list.name = finalName
             list.colorArgb = colorArgb
             list.icon = icon
             list.listType = listType
+            if !isGroup && listType == "standard" {
+                let updatedSections = sections.compactMap { section -> ListSection? in
+                    let title = section.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !title.isEmpty else { return nil }
+                    var result = section
+                    result.title = title
+                    return result
+                }
+                let keptIDs = Set(updatedSections.map(\.id))
+                for index in list.reminders.indices {
+                    if let sectionID = list.reminders[index].sectionId, !keptIDs.contains(sectionID) {
+                        list.reminders[index].sectionId = nil
+                    }
+                }
+                list.sections = updatedSections
+            }
             store.updateList(list)
         }
         dismiss()
     }
 
-    private func applySectionChanges(listId: String) {
-        let originalById = Dictionary(originalSections.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let keptIds = Set(sections.map(\.id))
-
-        // Deleted sections (their reminders move to "Others").
-        for original in originalSections where !keptIds.contains(original.id) {
-            store.deleteSection(original.id, in: listId)
-        }
-
-        for section in sections {
-            let title = section.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            if let original = originalById[section.id] {
-                if !title.isEmpty && title != original.title {
-                    store.renameSection(section.id, to: title, in: listId)
-                }
-            } else if !title.isEmpty {
-                store.addSection(title, to: listId)
-            }
-        }
-    }
 }
 
 #Preview("New List") {

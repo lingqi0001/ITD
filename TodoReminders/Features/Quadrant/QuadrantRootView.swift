@@ -19,7 +19,12 @@ struct QuadrantRootView: View {
         NavigationStack(path: pathBinding) {
             QuadrantOverview(onOpen: { pathBinding.wrappedValue.append($0) })
                 .navigationDestination(for: Quadrant.self) { QuadrantDetailView(quadrant: $0) }
+                .chromeAddAction(.quadrant, id: "quadrant", enabled: !store.reminderLists.isEmpty, rootOnly: true) {
+                    controller.editorMode = .new(listId: nil, preset: nil)
+                }
         }
+        .chromeDepth(.quadrant, pathBinding.wrappedValue.count)
+        .onChromePopToRoot(.quadrant) { pathBinding.wrappedValue = [] }
         .environmentObject(controller)
         .modifier(QuadrantPresentations(controller: controller))
     }
@@ -41,7 +46,7 @@ private struct QuadrantOverview: View {
             .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 28)
         }
         .background(Color(.systemGroupedBackground))
-        .navigationTitle("Eisenhower Matrix")
+        .navigationTitle("Matrix")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -52,7 +57,7 @@ private struct QuadrantOverview: View {
                     }
                     Divider()
                     AppUtilityMenuItems()
-                } label: { Image(systemName: "ellipsis.circle") }
+                } label: { Image(systemName: "ellipsis") }
                 .accessibilityLabel(Text("Matrix Options"))
             }
         }
@@ -71,7 +76,8 @@ private struct QuadrantCard: View {
     @EnvironmentObject private var controller: QuadrantController
     @State private var cardTargeted = false
     @State private var targetedRow: String?
-    @ScaledMetric(relativeTo: .subheadline) private var rowHeight: CGFloat = 36
+    /// Android overview rows: at least 44 dp with a 26 dp completion circle.
+    @ScaledMetric(relativeTo: .subheadline) private var rowHeight: CGFloat = 44
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -94,9 +100,12 @@ private struct QuadrantCard: View {
         .frame(maxWidth: .infinity, minHeight: 144, alignment: .top)
         .background(RoundedRectangle(cornerRadius: 20, style: .continuous)
             .fill(cardTargeted || targetedRow != nil ? quadrant.accent.opacity(0.25) : Color(.secondarySystemGroupedBackground)))
-        .reminderGlass(cornerRadius: 20)
-        .contentShape(Rectangle())
+        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .onTapGesture(perform: onOpen)
+        .contextMenu {
+            Button { controller.beginQuickAdd(quadrant) } label: { Label("New Reminder", systemImage: "plus.circle") }
+            Button { controller.eventEditorMode = .new(start: ReminderStore.quadrantNextHour()) } label: { Label("New Event", systemImage: "calendar.badge.plus") }
+        }
         .dropDestination(for: String.self) { ids, _ in drop(ids, before: nil) } isTargeted: { cardTargeted = $0 }
         .animation(.easeOut(duration: 0.15), value: cardTargeted || targetedRow != nil)
         .accessibilityAction(named: Text("Open")) { onOpen() }
@@ -107,16 +116,8 @@ private struct QuadrantCard: View {
             QuadrantGlyph(color: quadrant.accent, highlight: quadrant.index).frame(width: 16, height: 16).padding(.top, 2)
             Text(quadrant.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(quadrant.accent)
                 .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+            // Android: glyph, title and count only; new items come from the floating "+".
             Text("\(items.count)").font(.system(size: 15, weight: .semibold)).foregroundStyle(.secondary).monospacedDigit()
-            Menu {
-                Button { controller.beginQuickAdd(quadrant) } label: { Label("New Reminder", systemImage: "plus.circle") }
-                Button { controller.eventEditorMode = .new(start: ReminderStore.quadrantNextHour()) } label: { Label("New Event", systemImage: "calendar.badge.plus") }
-            } label: {
-                Image(systemName: "plus.circle.fill").font(.system(size: 17)).foregroundStyle(quadrant.accent)
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-            .accessibilityLabel(Text("New Reminder"))
         }.padding(.horizontal, 4).frame(minHeight: 40, alignment: .top)
     }
 
@@ -154,7 +155,7 @@ private struct QuadrantCompactRow: View {
     var body: some View {
         HStack(spacing: 4) {
             if let r = item.reminder {
-                QuadrantCompletionButton(reminderId: r.id, completed: item.completed, tint: quadrant.accent, size: 20)
+                QuadrantCompletionButton(reminderId: r.id, completed: item.completed, tint: quadrant.accent, size: 22)
             } else {
                 Image(systemName: "calendar").font(.system(size: 14))
                     .foregroundStyle(eventColor).frame(width: 26)

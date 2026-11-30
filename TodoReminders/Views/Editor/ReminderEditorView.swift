@@ -479,7 +479,7 @@ struct ReminderEditorView: View {
 
 // MARK: - Detail fields (date, time, urgent, repeat, tags, location, messaging, flag, priority)
 
-private struct ReminderDetailFields: View {
+struct ReminderDetailFields: View {
     @Binding var draft: Reminder
     @State var showDatePicker = false
     @State var showTimePicker = false
@@ -904,7 +904,7 @@ private struct ReminderDetailFields: View {
 
 // MARK: - Subtasks
 
-private struct SubtasksSection: View {
+struct SubtasksSection: View {
     @Binding var subtasks: [ReminderSubtask]
     @FocusState var focusedId: String?
 

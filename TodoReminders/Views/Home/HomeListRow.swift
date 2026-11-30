@@ -7,7 +7,7 @@ struct HomeListRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            ListIconCircle(color: list.color, systemImage: list.icon)
+            ListIconCircle(color: list.color, systemImage: list.icon, size: 32)
             Text(list.name)
                 .foregroundStyle(.primary)
                 .lineLimit(1)
@@ -18,7 +18,7 @@ struct HomeListRow: View {
             Text(list.isSmartList ? store.customSmartReminders(for: list).count : list.incompleteCount, format: .number)
                 .foregroundStyle(.secondary)
         }
-        .padding(.vertical, 2)
+        .frame(minHeight: 44)
     }
 }
 

@@ -6,6 +6,7 @@ struct ListDetailView: View {
 
     @EnvironmentObject private var store: ReminderStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var editorMode: ReminderEditorView.Mode?
     @State private var showListInfo = false
@@ -63,8 +64,9 @@ struct ListDetailView: View {
         let isEmpty = visible.isEmpty && list.sections.isEmpty
 
         let base = List {
+            // Android list header: 34pt extra-bold in the list colour.
             Text(list.name)
-                .font(.largeTitle.bold())
+                .font(.system(size: 34, weight: .heavy))
                 .foregroundStyle(list.color)
                 .lineLimit(2)
                 .listRowSeparator(.hidden)
@@ -82,6 +84,8 @@ struct ListDetailView: View {
             }
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(colorScheme == .dark ? Color.black : Color(argb: 0xFFF2F1F6))
         .overlay {
             if isEmpty {
                 Text("No Reminders")
@@ -141,16 +145,6 @@ struct ListDetailView: View {
                     }
                 } label: { Label("Actions", systemImage: "ellipsis.circle") }
                 .disabled(selectedIds.isEmpty)
-            } else {
-                Button {
-                    editorMode = .new(listId: listId, preset: nil)
-                } label: {
-                    Label("New Reminder", systemImage: "plus.circle.fill")
-                        .labelStyle(.titleAndIcon)
-                        .font(.body.bold())
-                }
-                .tint(list.color)
-                Spacer()
             }
         }
     }
@@ -158,6 +152,10 @@ struct ListDetailView: View {
     private func decorated<V: View>(_ base: V, list: ReminderList, completedCount: Int) -> some View {
         base
         .tint(list.color)
+        // Android: the floating "+" takes the list's colour while a list is open.
+        .chromeAddAction(.reminders, id: "list-\(listId)", enabled: !selecting, tint: list.color) {
+            editorMode = .new(listId: listId, preset: nil)
+        }
         .sheet(item: $editorMode) { mode in
             ReminderEditorView(mode: mode)
         }
@@ -259,8 +257,11 @@ struct ListDetailView: View {
     @ViewBuilder
     private func sectionRows(_ list: ReminderList, section: ListSection?, reminders: [Reminder]) -> some View {
         if !(section?.collapsed ?? false) {
-            ForEach(reminders) { r in
+            ForEach(Array(reminders.enumerated()), id: \.element.id) { index, r in
                 let ref = ReminderRef(listId: list.id, reminder: r)
+                // Android prevParentId: the open reminder right above an open one without subtasks.
+                let above = index > 0 ? reminders[index - 1] : nil
+                let indentParent = (!r.completed && r.subtasks.isEmpty && above?.completed == false) ? above?.id : nil
                 if selecting {
                     Button {
                         if selectedIds.contains(r.id) { selectedIds.remove(r.id) } else { selectedIds.insert(r.id) }
@@ -276,7 +277,7 @@ struct ListDetailView: View {
                     ReminderRow(ref: ref) {
                         editorMode = .edit(reminderId: r.id)
                     }
-                    .reminderRowActions(ref) {
+                    .reminderRowActions(ref, indentParentId: indentParent) {
                         editorMode = .edit(reminderId: r.id)
                     }
                 }
@@ -291,9 +292,10 @@ struct ListDetailView: View {
     private func sectionHeader(_ list: ReminderList, section: ListSection?) -> some View {
         if let section {
             HStack {
+                // Android section header: 21pt bold in the primary colour; tapping folds it.
                 Text(section.title)
-                    .font(.title3.bold())
-                    .foregroundStyle(list.color)
+                    .font(.system(size: 21, weight: .bold))
+                    .foregroundStyle(.primary)
                 Spacer()
                 Button {
                     toggleCollapsed(section.id)
@@ -308,7 +310,7 @@ struct ListDetailView: View {
             }
             .textCase(nil)
             .contentShape(Rectangle())
-            .onTapGesture { startRename(section) }
+            .onTapGesture { withAnimation(.snappy) { toggleCollapsed(section.id) } }
             .contextMenu {
                 Button {
                     startRename(section)
@@ -323,8 +325,8 @@ struct ListDetailView: View {
             }
         } else {
             Text("Others")
-                .font(.title3.bold())
-                .foregroundStyle(list.color)
+                .font(.system(size: 21, weight: .bold))
+                .foregroundStyle(.secondary)
                 .textCase(nil)
         }
     }
@@ -386,7 +388,7 @@ struct ListDetailView: View {
             Menu {
                 Picker("Sort By", selection: sortBinding) {
                     ForEach(ListSortOrder.allCases) { order in
-                        Text(order.title).tag(order)
+                        Text(order.titleKey).tag(order)
                     }
                 }
                 if list.sort != .manual {
@@ -417,7 +419,7 @@ struct ListDetailView: View {
                 Label("Delete List", systemImage: "trash")
             }
         } label: {
-            Image(systemName: "ellipsis.circle")
+            Image(systemName: "ellipsis")
         }
     }
 

@@ -11,30 +11,40 @@ struct TimerRootView: View {
     @EnvironmentObject private var reminderStore: ReminderStore
     @EnvironmentObject private var calendarStore: CalendarStore
     @EnvironmentObject private var countdownStore: CountdownStore
+    @EnvironmentObject private var chrome: AppChrome
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openAppUtility) private var openUtility
     @State private var presetRequest: TimerPresetRequest?
     @State private var sequenceRequest: IntervalEditorRequest?
+    @State private var previewPreset: TimerPreset?
     @SceneStorage("timer.path") private var pathData = Data()
     @State private var isFullscreen = false
+    @Namespace private var zoom
 
     private var pathBinding: Binding<[String]> {
         Binding(get: { (try? JSONDecoder().decode([String].self, from: pathData)) ?? [] },
                 set: { pathData = (try? JSONEncoder().encode($0)) ?? Data() })
     }
+
+    /// Android TimerModeRail: the three modes stacked on the left of wide pages.
     private func modeRail(_ palette: TimerPalette) -> some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 6) {
             ForEach(TimerMode.allCases) { mode in
-                Button { store.mode = mode } label: {
-                    HStack(spacing: 10) {
+                let selected = store.mode == mode
+                Button { withAnimation(.easeOut(duration: 0.24)) { store.mode = mode } } label: {
+                    HStack(spacing: 12) {
                         Image(systemName: mode == .stopwatch ? "stopwatch" : (mode == .interval ? "arrow.triangle.2.circlepath" : "timer"))
                             .frame(width: 24)
-                        Text(mode.title).font(.body.weight(.semibold))
+                        Text(mode.title).font(.system(size: 17, weight: selected ? .semibold : .regular))
                         Spacer()
                     }
-                    .padding(.horizontal, 14).padding(.vertical, 13)
-                    .foregroundStyle(store.mode == mode ? palette.navTint : .primary)
-                    .background(store.mode == mode ? palette.navTint.opacity(0.18) : Color.clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .padding(.horizontal, 14)
+                    .frame(height: 48)
+                    .foregroundStyle(selected ? palette.navTint : .primary)
+                    .background(selected ? palette.navTint.opacity(0.16) : Color.clear,
+                                in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .contentShape(Rectangle())
                 }.buttonStyle(.plain)
             }
             Spacer()
@@ -42,11 +52,11 @@ struct TimerRootView: View {
     }
 
     private func pageContent(palette: TimerPalette, pageColor: Color, dark: Bool) -> some View {
-        Group {
+        ZStack {
             switch store.mode {
             case .countdown:
                 CountdownPage(palette: palette, pageColor: pageColor, dark: dark,
-                              onAddPreset: { presetRequest = TimerPresetRequest(preset: TimerPreset(seconds: store.model.totalSeconds), isNew: true) },
+                              onOpenPreset: openPreset,
                               onEditPreset: { presetRequest = TimerPresetRequest(preset: $0, isNew: false) })
             case .stopwatch:
                 StopwatchPage(palette: TimerPalettes.palette(id: store.paletteId), pageColor: pageColor, dark: dark)
@@ -55,11 +65,40 @@ struct TimerRootView: View {
                                  onEdit: { sequenceRequest = IntervalEditorRequest(sequence: $0, isNew: false) })
             }
         }
+        .id(store.mode)
+        // Android timerContentTransition: the new mode fades in while rising 7 pt; the old one leaves at once.
+        .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 7)), removal: .identity))
+    }
+
+    /// Android onOpenShortcut: start right away, or show the lifted preview card first.
+    private func openPreset(_ preset: TimerPreset) {
+        if preset.startsImmediately {
+            store.openPreset(preset)
+        } else {
+            previewPreset = preset
+        }
     }
 
     private var forcedScheme: ColorScheme? {
         guard store.mode == .countdown, let theme = store.activePreset?.theme else { return nil }
         switch theme { case .system: return nil; case .light: return .light; case .dark: return .dark }
+    }
+
+    /// Android shows a running shortcut's name as the page title.
+    private var screenTitle: String {
+        if store.mode == .countdown, let preset = store.activePreset {
+            return preset.displayTitle(String(localized: "Timer"))
+        }
+        return String(localized: "Timer")
+    }
+
+    /// What the floating "+" adds here: a shortcut on the Timer page, a routine on the Interval list.
+    private var addEnabled: Bool {
+        switch store.mode {
+        case .countdown: return true
+        case .interval: return !store.interval.active
+        case .stopwatch: return false
+        }
     }
 
     var body: some View {
@@ -68,9 +107,10 @@ struct TimerRootView: View {
         let pageColor = TimerChrome.pageColor(dark: dark)
         NavigationStack(path: pathBinding) {
             GeometryReader { geo in
+                let wide = geo.size.width >= 700
                 ZStack {
                     TimerPageBackground(palette: palette, dark: dark)
-                    if geo.size.width >= 700 {
+                    if wide {
                         HStack(spacing: 0) {
                             modeRail(palette)
                                 .frame(width: 190)
@@ -79,51 +119,65 @@ struct TimerRootView: View {
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                     } else {
-                        pageContent(palette: palette, pageColor: pageColor, dark: dark)
+                        VStack(spacing: 8) {
+                            TimerModeSwitch(selection: $store.mode, tint: palette.navTint)
+                                .frame(maxWidth: 480)
+                                .padding(.horizontal, 16)
+                            pageContent(palette: palette, pageColor: pageColor, dark: dark)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
                     }
                 }
+                .animation(.easeOut(duration: 0.24), value: store.mode)
             }
-            .navigationTitle("Timer")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(screenTitle)
+            .navigationBarTitleDisplayMode(.large)
             .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Picker("Mode", selection: $store.mode) {
-                        ForEach(TimerMode.allCases) { m in
-                            Text(m.title).tag(m)
-                        }
+                // Android timer pill: Full Screen, Skin, More.
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button {
+                        isFullscreen = true
+                    } label: {
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
                     }
-                    .pickerStyle(.segmented)
-                    .frame(maxWidth: 250)
-                }
-                ToolbarItem(placement: .topBarLeading) {
-                    if store.mode == .interval && !store.interval.active {
-                        Button {
-                            sequenceRequest = IntervalEditorRequest(sequence: .makeDefault(), isNew: true)
-                        } label: {
-                            Image(systemName: "plus")
-                        }
-                        .accessibilityLabel("New Interval Timer")
+                    .accessibilityLabel("Enter Full Screen")
+                    .disabled(store.mode == .interval && !store.interval.active)
+                    Button {
+                        openUtility(.timerSkin)
+                    } label: {
+                        Image(systemName: "paintpalette")
                     }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
+                    .accessibilityLabel("Timer Skin")
                     Menu {
-                        Button {
-                            isFullscreen = true
-                        } label: {
-                            Label("Enter Full Screen", systemImage: "arrow.up.left.and.arrow.down.right")
-                        }
-                        .disabled(store.mode == .interval && !store.interval.active)
-                        AppUtilityMenuItems()
-                    } label: { Image(systemName: "ellipsis.circle") }
-                        .accessibilityLabel("Options")
+                        Button { openUtility(.sync) } label: { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
+                        Button { openUtility(.settings) } label: { Label("Settings", systemImage: "gearshape") }
+                    } label: { Image(systemName: "ellipsis") }
+                        .accessibilityLabel("More")
                 }
             }
             .navigationDestination(for: String.self) { id in
                 IntervalDetailView(sequenceId: id, onEdit: { sequenceRequest = IntervalEditorRequest(sequence: $0, isNew: false) })
+                    .zoomDestination(id: id, in: zoom)
+            }
+            .environment(\.zoomNamespace, zoom)
+            // Android: the timer "+" is monochrome like the countdown one.
+            .chromeAddAction(.timer, id: "timer", enabled: addEnabled, rootOnly: true,
+                             tint: dark ? .white : Color(argb: 0xFF1C1C1E),
+                             iconTint: dark ? .black : .white,
+                             label: store.mode == .interval ? "New Interval Timer" : "New Timer Shortcut") {
+                if store.mode == .interval {
+                    sequenceRequest = IntervalEditorRequest(sequence: .makeDefault(), isNew: true)
+                } else {
+                    presetRequest = TimerPresetRequest(preset: TimerPreset(seconds: store.model.totalSeconds), isNew: true)
+                }
             }
         }
         .tint(palette.navTint)
         .preferredColorScheme(forcedScheme)
+        .chromeDepth(.timer, pathBinding.wrappedValue.count)
+        .chromeSuppressed(.timer, "timer-fullscreen", isFullscreen)
+        .onChromePopToRoot(.timer) { pathBinding.wrappedValue = [] }
+        .onChange(of: palette.navTint, initial: true) { _, tint in chrome.navTint[.timer] = tint }
         .onAppear { store.attachReminderStore(reminderStore) }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { store.processPendingReminderCompletions() }
@@ -144,6 +198,23 @@ struct TimerRootView: View {
                     store.deleteSequence(req.sequence)
                     pathBinding.wrappedValue.removeAll()
                 }
+            )
+        }
+        .fullScreenCover(item: $previewPreset) { preset in
+            TimerPresetPreview(
+                preset: preset,
+                palette: preset.paletteId.map { TimerPalettes.palette(id: $0) } ?? store.palette,
+                onStart: {
+                    previewPreset = nil
+                    var started = preset
+                    started.startsImmediately = true
+                    store.openPreset(started)
+                },
+                onEdit: {
+                    previewPreset = nil
+                    presetRequest = TimerPresetRequest(preset: preset, isNew: false)
+                },
+                onClose: { previewPreset = nil }
             )
         }
         .fullScreenCover(isPresented: $isFullscreen) {
@@ -194,6 +265,44 @@ struct TimerRootView: View {
     }
 }
 
+/// Stopwatch / Timer / Interval as a glass capsule with a sliding platter (Android TimerModeSwitch, 36 dp).
+struct TimerModeSwitch: View {
+    @Binding var selection: TimerMode
+    let tint: Color
+    @Namespace private var platter
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(TimerMode.allCases) { mode in
+                let selected = selection == mode
+                Button {
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) { selection = mode }
+                    UISelectionFeedbackGenerator().selectionChanged()
+                } label: {
+                    Text(mode.title)
+                        .font(.system(size: 14, weight: selected ? .semibold : .medium))
+                        .foregroundStyle(selected ? tint : Color.primary)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background {
+                            if selected {
+                                Capsule(style: .continuous)
+                                    .fill(tint.opacity(0.16))
+                                    .padding(3)
+                                    .matchedGeometryEffect(id: "mode", in: platter)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+            }
+        }
+        .frame(height: 36)
+        .reminderGlass(cornerRadius: 18)
+    }
+}
+
 /// A native full-screen presentation that keeps the same state and controls while
 /// removing navigation chrome; the Close button deliberately remains discoverable.
 @MainActor
@@ -214,7 +323,7 @@ private struct TimerFullscreenView: View {
             Group {
                 switch store.mode {
                 case .countdown:
-                    CountdownPage(palette: palette, pageColor: pageColor, dark: dark, onAddPreset: {}, onEditPreset: { _ in }, fullscreen: true)
+                    CountdownPage(palette: palette, pageColor: pageColor, dark: dark, onOpenPreset: { _ in }, onEditPreset: { _ in }, fullscreen: true)
                 case .stopwatch:
                     StopwatchPage(palette: TimerPalettes.palette(id: store.paletteId), pageColor: pageColor, dark: dark, fullscreen: true)
                 case .interval:
@@ -248,36 +357,41 @@ private struct CountdownPage: View {
     let palette: TimerPalette
     let pageColor: Color
     let dark: Bool
-    let onAddPreset: () -> Void
+    let onOpenPreset: (TimerPreset) -> Void
     let onEditPreset: (TimerPreset) -> Void
     var fullscreen = false
 
+    /// Shortcuts only make sense before a run (Android shownShortcuts).
+    private var showsShortcuts: Bool {
+        !fullscreen && !store.presets.isEmpty && (store.phase == .setup || store.phase == .done)
+    }
+
     var body: some View {
-        let fc = FaceColors(palette: palette, dark: dark, pageColor: pageColor)
         GeometryReader { geo in
             if geo.size.width >= 700 {
                 HStack(spacing: 32) {
                     dial(width: min(geo.size.width * 0.58, 720), height: geo.size.height)
                     VStack(spacing: 18) {
                         TimerLinkHeader(mode: .countdown, fullscreen: fullscreen)
-                        presetTitle
                         Spacer()
-                        controls(fc)
-                        if !fullscreen, store.phase == .setup || store.phase == .done {
-                            TimerPresetStrip(accent: fc.pageAccent, onAdd: onAddPreset, onEdit: onEditPreset)
+                        if showsShortcuts {
+                            TimerShortcutGrid(onOpen: onOpenPreset, onEdit: onEditPreset)
                         }
+                        controls
                     }.frame(maxWidth: 420).padding(.trailing, 24).padding(.bottom, 20)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                VStack(spacing: 12) {
+                VStack(spacing: 10) {
                     TimerLinkHeader(mode: .countdown, fullscreen: fullscreen)
-                    presetTitle
                     dial(width: geo.size.width, height: geo.size.height)
-                    if !fullscreen, store.phase == .setup || store.phase == .done {
-                        TimerPresetStrip(accent: fc.pageAccent, onAdd: onAddPreset, onEdit: onEditPreset)
+                    if showsShortcuts {
+                        TimerShortcutGrid(onOpen: onOpenPreset, onEdit: onEditPreset)
+                            .transition(.opacity.combined(with: .move(edge: .bottom)))
                     }
-                    controls(fc)
-                }.padding(.bottom, 20)
+                    controls
+                }
+                .padding(.bottom, 16)
+                .animation(.spring(response: 0.4, dampingFraction: 0.86), value: showsShortcuts)
             }
         }
     }
@@ -295,36 +409,33 @@ private struct CountdownPage: View {
                       onPrimary: { store.countdownPrimary() }, onTick: { TimerHaptics.tick($0) })
             .frame(width: width, height: height)
             .id(store.activeStyle)
-            .transition(.opacity.combined(with: .scale(scale: 0.92)))
+            // Android: new face fades + springs in from 0.9, the old one fades out shrinking to 0.94.
+            .transition(.asymmetric(
+                insertion: .opacity.combined(with: .scale(scale: 0.9)),
+                removal: .opacity.combined(with: .scale(scale: 0.94))
+            ))
             .animation(.spring(response: 0.45, dampingFraction: 0.78), value: store.activeStyle)
     }
 
-    @ViewBuilder private var presetTitle: some View {
-        if let preset = store.activePreset {
-            Label(preset.displayTitle(String(localized: "Timer")), systemImage: preset.icon)
-                .font(.title3.weight(.semibold)).lineLimit(1).padding(.top, 4)
-        }
-    }
-
-    private func controls(_ fc: FaceColors) -> some View {
-        HStack {
-            TimerRoundButton(title: store.phase == .setup ? String(localized: "Reset") : String(localized: "Cancel"),
-                             tint: Color(uiColor: .systemGray)) {
+    /// Start / Pause / Resume / Restart plus the round Stop (Android StandardTimerContent controls).
+    private var controls: some View {
+        let (icon, label) = primary(store.phase)
+        return TimerButtons(accent: palette.accent, icon: icon, label: label, onPrimary: {
+            store.countdownPrimary(); TimerHaptics.tap()
+        }, trailing: {
+            TimerIconButton(icon: "stop.fill",
+                            label: store.phase == .setup ? LocalizedStringKey("Reset") : LocalizedStringKey("Cancel")) {
                 store.cancelCountdown(); TimerHaptics.tap()
             }
-            Spacer()
-            TimerRoundButton(title: primaryTitle(store.phase), tint: fc.pageAccent) {
-                store.countdownPrimary(); TimerHaptics.tap()
-            }
-        }.padding(.horizontal, 28)
+        })
     }
 
-    private func primaryTitle(_ phase: TimerPhase) -> String {
+    private func primary(_ phase: TimerPhase) -> (String, String) {
         switch phase {
-        case .setup: String(localized: "Start")
-        case .running: String(localized: "Pause")
-        case .paused: String(localized: "Resume")
-        case .done: String(localized: "Restart")
+        case .setup: ("play.fill", String(localized: "Start"))
+        case .running: ("pause.fill", String(localized: "Pause"))
+        case .paused: ("play.fill", String(localized: "Resume"))
+        case .done: ("arrow.counterclockwise", String(localized: "Restart"))
         }
     }
 }
@@ -340,7 +451,6 @@ private struct StopwatchPage: View {
     var fullscreen = false
 
     var body: some View {
-        let fc = FaceColors(palette: palette, dark: dark, pageColor: pageColor)
         GeometryReader { geo in
             if geo.size.width >= 700 {
                 HStack(spacing: 32) {
@@ -348,18 +458,15 @@ private struct StopwatchPage: View {
                     VStack(spacing: 16) {
                         TimerLinkHeader(mode: .stopwatch, fullscreen: fullscreen)
                         Spacer()
-                        controls(fc)
-                        if !store.stopwatch.laps.isEmpty { LapList(stopwatch: store.stopwatch).frame(maxHeight: .infinity) }
+                        controls
                     }.frame(maxWidth: 420).padding(.trailing, 24).padding(.bottom, 20)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                VStack(spacing: 12) {
+                VStack(spacing: 10) {
                     TimerLinkHeader(mode: .stopwatch, fullscreen: fullscreen)
                     dial(width: geo.size.width, height: geo.size.height)
-                    controls(fc)
-                    if !store.stopwatch.laps.isEmpty { LapList(stopwatch: store.stopwatch).frame(height: 220) }
-                    else { Spacer().frame(height: 8) }
-                }.padding(.bottom, 12)
+                    controls
+                }.padding(.bottom, 16)
             }
         }
     }
@@ -371,121 +478,270 @@ private struct StopwatchPage: View {
             .frame(width: width, height: height)
     }
 
-    private func controls(_ fc: FaceColors) -> some View {
-        HStack {
-            TimerRoundButton(title: store.stopwatch.running || store.stopwatch.elapsedMs == 0 ? String(localized: "Lap") : String(localized: "Reset"),
-                             tint: Color(uiColor: .systemGray), enabled: store.stopwatch.running || store.stopwatch.elapsedMs > 0) {
-                store.stopwatchLapOrReset(); TimerHaptics.tap()
+    /// Android: Start / Pause / Resume plus a round Stop that resets.
+    private var controls: some View {
+        let sw = store.stopwatch
+        let (icon, label): (String, String) = sw.running ? ("pause.fill", String(localized: "Pause"))
+            : (sw.elapsedMs > 0 ? ("play.fill", String(localized: "Resume")) : ("play.fill", String(localized: "Start")))
+        return TimerButtons(accent: palette.accent, icon: icon, label: label, onPrimary: {
+            store.stopwatchToggle(); TimerHaptics.tap()
+        }, trailing: {
+            TimerIconButton(icon: "stop.fill", label: "Reset", enabled: sw.running || sw.elapsedMs > 0) {
+                store.stopwatchReset(); TimerHaptics.tap()
             }
-            Spacer()
-            TimerRoundButton(title: store.stopwatch.running ? String(localized: "Pause")
-                                 : (store.stopwatch.elapsedMs > 0 ? String(localized: "Resume") : String(localized: "Start")),
-                             tint: store.stopwatch.running ? Color(uiColor: .systemRed) : fc.pageAccent) {
-                store.stopwatchToggle(); TimerHaptics.tap()
-            }
-        }.padding(.horizontal, 28)
+        })
     }
 }
 
-/// Apple Clock style lap list: newest first, fastest lap green and slowest red once there are three laps.
-private struct LapList: View {
-    let stopwatch: StopwatchState
+// MARK: - Shortcuts (Android TimerShortcutGrid)
+
+/// Two columns, at most two rows per page, swiping between pages of four (Android TimerShortcutGrid):
+/// flat 44 pt tiles with the title and the duration. Long-press for Move to Front / Edit / Delete.
+@MainActor
+private struct TimerShortcutGrid: View {
+    @EnvironmentObject private var store: TimerStore
+    let onOpen: (TimerPreset) -> Void
+    let onEdit: (TimerPreset) -> Void
+    @State private var page = 0
+    @State private var pendingDelete: TimerPreset?
+
+    private static let rowHeight: CGFloat = 44
 
     var body: some View {
-        let splits = stopwatch.lapSplits
-        let completed = Array(splits.dropFirst())
-        let fastest = completed.count >= 2 ? completed.min() : nil
-        let slowest = completed.count >= 2 ? completed.max() : nil
-        List {
-            ForEach(Array(splits.enumerated()), id: \.offset) { i, split in
-                let isCurrent = i == 0
-                let color: Color = isCurrent ? .primary
-                    : (split == fastest ? .green : (split == slowest ? .red : .primary))
-                HStack {
-                    Text("Lap \(splits.count - i)")
-                    Spacer()
-                    Text(TimerFormat.stopwatchMain(split) + TimerFormat.stopwatchFraction(split))
-                        .monospacedDigit()
+        let items = store.presets
+        let pages = stride(from: 0, to: items.count, by: 4).map { Array(items[$0..<min($0 + 4, items.count)]) }
+        let rows = min(2, (items.count + 1) / 2)
+        let gridHeight = CGFloat(rows) * Self.rowHeight + CGFloat(max(rows - 1, 0)) * 4
+        VStack(spacing: 7) {
+            TabView(selection: $page) {
+                ForEach(Array(pages.enumerated()), id: \.offset) { index, pageItems in
+                    VStack(spacing: 4) {
+                        ForEach(0..<rows, id: \.self) { row in
+                            HStack(spacing: 8) {
+                                ForEach(0..<2, id: \.self) { column in
+                                    if let item = pageItems[safe: row * 2 + column] {
+                                        tile(item)
+                                    } else {
+                                        Color.clear.frame(maxWidth: .infinity, maxHeight: Self.rowHeight)
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .tag(index)
                 }
-                .foregroundStyle(color)
-                .listRowBackground(Color.clear)
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .frame(height: gridHeight)
+            if pages.count > 1 {
+                HStack(spacing: 4) {
+                    ForEach(0..<pages.count, id: \.self) { i in
+                        Capsule()
+                            .fill(Color.secondary.opacity(i == page ? 0.9 : 0.35))
+                            .frame(width: i == page ? 8 : 4, height: 4)
+                    }
+                }
+                .animation(.easeOut(duration: 0.2), value: page)
             }
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
+        .frame(maxWidth: 480)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .onChange(of: pages.count) { _, count in if page >= count { page = max(0, count - 1) } }
+        .confirmationDialog("Delete Timer Shortcut?", isPresented: Binding(
+            get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }
+        ), titleVisibility: .visible, presenting: pendingDelete) { item in
+            Button("Delete", role: .destructive) { store.deletePreset(item); pendingDelete = nil }
+            Button("Cancel", role: .cancel) { pendingDelete = nil }
+        } message: { item in
+            Text(item.displayTitle(String(localized: "Timer")))
+        }
     }
-}
 
-// MARK: - Presets (Android TimerShortcutGrid)
-
-@MainActor
-private struct TimerPresetStrip: View {
-    @EnvironmentObject private var store: TimerStore
-    let accent: Color
-    let onAdd: () -> Void
-    let onEdit: (TimerPreset) -> Void
-
-    var body: some View {
-        let presetSeconds = Set(store.presets.map(\.seconds))
-        let recents = Array(store.recentDurations.filter { !presetSeconds.contains($0) }.prefix(5))
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
-                ForEach(store.presets) { p in
-                    Button { store.openPreset(p) } label: {
-                        chip(icon: p.icon, title: p.displayTitle(TimerFormat.words(p.seconds)), subtitle: TimerFormat.clock(p.seconds))
-                    }
-                    .buttonStyle(.plain)
-                    .contextMenu {
-                        Button { onEdit(p) } label: { Label("Edit", systemImage: "pencil") }
-                        Button { store.movePresetToFront(p) } label: { Label("Move to Front", systemImage: "arrow.up.to.line") }
-                        Button(role: .destructive) { store.deletePreset(p) } label: { Label("Delete", systemImage: "trash") }
-                    }
-                    .draggable(p.id)
-                    .dropDestination(for: String.self) { ids, _ in
-                        guard let id = ids.first, id != p.id,
-                              let from = store.presets.firstIndex(where: { $0.id == id }),
-                              let to = store.presets.firstIndex(where: { $0.id == p.id }) else { return false }
-                        store.movePresets(from: IndexSet(integer: from), to: to)
-                        return true
-                    }
-                }
-                ForEach(recents, id: \.self) { s in
-                    Button { store.setDuration(s); TimerHaptics.tick(false) } label: {
-                        chip(icon: "clock.arrow.circlepath", title: TimerFormat.words(s), subtitle: String(localized: "Recent"))
-                    }
-                    .buttonStyle(.plain)
-                    .contextMenu {
-                        Button(role: .destructive) { store.removeRecent(s) } label: { Label("Remove", systemImage: "minus.circle") }
-                    }
-                }
-                Button(action: onAdd) {
-                    chip(icon: "plus", title: String(localized: "Preset"), subtitle: String(localized: "Save current"))
-                }
-                .buttonStyle(.plain)
+    private func tile(_ item: TimerPreset) -> some View {
+        Button {
+            onOpen(item)
+            TimerHaptics.tap()
+        } label: {
+            HStack(spacing: 5) {
+                Text(item.displayTitle(String(localized: "Timer")))
+                    .font(.system(size: 14))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(TimerFormat.clock(item.seconds))
+                    .font(.system(size: 12))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .frame(maxWidth: 110, alignment: .trailing)
+                    .fixedSize()
             }
             .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity)
+            .frame(height: Self.rowHeight)
+            .background(Color(uiColor: .secondarySystemGroupedBackground),
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
-        .frame(height: 56)
+        .buttonStyle(TimerPressStyle())
+        .contextMenu {
+            if store.presets.first?.id != item.id {
+                Button { store.movePresetToFront(item) } label: { Label("Move to Front", systemImage: "pin") }
+            }
+            Button { onEdit(item) } label: { Label("Edit", systemImage: "info.circle") }
+            Button(role: .destructive) { pendingDelete = item } label: { Label("Delete", systemImage: "trash") }
+        }
+        .draggable(item.id)
         .dropDestination(for: String.self) { ids, _ in
-            guard let id = ids.first, let from = store.presets.firstIndex(where: { $0.id == id }) else { return false }
-            store.movePresets(from: IndexSet(integer: from), to: store.presets.count)
+            guard let id = ids.first, id != item.id,
+                  let from = store.presets.firstIndex(where: { $0.id == id }),
+                  let to = store.presets.firstIndex(where: { $0.id == item.id }) else { return false }
+            store.movePresets(from: IndexSet(integer: from), to: to > from ? to + 1 : to)
             return true
         }
     }
+}
 
-    private func chip(icon: String, title: String, subtitle: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: icon)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(accent)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                Text(subtitle).font(.caption).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+private extension Color {
+    /// Packed ARGB like Android Color.toArgb(), for the countdown gradient helpers.
+    var argbValue: UInt32 {
+        let c = rgba
+        func byte(_ v: Double) -> UInt32 { UInt32(max(0, min(255, (v * 255).rounded()))) }
+        return 0xFF00_0000 | byte(c.r) << 16 | byte(c.g) << 8 | byte(c.b)
+    }
+}
+
+private extension Array {
+    subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
+}
+
+/// The lifted card for a shortcut that does not start immediately (Android TimerShortcutPreview):
+/// palette gradient, big icon, the title, the duration and a Start pill.
+@MainActor
+struct TimerPresetPreview: View {
+    let preset: TimerPreset
+    let palette: TimerPalette
+    let onStart: () -> Void
+    let onEdit: () -> Void
+    let onClose: () -> Void
+
+    /// Android fluid zoom: dragging the card down shrinks it and lets go past a threshold to close.
+    @State private var dragDown: CGFloat = 0
+
+    var body: some View {
+        let argb = palette.accent.argbValue
+        let title = preset.displayTitle(String(localized: "Timer"))
+        let gradient = CountdownPalette.gradient(for: argb)
+        let lightCard = CountdownPalette.isLight(argb)
+        let textColor = lightCard ? Color(argb: 0xFF0B0F14) : Color.white
+        let duration = TimerFormat.clock(preset.seconds)
+        ZStack {
+            LinearGradient(colors: [gradient[0], gradient[2], Color(argb: 0xFF101114)], startPoint: .topLeading, endPoint: .bottom)
+                .ignoresSafeArea()
+            VStack(spacing: 0) {
+                HStack {
+                    Button(action: onClose) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 18, weight: .semibold))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .reminderGlass(cornerRadius: 22)
+                    .accessibilityLabel("Back")
+                    Spacer()
+                    ShareLink(item: "\(title) · \(duration)") {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.system(size: 18, weight: .semibold))
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .reminderGlass(cornerRadius: 22)
+                    Button(action: onEdit) {
+                        Text("Edit")
+                            .font(.system(size: 17, weight: .medium))
+                            .padding(.horizontal, 16)
+                            .frame(height: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .reminderGlass(cornerRadius: 22)
+                }
+                .foregroundStyle(Color.white)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 8)
+
+                ZStack(alignment: .bottom) {
+                    LinearGradient(stops: [
+                        .init(color: gradient[0], location: 0),
+                        .init(color: gradient[1], location: 0.55),
+                        .init(color: gradient[2], location: 1),
+                    ], startPoint: .top, endPoint: .bottom)
+                    Image(systemName: preset.icon)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 150, height: 150)
+                        .foregroundStyle(Color.white)
+                        .shadow(color: .black.opacity(0.25), radius: 14, y: 14)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(.bottom, 170)
+                    VStack(spacing: 6) {
+                        Text(title)
+                            .font(.system(size: 22, weight: .medium))
+                            .multilineTextAlignment(.center)
+                            .lineLimit(2)
+                        Text(duration)
+                            .font(.system(size: duration.count > 5 ? 56 : 76, weight: .heavy))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
+                        if !preset.links.isEmpty {
+                            Text(preset.links.map(\.titleSnapshot).joined(separator: " · "))
+                                .font(.system(size: 14))
+                                .foregroundStyle(textColor.opacity(0.78))
+                                .lineLimit(2)
+                        }
+                        Button(action: onStart) {
+                            Label("Start", systemImage: "play.fill")
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(textColor == .white ? Color.black : Color.white)
+                                .padding(.horizontal, 24)
+                                .padding(.vertical, 12)
+                                .background(Capsule().fill(textColor))
+                        }
+                        .buttonStyle(TimerPressStyle())
+                        .padding(.top, 16)
+                    }
+                    .foregroundStyle(textColor)
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 34)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+                .shadow(color: gradient[0].opacity(0.6), radius: 30)
+                .padding(.horizontal, 16)
+                .padding(.top, 16)
+                .padding(.bottom, 26)
+                .liftedCardEntrance()
+                .scaleEffect(1 - min(dragDown, 400) / 2000, anchor: .top)
+                .offset(y: dragDown)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .reminderGlass(cornerRadius: 28)
+        .gesture(
+            DragGesture(minimumDistance: 12)
+                .onChanged { value in
+                    guard value.translation.height > 0, abs(value.translation.height) > abs(value.translation.width) else { return }
+                    dragDown = value.translation.height
+                }
+                .onEnded { value in
+                    if value.translation.height > 140 || value.predictedEndTranslation.height > 420 {
+                        onClose()
+                    } else {
+                        withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { dragDown = 0 }
+                    }
+                }
+        )
+        .preferredColorScheme(.dark)
     }
 }
 
@@ -663,51 +919,94 @@ struct TimerDurationWheels: View {
     }
 }
 
-/// Apple Clock style round button: tinted disc, coloured label and a thin outer ring.
-struct TimerRoundButton: View {
-    let title: String
-    let tint: Color
-    var enabled: Bool = true
-    var size: CGFloat = 82
-    let action: () -> Void
+//// Start / Pause in the palette's accent, flanked by optional round glass buttons (Android TimerButtons):
+/// a 50 pt prominent capsule, 236 pt wide on phones, shrinking when the round buttons need the room.
+struct TimerButtons<Leading: View, Trailing: View>: View {
+    let accent: Color
+    let icon: String
+    let label: String
+    var primaryWidth: CGFloat = 236
+    var roundButtons: Int = 1
+    let onPrimary: () -> Void
+    @ViewBuilder var leading: () -> Leading
+    @ViewBuilder var trailing: () -> Trailing
+
+    init(accent: Color, icon: String, label: String, primaryWidth: CGFloat = 236, roundButtons: Int = 1,
+         onPrimary: @escaping () -> Void,
+         @ViewBuilder leading: @escaping () -> Leading = { EmptyView() },
+         @ViewBuilder trailing: @escaping () -> Trailing = { EmptyView() }) {
+        self.accent = accent
+        self.icon = icon
+        self.label = label
+        self.primaryWidth = primaryWidth
+        self.roundButtons = roundButtons
+        self.onPrimary = onPrimary
+        self.leading = leading
+        self.trailing = trailing
+    }
 
     var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: size * 0.21, weight: .regular))
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .padding(.horizontal, 6)
-                .frame(width: size, height: size)
-                .foregroundStyle(tint)
-                .background(Circle().fill(tint.opacity(0.22)))
-                .overlay(Circle().stroke(tint.opacity(0.22), lineWidth: 2).padding(-4))
-                .contentShape(Circle())
+        GeometryReader { geo in
+            let width = max(110, min(primaryWidth, geo.size.width - 32 - 60 * CGFloat(roundButtons)))
+            HStack(spacing: 10) {
+                leading()
+                TimerPrimaryButton(accent: accent, icon: icon, label: label, width: width, action: onPrimary)
+                trailing()
+            }
+            .frame(maxWidth: .infinity)
         }
-        .buttonStyle(TimerPressStyle())
-        .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.45)
+        .frame(height: 50)
     }
 }
 
-/// Small round icon button (Stop / Previous / Skip on the interval run page).
+struct TimerPrimaryButton: View {
+    let accent: Color
+    let icon: String
+    let label: String
+    var width: CGFloat = 236
+    let action: () -> Void
+
+    var body: some View {
+        let ink: Color = accent.luminance > 0.62 ? Color(argb: 0xFF0B0F14) : .white
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: icon)
+                    .font(.system(size: 15, weight: .semibold))
+                Text(label)
+                    .font(.system(size: 17, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(ink)
+            .frame(width: width, height: 50)
+            .background(Capsule(style: .continuous).fill(accent.opacity(0.96)))
+            .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.25), lineWidth: 0.7))
+            .shadow(color: accent.opacity(0.3), radius: 10, y: 4)
+            .contentShape(Capsule())
+            .contentTransition(.opacity)
+            .animation(.easeInOut(duration: 0.2), value: label)
+        }
+        .buttonStyle(TimerPressStyle())
+    }
+}
+
+/// Round 50 pt glass icon button (Stop / Previous / Skip), Android TimerRoundButton.
 struct TimerIconButton: View {
     let icon: String
     let label: LocalizedStringKey
-    var tint: Color = Color(uiColor: .systemGray)
+    var tint: Color = .primary
     var enabled: Bool = true
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 20, weight: .semibold))
-                .frame(width: 56, height: 56)
+                .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(tint)
-                .background(Circle().fill(tint.opacity(0.2)))
+                .frame(width: 50, height: 50)
                 .contentShape(Circle())
         }
         .buttonStyle(TimerPressStyle())
+        .reminderGlass(cornerRadius: 25)
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.4)
         .accessibilityLabel(label)

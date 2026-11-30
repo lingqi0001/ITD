@@ -495,6 +495,15 @@ final class TimerStore: ObservableObject {
         afterChange()
     }
 
+    /// Android's round Stop: credits what ran, then clears the stopwatch (running or not).
+    func stopwatchReset() {
+        settleStopwatch()
+        stopwatch.reset()
+        stopwatchLinks.settledMs = 0
+        stopwatchLinks.segmentStartedAt = TimerClock.nowMs()
+        afterChange()
+    }
+
     /// Lap while running, reset while stopped (Apple Clock's left button).
     func stopwatchLapOrReset() {
         if stopwatch.running { stopwatch.lap() }

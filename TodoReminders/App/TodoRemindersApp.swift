@@ -49,10 +49,12 @@ enum HomeRoute: Hashable {
     case smart(SmartListKind)
 }
 
-/// App sections. Each root view owns its own NavigationStack.
+/// App sections. Each root view owns its own NavigationStack. Tabs stay alive in a ZStack (like a
+/// TabView) but the bar is the Android-style floating chrome, so the "+" and the bar coexist.
 struct RootTabView: View {
     @EnvironmentObject private var store: ReminderStore
-    @SceneStorage("rootTab") private var tab = "reminders"
+    @StateObject private var chrome = AppChrome()
+    @SceneStorage("rootTab") private var storedTab = "reminders"
     @AppStorage("app.appearance") private var appearance = "system"
     @AppStorage("app.language") private var appLanguage = "system"
     @AppStorage("navigation.calendar") private var showCalendar = true
@@ -60,25 +62,41 @@ struct RootTabView: View {
     @AppStorage("navigation.quadrant") private var showQuadrant = true
     @AppStorage("navigation.timer") private var showTimer = true
     @State private var utility: AppUtility?
+    /// Tabs are built the first time they are opened, then kept so their state survives switching.
+    @State private var loaded: Set<AppTab> = []
 
-    var body: some View {
-        TabView(selection: $tab) {
-            HomeView()
-                .tabItem { Label("Reminders", systemImage: "checklist") }
-                .tag("reminders")
-            if showCalendar {
-                CalendarRootView().tabItem { Label("Calendar", systemImage: "calendar") }.tag("calendar")
-            }
-            if showCountdown {
-                CountdownRootView().tabItem { Label("Countdown", systemImage: "hourglass") }.tag("countdown")
-            }
-            if showQuadrant {
-                QuadrantRootView().tabItem { Label("Quadrant", systemImage: "square.grid.2x2") }.tag("quadrant")
-            }
-            if showTimer {
-                TimerRootView().tabItem { Label("Timer", systemImage: "timer") }.tag("timer")
+    /// Android order: Reminders, Calendar, Countdown, Timer, Matrix.
+    private var tabs: [AppTab] {
+        AppTab.allCases.filter { tab in
+            switch tab {
+            case .reminders: true
+            case .calendar: showCalendar
+            case .countdown: showCountdown
+            case .timer: showTimer
+            case .quadrant: showQuadrant
             }
         }
+    }
+
+    var body: some View {
+        ZStack {
+            ForEach(tabs) { tab in
+                if loaded.contains(tab) || chrome.tab == tab {
+                    let selected = chrome.tab == tab
+                    tabContent(tab)
+                        .safeAreaInset(edge: .bottom, spacing: 0) {
+                            Color.clear.frame(height: chrome.bottomReserve(for: tab))
+                        }
+                        .opacity(selected ? 1 : 0)
+                        .allowsHitTesting(selected)
+                        .accessibilityHidden(!selected)
+                        .zIndex(selected ? 1 : 0)
+                }
+            }
+        }
+        .animation(.easeInOut(duration: 0.22), value: chrome.tab)
+        .overlay { FloatingAppChrome(tabs: tabs) }
+        .environmentObject(chrome)
         .environment(\.openAppUtility, { utility = $0 })
         .environment(\.locale, selectedLocale)
         .task {
@@ -86,17 +104,35 @@ struct RootTabView: View {
                 store.toggleCompleted(reminderId)
             }
         }
+        .onAppear {
+            chrome.tab = AppTab(rawValue: storedTab) ?? .reminders
+            loaded.insert(chrome.tab)
+        }
+        .onChange(of: chrome.tab) { _, tab in
+            storedTab = tab.rawValue
+            loaded.insert(tab)
+        }
         .preferredColorScheme(appearance == "light" ? .light : (appearance == "dark" ? .dark : nil))
-        .onChange(of: showCalendar, initial: true) { _, shown in if !shown && tab == "calendar" { tab = "reminders" } }
-        .onChange(of: showCountdown, initial: true) { _, shown in if !shown && tab == "countdown" { tab = "reminders" } }
-        .onChange(of: showQuadrant, initial: true) { _, shown in if !shown && tab == "quadrant" { tab = "reminders" } }
-        .onChange(of: showTimer, initial: true) { _, shown in if !shown && tab == "timer" { tab = "reminders" } }
+        .onChange(of: tabs) { _, shown in
+            if !shown.contains(chrome.tab) { chrome.tab = .reminders }
+        }
         .sheet(item: $utility) { item in
             switch item {
             case .settings: AppSettingsSheet()
             case .sync: AppSyncSheet()
             case .timerSkin: TimerSkinSheet()
             }
+        }
+    }
+
+    @ViewBuilder
+    private func tabContent(_ tab: AppTab) -> some View {
+        switch tab {
+        case .reminders: HomeView()
+        case .calendar: CalendarRootView()
+        case .countdown: CountdownRootView()
+        case .timer: TimerRootView()
+        case .quadrant: QuadrantRootView()
         }
     }
 

@@ -21,6 +21,10 @@ struct CountdownRootView: View {
     @State private var editMode: EditMode = .inactive
     @State private var now = Date()
     @State private var width: CGFloat = 0
+    @State private var searchText = ""
+    @State private var searchPresented = false
+    @Environment(\.colorScheme) private var colorScheme
+    @Namespace private var zoom
 
     /// Columns follow the width the page actually gets (Android CountdownMinColumnWidth = 340).
     private var columns: Int { max(1, min(3, Int((width - 32) / 340))) }
@@ -52,11 +56,24 @@ struct CountdownRootView: View {
                     }
                 }
                 .navigationTitle("Countdown")
+                // Android: search opens a bar at the bottom of the screen, not under the title.
+                .bottomSearchBar(isPresented: $searchPresented, text: $searchText)
                 .toolbar { toolbarContent }
                 .navigationDestination(for: CountdownRoute.self) { route in
                     CountdownItemDetailView(route: route)
+                        .zoomDestination(id: route, in: zoom)
+                }
+                // Android: the countdown "+" is monochrome, black in light mode and white in dark.
+                .chromeAddAction(.countdown, id: "countdown", rootOnly: true,
+                                 tint: colorScheme == .dark ? .white : Color(argb: 0xFF1C1C1E),
+                                 iconTint: colorScheme == .dark ? .black : .white,
+                                 label: "New Countdown") {
+                    editorTarget = CountdownEditorTarget(item: nil)
                 }
         }
+        .chromeDepth(.countdown, pathBinding.wrappedValue.count)
+        .chromeSuppressed(.countdown, "countdown-search", searchPresented || editMode.isEditing)
+        .onChromePopToRoot(.countdown) { pathBinding.wrappedValue = [] }
         .sheet(item: $editorTarget) { target in
             CountdownItemEditor(original: target.item)
         }
@@ -104,12 +121,17 @@ struct CountdownRootView: View {
             calendars: calendarStore.calendars,
             now: now
         )
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        func matches(_ item: CountdownItem) -> Bool {
+            query.isEmpty || item.title.localizedCaseInsensitiveContains(query)
+                || item.descriptionText.localizedCaseInsensitiveContains(query)
+        }
         return Sections(
-            pinned: store.pinnedItems(),
-            pinnedImported: imported.filter { $0.item.pinned },
-            upcoming: store.upcomingItems(now: now),
-            imported: imported.filter { !$0.item.pinned },
-            ended: store.endedItems(now: now)
+            pinned: store.pinnedItems().filter(matches),
+            pinnedImported: imported.filter { $0.item.pinned && matches($0.item) },
+            upcoming: store.upcomingItems(now: now).filter(matches),
+            imported: imported.filter { !$0.item.pinned && matches($0.item) },
+            ended: store.endedItems(now: now).filter(matches)
         )
     }
 
@@ -125,7 +147,9 @@ struct CountdownRootView: View {
         }
         .overlay {
             if s.isEmpty {
-                if !store.showHidden && store.hasHiddenItems {
+                if !searchText.trimmingCharacters(in: .whitespaces).isEmpty {
+                    ContentUnavailableView.search(text: searchText)
+                } else if !store.showHidden && store.hasHiddenItems {
                     ContentUnavailableView {
                         Label("No Visible Countdowns", systemImage: "eye.slash")
                     } description: {
@@ -201,6 +225,7 @@ struct CountdownRootView: View {
             CountdownItemRow(item: item, now: now)
                 .opacity(hidden ? 0.5 : 1)
         }
+        .zoomSource(id: CountdownRoute.own(item.id), in: zoom)
         .listRowInsets(EdgeInsets())
         .listRowBackground(CountdownRowBackground(item: item, ended: ended))
         .listRowSeparator(item.imagePath != nil ? .hidden : .automatic)
@@ -236,6 +261,7 @@ struct CountdownRootView: View {
             CountdownItemRow(item: item, now: now)
                 .opacity(hidden ? 0.5 : 1)
         }
+        .zoomSource(id: CountdownRoute.imported(item.id), in: zoom)
         .listRowInsets(EdgeInsets())
         .listRowBackground(CountdownPalette.rowBackground)
         .swipeActions(edge: .leading) {
@@ -362,6 +388,12 @@ struct CountdownRootView: View {
                 .opacity(hidden ? 0.5 : 1)
         }
         .buttonStyle(.plain)
+        .zoomSource(id: {
+            switch cell {
+            case .own(let own): return CountdownRoute.own(own.id)
+            case .imported(let imp): return CountdownRoute.imported(imp.id)
+            }
+        }(), in: zoom)
         .contextMenu {
             switch cell {
             case .own(let own): ownMenu(own, hidden: hidden)
@@ -372,6 +404,7 @@ struct CountdownRootView: View {
 
     // MARK: - Toolbar
 
+    /// Android countdown pill: More, Search ("+" is the floating button).
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
@@ -382,12 +415,12 @@ struct CountdownRootView: View {
                 Menu {
                     optionsMenu
                 } label: {
-                    Label("Countdown Options", systemImage: "ellipsis.circle")
+                    Label("Countdown Options", systemImage: "ellipsis")
                 }
                 Button {
-                    editorTarget = CountdownEditorTarget(item: nil)
+                    searchPresented = true
                 } label: {
-                    Label("New Countdown", systemImage: "plus")
+                    Label("Search", systemImage: "magnifyingglass")
                 }
             }
         }

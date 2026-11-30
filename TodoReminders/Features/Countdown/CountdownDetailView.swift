@@ -62,24 +62,23 @@ struct CountdownItemDetailView: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
                 .padding(.bottom, 26)
+                .liftedCardEntrance()
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbarColorScheme(pageDark ? .dark : .light, for: .navigationBar)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Menu {
+                // Android shares the rendered card directly (text only until the image is ready).
+                if let shareImage {
+                    let image = Image(uiImage: shareImage)
+                    ShareLink(item: image, preview: SharePreview(item.title, image: image)) {
+                        Label("Share", systemImage: "square.and.arrow.up")
+                    }
+                } else {
                     ShareLink(item: CountdownFormat.shareText(for: item, now: now)) {
-                        Label("Share as Text", systemImage: "text.quote")
+                        Label("Share", systemImage: "square.and.arrow.up")
                     }
-                    if let shareImage {
-                        let image = Image(uiImage: shareImage)
-                        ShareLink(item: image, preview: SharePreview(item.title, image: image)) {
-                            Label("Share as Image", systemImage: "photo")
-                        }
-                    }
-                } label: {
-                    Label("Share", systemImage: "square.and.arrow.up")
                 }
                 Button("Details") { showInfo = true }
             }
@@ -232,7 +231,7 @@ struct CountdownDetailCard: View {
 }
 
 /// Full-bleed photo whose bottom third melts into a blurred, color-tinted band for the text.
-private struct CountdownPhotoCardBackground: View {
+struct CountdownPhotoCardBackground: View {
     let image: UIImage
     let tint: Color
 
@@ -266,7 +265,7 @@ private struct CountdownPhotoCardBackground: View {
 }
 
 /// The page behind the card: blurred photo, or the gradient's soft color blobs on #101114.
-private struct CountdownDetailBackdrop: View {
+struct CountdownDetailBackdrop: View {
     let argb: UInt32
     let cover: UIImage?
 

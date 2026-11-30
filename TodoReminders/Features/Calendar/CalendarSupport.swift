@@ -85,7 +85,12 @@ extension ReminderStore {
 // MARK: - Date math
 
 enum CalendarDateMath {
-    static var cal: Calendar { Calendar.current }
+    /// Android's calendar grids always start on Sunday (S M T W T F S), whatever the locale.
+    static var cal: Calendar {
+        var c = Calendar.current
+        c.firstWeekday = 1
+        return c
+    }
 
     static func startOfMonth(_ date: Date) -> Date {
         cal.date(from: cal.dateComponents([.year, .month], from: date)) ?? cal.startOfDay(for: date)

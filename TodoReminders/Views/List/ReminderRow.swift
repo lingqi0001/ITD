@@ -1,7 +1,9 @@
 import SwiftUI
 
-/// One reminder row, styled like Apple Reminders: completion circle, title (tap to edit inline),
-/// notes, a detail line (date, repeat, urgent, location, subtasks, list) and trailing flag + info button.
+/// One reminder row (Android UserListContent row): completion circle in a 34pt column, 17pt title
+/// with priority marks and the flag beside it, 14pt notes, a 14pt metadata line (list, date, repeat,
+/// urgent, subtasks), #tags, location, a URL pill and image thumbnails. The info button only appears
+/// while the title is being edited inline, like Android's inline edit card.
 struct ReminderRow: View {
     let ref: ReminderRef
     var showListName: Bool = false
@@ -11,6 +13,7 @@ struct ReminderRow: View {
 
     @EnvironmentObject private var store: ReminderStore
     @Environment(\.openURL) private var openURL
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var pendingCompletion = false
     @State private var feedbackTick = 0
@@ -24,101 +27,149 @@ struct ReminderRow: View {
     private var showsCompleted: Bool { reminder.completed || pendingCompletion }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .center, spacing: 0) {
             completionButton
-                .padding(.top, 1)
+                .frame(width: 34, alignment: .leading)
 
-            VStack(alignment: .leading, spacing: 3) {
-                titleView
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .center, spacing: 8) {
+                    titleView
+                    if reminder.flagged && !isEditingTitle {
+                        Image(systemName: "flag.fill")
+                            .font(.system(size: 15))
+                            .foregroundStyle(showsCompleted ? Color.secondary : Color.orange)
+                            .accessibilityLabel(Text("Flagged"))
+                    }
+                    if isEditingTitle {
+                        Button(action: onInfo) {
+                            Image(systemName: "info.circle")
+                                .font(.system(size: 20))
+                                .frame(width: 30, height: 30)
+                        }
+                        .buttonStyle(.borderless)
+                        .tint(.primary)
+                        .accessibilityLabel(Text("Show Details"))
+                    }
+                }
 
                 if !reminder.notes.isEmpty {
                     Text(reminder.notes)
-                        .font(.subheadline)
+                        .font(.system(size: 14))
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
+                        .padding(.top, 3)
                 }
 
-                if let subtitle {
-                    subtitle
-                        .font(.subheadline)
-                        .lineLimit(2)
-                }
-
-                if !trimmedURL.isEmpty {
-                    Text(trimmedURL)
-                        .font(.subheadline)
-                        .foregroundStyle(Color.accentColor)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .onTapGesture {
-                            if let linkURL { openURL(linkURL) }
-                        }
-                }
+                metadataLine
 
                 if !reminder.tags.isEmpty {
-                    Text(reminder.tags.map { "#" + $0 }.joined(separator: " "))
-                        .font(.subheadline)
-                        .foregroundStyle(.blue)
-                        .lineLimit(1)
+                    Text(reminder.tags.map { "#" + $0 }.joined(separator: "  "))
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(tagColor)
+                        .lineLimit(2)
+                        .padding(.top, 3)
                 }
-                if !reminder.imageUris.isEmpty {
-                    ScrollView(.horizontal) {
-                        HStack(spacing: 6) {
-                            ForEach(Array(reminder.imageUris.prefix(5).enumerated()), id: \.offset) { entry in
-                                if let image = ReminderAttachments.image(for: entry.element) {
-                                    Image(uiImage: image).resizable().scaledToFill()
-                                        .frame(width: 64, height: 64).clipped()
-                                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                                } else {
-                                    Image(systemName: "photo.badge.exclamationmark")
-                                        .frame(width: 64, height: 64)
-                                        .background(Color(.secondarySystemFill), in: RoundedRectangle(cornerRadius: 8))
-                                }
-                            }
-                        }
-                    }.padding(.top, 4)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
 
-            HStack(spacing: 10) {
-                if reminder.flagged {
-                    Image(systemName: "flag.fill")
-                        .foregroundStyle(.orange)
-                        .accessibilityLabel(Text("Flagged"))
+                if let locationName {
+                    Label(locationName, systemImage: "location.fill")
+                        .font(.system(size: 14))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .padding(.top, 3)
                 }
-                Button(action: onInfo) {
-                    Image(systemName: "info.circle")
-                        .imageScale(.large)
-                }
-                .buttonStyle(.borderless)
-                .tint(tint)
-                .accessibilityLabel(Text("Show Details"))
+
+                if !trimmedURL.isEmpty { urlPill.padding(.top, 6) }
+
+                if !reminder.imageUris.isEmpty { imageStrip.padding(.top, 6) }
             }
+            .padding(.top, 4)
+            .padding(.trailing, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 5)
         .sensoryFeedback(.success, trigger: feedbackTick)
         .onChange(of: titleFocused) { _, focused in
             if !focused && isEditingTitle { commitTitle() }
         }
     }
 
+    /// Android tag colour (0xFF174A7E), lifted in dark mode so it stays readable.
+    private var tagColor: Color {
+        colorScheme == .dark
+            ? Color(red: 0.45, green: 0.66, blue: 0.95)
+            : Color(red: 0x17 / 255, green: 0x4A / 255, blue: 0x7E / 255)
+    }
+
+    private var locationName: String? {
+        guard reminder.locationEnabled else { return nil }
+        let name = reminder.locationName.isEmpty ? reminder.locationPreset.title : reminder.locationName
+        return name.isEmpty ? nil : name
+    }
+
+    /// Android ReminderUrlPillChip: host name on a grey 12pt-radius pill.
+    private var urlPill: some View {
+        let host = linkURL?.host ?? trimmedURL
+        return Button {
+            if let linkURL { openURL(linkURL) }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "safari")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                Text(host)
+                    .font(.system(size: 14))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(
+                colorScheme == .dark
+                    ? Color(red: 0x2C / 255, green: 0x2C / 255, blue: 0x2E / 255)
+                    : Color(red: 0xE5 / 255, green: 0xE5 / 255, blue: 0xEA / 255),
+                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            )
+        }
+        .buttonStyle(.borderless)
+    }
+
+    /// Android ReminderImageStrip: 44 x 34 thumbnails with a 9pt radius.
+    private var imageStrip: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 6) {
+                ForEach(Array(reminder.imageUris.enumerated()), id: \.offset) { entry in
+                    ZStack {
+                        Color.secondary.opacity(0.2)
+                        if let image = ReminderAttachments.image(for: entry.element) {
+                            Image(uiImage: image).resizable().scaledToFill()
+                        }
+                    }
+                    .frame(width: 44, height: 34)
+                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+    }
+
     // MARK: - Completion
 
+    /// Android ReminderCircle: a 26pt box with an 18pt ring (grey until completed) and a 12pt fill.
     private var completionButton: some View {
         Button(action: toggleCompletion) {
             ZStack {
                 Circle()
-                    .strokeBorder(showsCompleted ? tint : tint.opacity(0.55), lineWidth: 1.5)
-                if showsCompleted {
-                    Circle()
-                        .fill(tint)
-                        .padding(4)
-                        .transition(.scale.combined(with: .opacity))
-                }
+                    .strokeBorder(showsCompleted ? tint : Color.secondary.opacity(0.65), lineWidth: 1.5)
+                    .frame(width: 18, height: 18)
+                Circle()
+                    .fill(tint)
+                    .frame(width: 12, height: 12)
+                    .scaleEffect(showsCompleted ? 1 : 0.01)
+                    .opacity(showsCompleted ? 1 : 0)
             }
-            .frame(width: 22, height: 22)
-            .contentShape(Circle())
+            .frame(width: 26, height: 26)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
         .accessibilityLabel(reminder.completed ? Text("Mark as Incomplete") : Text("Mark as Completed"))
@@ -152,6 +203,7 @@ struct ReminderRow: View {
     private var titleView: some View {
         if isEditingTitle {
             TextField("Title", text: $draftTitle)
+                .font(.system(size: 17))
                 .focused($titleFocused)
                 .submitLabel(.done)
                 .onSubmit(commitTitle)
@@ -165,10 +217,11 @@ struct ReminderRow: View {
 
     private var titleText: Text {
         let title = reminder.title.isEmpty ? String(localized: "New Reminder") : reminder.title
-        let base = Text(title).foregroundColor(showsCompleted ? .secondary : .primary)
+        let base = Text(title).font(.system(size: 17)).foregroundColor(showsCompleted ? .secondary : .primary)
         let marks = reminder.priorityLevel.marks
         guard !marks.isEmpty else { return base }
-        return Text(marks + " ").foregroundColor(showsCompleted ? .secondary : tint) + base
+        return Text(marks + " ").font(.system(size: 17, weight: .semibold))
+            .foregroundColor(showsCompleted ? .secondary : tint) + base
     }
 
     private func beginEditingTitle() {
@@ -189,33 +242,45 @@ struct ReminderRow: View {
 
     // MARK: - Detail line
 
-    private var subtitle: Text? {
-        var parts: [Text] = []
-        if showCompletedDate, let done = reminder.completedAt {
-            parts.append(Text(ReminderFormatting.completedText(done)).foregroundColor(.secondary))
+    /// Android ReminderMetadataDisplay: list name, date (red when overdue), repeat summary,
+    /// urgent alarm and "2 Subtasks" in blue, 14pt with 8pt gaps.
+    @ViewBuilder
+    private var metadataLine: some View {
+        let dueColor: Color = reminder.isOverdue && !showsCompleted ? .red : .secondary
+        let due = ReminderFormatting.dueText(reminder)
+        let repeatText: String? = reminder.repeatRule.flatMap { $0.isActive ? RepeatEngine.summary($0) : nil }
+        let completed: String? = showCompletedDate ? reminder.completedAt.map { ReminderFormatting.completedText($0) } : nil
+        let listName: String? = showListName ? list?.name : nil
+        if due != nil || repeatText != nil || reminder.urgent || !reminder.subtasks.isEmpty || listName != nil || completed != nil {
+            ReminderMetaFlow(spacing: 8) {
+                if let listName {
+                    Text(listName).foregroundStyle(.secondary)
+                }
+                if let completed {
+                    Text(completed).foregroundStyle(.secondary)
+                }
+                if let due {
+                    Text(due).foregroundStyle(dueColor)
+                }
+                if let repeatText {
+                    HStack(spacing: 4) {
+                        Image(systemName: "repeat").font(.system(size: 12))
+                        Text(repeatText)
+                    }
+                    .foregroundStyle(dueColor)
+                }
+                if reminder.urgent {
+                    Image(systemName: "alarm").font(.system(size: 13)).foregroundStyle(dueColor)
+                }
+                if !reminder.subtasks.isEmpty {
+                    Text("\(reminder.subtasks.count) Subtasks")
+                        .foregroundStyle(Color(red: 0x0A / 255, green: 0x84 / 255, blue: 1))
+                }
+            }
+            .font(.system(size: 14))
+            .lineLimit(1)
+            .padding(.top, 3)
         }
-        if let due = ReminderFormatting.dueText(reminder) {
-            parts.append(Text(due).foregroundColor(reminder.isOverdue ? .red : .secondary))
-        }
-        if reminder.repeatRule?.isActive == true {
-            parts.append(Text(Image(systemName: "repeat")).foregroundColor(.secondary))
-        }
-        if reminder.urgent {
-            parts.append(Text(Image(systemName: "alarm")).foregroundColor(.secondary))
-        }
-        let locationName = reminder.locationName.isEmpty ? reminder.locationPreset.title : reminder.locationName
-        if reminder.locationEnabled, !locationName.isEmpty {
-            parts.append((Text(Image(systemName: "location")) + Text(verbatim: " " + locationName)).foregroundColor(.secondary))
-        }
-        if !reminder.subtasks.isEmpty {
-            let done = reminder.subtasks.filter(\.completed).count
-            parts.append((Text(Image(systemName: "checklist")) + Text(verbatim: " \(done)/\(reminder.subtasks.count)")).foregroundColor(.secondary))
-        }
-        if showListName, let list {
-            parts.append(Text(list.name).foregroundColor(list.color))
-        }
-        guard let first = parts.first else { return nil }
-        return parts.dropFirst().reduce(first) { $0 + Text(verbatim: "  ") + $1 }
     }
 
     private var trimmedURL: String { reminder.url.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -225,6 +290,46 @@ struct ReminderRow: View {
         guard !s.isEmpty else { return nil }
         if let u = URL(string: s), u.scheme != nil { return u }
         return URL(string: "https://" + s)
+    }
+}
+
+/// Wrapping row for the metadata items (Android FlowRow, 8pt across, 4pt down).
+struct ReminderMetaFlow: Layout {
+    var spacing: CGFloat = 8
+    var lineSpacing: CGFloat = 4
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        var x: CGFloat = 0, y: CGFloat = 0, lineHeight: CGFloat = 0, maxX: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            let fitted = min(size.width, width)
+            if x > 0 && x + fitted > width {
+                y += lineHeight + lineSpacing
+                x = 0
+                lineHeight = 0
+            }
+            x += fitted + spacing
+            maxX = max(maxX, x - spacing)
+            lineHeight = max(lineHeight, size.height)
+        }
+        return CGSize(width: min(maxX, width), height: y + lineHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, lineHeight: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            let fitted = min(size.width, bounds.width)
+            if x > bounds.minX && x + fitted > bounds.maxX {
+                y += lineHeight + lineSpacing
+                x = bounds.minX
+                lineHeight = 0
+            }
+            view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: fitted, height: size.height))
+            x += fitted + spacing
+            lineHeight = max(lineHeight, size.height)
+        }
     }
 }
 

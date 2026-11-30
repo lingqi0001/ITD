@@ -6,9 +6,15 @@ import SwiftUI
 struct GroceryListView: View {
     let listId: String
     @EnvironmentObject private var store: ReminderStore
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
     @State private var editorMode: ReminderEditorView.Mode?
     @State private var newTitle = ""
-    @State private var showCompleted = false
+    @State private var showListInfo = false
+    @State private var showSaveTemplate = false
+    @State private var templateName = ""
+    @State private var confirmClear = false
+    @State private var confirmDeleteList = false
     @FocusState private var newItemFocused: Bool
 
     var body: some View {
@@ -44,27 +50,64 @@ struct GroceryListView: View {
 
             if !completed.isEmpty {
                 Section {
-                    Button { showCompleted.toggle() } label: {
-                        Label("\(completed.count) Completed", systemImage: showCompleted ? "chevron.down" : "chevron.right")
+                    Button { updateShowCompleted(!list.showCompleted) } label: {
+                        Label("\(completed.count) Completed", systemImage: list.showCompleted ? "chevron.down" : "chevron.right")
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
-                    if showCompleted {
+                    if list.showCompleted {
                         ForEach(completed) { reminder in itemRow(reminder, color: list.color) }
                     }
                 }
             }
         }
         .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(colorScheme == .dark ? Color.black : Color(argb: 0xFFF2F1F6))
         .navigationTitle(list.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
             ToolbarItem(placement: .topBarTrailing) {
-                Button { editorMode = .new(listId: listId, preset: nil) } label: { Image(systemName: "plus") }
+                Menu {
+                    Button { showListInfo = true } label: { Label("Show List Info", systemImage: "info.circle") }
+                    Button { updateShowCompleted(!list.showCompleted) } label: {
+                        Label(list.showCompleted ? "Hide Completed" : "Show Completed", systemImage: "eye")
+                    }
+                    Button { templateName = list.name; showSaveTemplate = true } label: { Label("Save as Template", systemImage: "doc.on.doc") }
+                    if !completed.isEmpty {
+                        Button(role: .destructive) { confirmClear = true } label: { Label("Clear Completed", systemImage: "trash") }
+                    }
+                    Button(role: .destructive) { confirmDeleteList = true } label: { Label("Delete List", systemImage: "trash") }
+                } label: { Image(systemName: "ellipsis") }
             }
         }
         .tint(list.color)
-        .sheet(item: $editorMode) { ReminderEditorView(mode: $0) })
+        .chromeAddAction(.reminders, id: "grocery-\(listId)", tint: list.color) {
+            editorMode = .new(listId: listId, preset: nil)
+        }
+        .sheet(item: $editorMode) { ReminderEditorView(mode: $0) }
+        .sheet(isPresented: $showListInfo) { ListEditorView(listId: listId) }
+        .alert("Save as Template", isPresented: $showSaveTemplate) {
+            TextField("Template Name", text: $templateName)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") { store.saveTemplate(from: listId, name: templateName) }
+                .disabled(templateName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        .confirmationDialog("Clear Completed Reminders", isPresented: $confirmClear) {
+            Button("Clear", role: .destructive) { store.deleteCompleted(in: listId) }
+            Button("Cancel", role: .cancel) {}
+        }
+        .confirmationDialog("Delete List", isPresented: $confirmDeleteList) {
+            Button("Delete List", role: .destructive) { store.deleteList(id: listId); dismiss() }
+            Button("Cancel", role: .cancel) {}
+        })
+    }
+
+    private func updateShowCompleted(_ show: Bool) {
+        guard var list = store.list(id: listId) else { return }
+        list.showCompleted = show
+        withAnimation { store.updateList(list) }
     }
 
     private func orderedCategories(in list: ReminderList) -> [GroceryCategory] {

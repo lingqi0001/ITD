@@ -3,6 +3,7 @@ import SwiftUI
 struct CustomSmartListView: View {
     let listId: String
     @EnvironmentObject private var store: ReminderStore
+    @Environment(\.colorScheme) private var colorScheme
     @State private var editorMode: ReminderEditorView.Mode?
     @State private var editFilters = false
 
@@ -18,6 +19,8 @@ struct CustomSmartListView: View {
                 }
             }
             .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(colorScheme == .dark ? Color.black : Color(argb: 0xFFF2F1F6))
             .overlay {
                 if refs.isEmpty {
                     ContentUnavailableView("No Matching Reminders", systemImage: "line.3.horizontal.decrease.circle")
@@ -27,10 +30,16 @@ struct CustomSmartListView: View {
             .navigationTitle(list.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { editFilters = true } label: { Image(systemName: "slider.horizontal.3") }
-                        .accessibilityLabel("Edit Filters")
+                    Menu {
+                        Button { editFilters = true } label: { Label("Edit Filters", systemImage: "slider.horizontal.3") }
+                    } label: { Image(systemName: "ellipsis") }
                 }
+            }
+            .tint(list.color)
+            .chromeAddAction(.reminders, id: "custom-smart-\(listId)", enabled: !store.reminderLists.isEmpty, tint: list.color) {
+                editorMode = .new(listId: nil, preset: nil)
             }
             .sheet(isPresented: $editFilters) { CustomSmartListEditor(listId: listId) }
             .sheet(item: $editorMode) { ReminderEditorView(mode: $0) }

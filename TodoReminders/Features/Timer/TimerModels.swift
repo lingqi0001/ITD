@@ -16,7 +16,7 @@ enum TimerMode: String, CaseIterable, Identifiable, Codable {
     var title: String {
         switch self {
         case .stopwatch: String(localized: "Stopwatch")
-        case .countdown: String(localized: "Timer")
+        case .countdown: String(localized: "timer.mode.countdown", defaultValue: "Timer")
         case .interval: String(localized: "Interval")
         }
     }

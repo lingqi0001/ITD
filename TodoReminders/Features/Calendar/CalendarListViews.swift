@@ -8,78 +8,84 @@ struct CalendarEventRow: View {
     @EnvironmentObject private var calendarStore: CalendarStore
     @EnvironmentObject private var timerStore: TimerStore
     @Environment(\.openURL) private var openURL
+    @Environment(\.colorScheme) private var colorScheme
 
     let occurrence: EventOccurrence
     /// Day the row is listed under (for "Starts…/Ends…" on multi-day events).
     var day: Date? = nil
     var showsDate = false
     let onDelete: (EventOccurrence) -> Void
+    /// Android "Details" (swipe + menu header): opens the event editor.
+    var onDetails: ((EventOccurrence) -> Void)? = nil
     @State private var showingTimer = false
 
     var body: some View {
         let event = occurrence.event
         let color = calendarStore.color(for: event)
         let readOnly = calendarStore.isReadOnly(event)
+        // Android CalendarEventRow: no leading circle or colour bar; 17pt title, 14pt notes, then a
+        // metadata line "● Calendar  9:00 – 10:00  ↻ Weekly  🔔  ⚑".
         NavigationLink(value: CalendarRoute.event(id: event.id, occurrenceStart: occurrence.start)) {
-            HStack(alignment: .center, spacing: 10) {
-                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                    .fill(color)
-                    .frame(width: 4)
-                    .frame(minHeight: 34)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 4) {
-                        Text(event.title.isEmpty ? String(localized: "New Event") : event.title)
-                            .font(.body)
-                            .lineLimit(2)
-                        if event.flagged {
-                            Image(systemName: "flag.fill").font(.caption).foregroundStyle(.orange)
-                        }
-                        if event.isRepeating {
-                            Image(systemName: "repeat").font(.caption2).foregroundStyle(.secondary)
-                        }
-                    }
-                    if showsDate {
-                        Text(occurrence.start.formatted(date: .abbreviated, time: .omitted))
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    if !event.location.isEmpty {
-                        Text(event.location)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(event.title.isEmpty ? String(localized: "New Event") : event.title)
+                    .font(.system(size: 17))
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                if !event.notes.isEmpty {
+                    Text(event.notes)
+                        .font(.system(size: 14))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
                 }
-                Spacer(minLength: 8)
-                timeColumn
+                metadataLine(color: color)
+                if !event.location.isEmpty {
+                    Label(event.location, systemImage: "location")
+                        .font(.system(size: 14))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
-            .padding(.vertical, 2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 4)
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
         }
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+        // Android CalendarEventRow left swipe: Details · Flag · Delete; a full swipe deletes.
+        // Read-only subscriptions have no swipe.
+        .swipeActions(edge: .trailing, allowsFullSwipe: !readOnly) {
             if !readOnly {
                 Button(role: .destructive) { onDelete(occurrence) } label: { Label("Delete", systemImage: "trash") }
                 Button { calendarStore.toggleFlag(eventId: event.id) } label: {
                     Label(event.flagged ? "Unflag" : "Flag", systemImage: event.flagged ? "flag.slash" : "flag")
                 }
-                .tint(.orange)
+                .tint(Color(argb: 0xFFFF9500))
+                if let onDetails {
+                    Button { onDetails(occurrence) } label: { Label("Details", systemImage: "info.circle") }
+                        .tint(Color(argb: colorScheme == .dark ? 0xFF46454A : 0xFF8E8E93))
+                }
             }
         }
         .contextMenu {
-            ShareLink(item: CalendarICSInterchange.document(name: event.title, events: [event]), preview: SharePreview(event.title)) {
-                Label("Share (.ics)", systemImage: "square.and.arrow.up")
-            }
-            eventTimerMenu
-            if !readOnly {
-                Button { calendarStore.toggleFlag(eventId: event.id) } label: {
-                    Label(event.flagged ? "Unflag" : "Flag", systemImage: event.flagged ? "flag.slash" : "flag")
+            // Android menu header: Details · Flag · Share (.ics) · Delete.
+            ControlGroup {
+                if let onDetails {
+                    Button { onDetails(occurrence) } label: { Label("Details", systemImage: "info.circle") }
+                }
+                if !readOnly {
+                    Button { calendarStore.toggleFlag(eventId: event.id) } label: {
+                        Label(event.flagged ? "Unflag" : "Flag", systemImage: event.flagged ? "flag.slash" : "flag")
+                    }
+                }
+                ShareLink(item: CalendarICSInterchange.document(name: event.title, events: [event]), preview: SharePreview(event.title)) {
+                    Label("Share (.ics)", systemImage: "square.and.arrow.up")
+                }
+                if !readOnly {
+                    Button(role: .destructive) { onDelete(occurrence) } label: { Label("Delete", systemImage: "trash") }
                 }
             }
+            eventTimerMenu
             if let url = CalendarEventRow.link(event.url) {
                 Button { openURL(url) } label: { Label("Open URL", systemImage: "safari") }
-            }
-            if !readOnly {
-                Divider()
-                Button(role: .destructive) { onDelete(occurrence) } label: { Label("Delete", systemImage: "trash") }
             }
         }
         .accessibilityElement(children: .combine)
@@ -106,21 +112,35 @@ struct CalendarEventRow: View {
         }
     }
 
-    @ViewBuilder
-    private var timeColumn: some View {
-        let text = EventLabels.timeRange(occurrence, on: day)
-        if occurrence.event.allDay || text == String(localized: "all-day") {
-            Text("all-day").font(.subheadline).foregroundStyle(.secondary)
-        } else if let day, !Calendar.current.isDate(occurrence.start, inSameDayAs: day) || !Calendar.current.isDate(occurrence.end, inSameDayAs: day) {
-            Text(text).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
-        } else {
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(EventLabels.time(occurrence.start)).font(.subheadline)
-                if occurrence.end > occurrence.start {
-                    Text(EventLabels.time(occurrence.end)).font(.subheadline).foregroundStyle(.secondary)
-                }
+    private func metadataLine(color: Color) -> some View {
+        let event = occurrence.event
+        let calendarName = calendarStore.calendar(id: event.calendarId)?.name ?? String(localized: "Calendar")
+        let timeText: String = {
+            if showsDate {
+                return "\(occurrence.start.formatted(date: .abbreviated, time: .omitted))  \(EventLabels.timeRange(occurrence, on: day))"
+            }
+            return EventLabels.timeRange(occurrence, on: day)
+        }()
+        return HStack(spacing: 8) {
+            HStack(spacing: 5) {
+                Circle().fill(color).frame(width: 8, height: 8)
+                Text(calendarName).lineLimit(1)
+            }
+            Text(timeText).lineLimit(1)
+            if let repeatText = EventLabels.repeatText(event.repeatRule) {
+                Label(repeatText, systemImage: "repeat")
+                    .labelStyle(.titleAndIcon)
+                    .lineLimit(1)
+            }
+            if event.alertMinutes != nil {
+                Image(systemName: "bell").font(.system(size: 13))
+            }
+            if event.flagged {
+                Image(systemName: "flag.fill").font(.system(size: 13)).foregroundStyle(.orange)
             }
         }
+        .font(.system(size: 14))
+        .foregroundStyle(.secondary)
     }
 
     /// URL from user text, adding https:// when the scheme is missing.
@@ -142,7 +162,7 @@ struct CalendarReminderRow: View {
     var body: some View {
         let r = ref.reminder
         let color = reminderStore.calendarColor(for: ref)
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Button {
                 reminderStore.toggleCompleted(r.id)
             } label: {
@@ -153,12 +173,14 @@ struct CalendarReminderRow: View {
             .buttonStyle(.plain)
             .accessibilityLabel(r.completed ? Text("Mark as incomplete") : Text("Mark as completed"))
             VStack(alignment: .leading, spacing: 2) {
+                // Android DayReminderRow: 17pt title, one 14pt line of notes.
                 Text(r.title)
+                    .font(.system(size: 17))
                     .foregroundStyle(r.completed ? .secondary : .primary)
                 if showsDate, let text = ReminderFormatting.dueText(r) {
-                    Text(text).font(.subheadline).foregroundStyle(.secondary)
+                    Text(text).font(.system(size: 14)).foregroundStyle(.secondary)
                 } else if !r.notes.isEmpty {
-                    Text(r.notes).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    Text(r.notes).font(.system(size: 14)).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             Spacer(minLength: 8)
@@ -168,13 +190,8 @@ struct CalendarReminderRow: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { sheet = .editReminder(id: r.id) }
-        .swipeActions(edge: .trailing) {
-            Button(role: .destructive) { reminderStore.deleteReminder(r.id) } label: { Label("Delete", systemImage: "trash") }
-            Button { reminderStore.toggleFlag(r.id) } label: {
-                Label(r.flagged ? "Unflag" : "Flag", systemImage: r.flagged ? "flag.slash" : "flag")
-            }
-            .tint(.orange)
-        }
+        // Android calendar reminder rows share the reminder swipe + long-press menu.
+        .reminderRowActions(ref, leading: .none) { sheet = .editReminder(id: r.id) }
     }
 }
 
@@ -277,7 +294,7 @@ struct CalendarAgendaList: View {
             ForEach(sections) { section in
                 Section {
                     ForEach(section.occurrences) { occ in
-                        CalendarEventRow(occurrence: occ, day: section.day) { pendingDelete = $0 }
+                        CalendarEventRow(occurrence: occ, day: section.day) { pendingDelete = $0 } onDetails: { sheet = .editEvent(id: $0.event.id) }
                     }
                     ForEach(section.countdowns) { item in
                         CalendarCountdownRow(item: item)
@@ -331,7 +348,7 @@ struct CalendarSearchView: View {
     @EnvironmentObject private var reminderStore: ReminderStore
 
     @SceneStorage("calendar.searchQuery") private var query = ""
-    @State private var isPresented = true
+    @Environment(\.dismiss) private var dismiss
     @State private var sheet: CalendarSheet?
     @State private var pendingDelete: EventOccurrence?
 
@@ -339,11 +356,8 @@ struct CalendarSearchView: View {
         let events = calendarStore.search(query)
         let reminders = reminderStore.search(query)
         List {
-            if query.trimmingCharacters(in: .whitespaces).isEmpty {
-                ContentUnavailableView("Search Events", systemImage: "magnifyingglass",
-                                       description: Text("Search titles, locations and notes."))
-                    .listRowBackground(Color.clear)
-            } else if events.isEmpty && reminders.isEmpty {
+            // Android shows nothing until something is typed.
+            if !query.trimmingCharacters(in: .whitespaces).isEmpty && events.isEmpty && reminders.isEmpty {
                 ContentUnavailableView.search(text: query)
                     .listRowBackground(Color.clear)
             }
@@ -351,7 +365,7 @@ struct CalendarSearchView: View {
                 Section("Events") {
                     ForEach(events) { event in
                         let occ = searchOccurrence(event)
-                        CalendarEventRow(occurrence: occ, showsDate: true) { pendingDelete = $0 }
+                        CalendarEventRow(occurrence: occ, showsDate: true) { pendingDelete = $0 } onDetails: { sheet = .editEvent(id: $0.event.id) }
                     }
                 }
             }
@@ -363,10 +377,14 @@ struct CalendarSearchView: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(Color(.systemBackground))
         .navigationTitle("Search")
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, isPresented: $isPresented, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Events and Reminders"))
+        // Android: the calendar's search is the bottom search bar; closing it leaves search.
+        .bottomSearchBar(isPresented: Binding(get: { true }, set: { if !$0 { dismiss() } }),
+                         text: $query, prompt: "Events and Reminders")
         .calendarDeleteConfirmation($pendingDelete)
         .calendarSheets($sheet)
     }

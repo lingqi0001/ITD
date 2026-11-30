@@ -11,8 +11,12 @@ struct CalendarDayView: View {
     @State private var day: Date
     @State private var sheet: CalendarSheet?
 
-    init(day: Date) {
+    /// True when shown as the calendar tab's Day mode: the tab owns the toolbar and the "+".
+    private let embedded: Bool
+
+    init(day: Date, embedded: Bool = false) {
         _day = State(initialValue: Calendar.current.startOfDay(for: day))
+        self.embedded = embedded
     }
 
     var body: some View {
@@ -28,14 +32,16 @@ struct CalendarDayView: View {
         let timedCountdowns = countdowns.filter(\.reminder.timeEnabled)
 
         VStack(spacing: 0) {
-            CalendarWeekStrip(day: $day)
-                .background(.bar)
-            Divider()
-            if !allDayOccurrences.isEmpty || !allDayReminders.isEmpty || !allDayCountdowns.isEmpty {
-                CalendarAllDayRow(occurrences: allDayOccurrences, reminders: allDayReminders,
-                                  countdowns: allDayCountdowns, sheet: $sheet)
+            // Embedded in the calendar tab, which already shows the title and the week strip.
+            if !embedded {
+                CalendarWeekStrip(day: $day)
+                    .background(.bar)
                 Divider()
             }
+            // Android always shows the column title strip above the timeline.
+            CalendarAllDayRow(day: day, occurrences: allDayOccurrences, reminders: allDayReminders,
+                              countdowns: allDayCountdowns, sheet: $sheet)
+            Divider()
             CalendarTimeline(
                 day: day,
                 occurrences: timedOccurrences,
@@ -45,9 +51,10 @@ struct CalendarDayView: View {
             )
             .id(day)
         }
-        .navigationTitle(day.formatted(.dateTime.month(.wide).year()))
+        .navigationTitle(embedded ? "" : day.formatted(.dateTime.month(.wide).year()))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if !embedded {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 NavigationLink(value: CalendarRoute.search) {
                     Image(systemName: "magnifyingglass")
@@ -81,6 +88,7 @@ struct CalendarDayView: View {
                 Spacer()
                 Color.clear.frame(width: 44, height: 1)
             }
+        }
         }
         .calendarSheets($sheet)
     }
@@ -152,6 +160,7 @@ struct CalendarAllDayRow: View {
     @EnvironmentObject private var calendarStore: CalendarStore
     @EnvironmentObject private var reminderStore: ReminderStore
 
+    var day: Date = Date()
     let occurrences: [EventOccurrence]
     let reminders: [ReminderRef]
     var countdowns: [CountdownItem] = []
@@ -159,14 +168,14 @@ struct CalendarAllDayRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
-            Text("all-day")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .frame(width: CalendarTimeline.gutter, alignment: .leading)
-                .padding(.leading, 6)
-                .padding(.top, 6)
+            Color.clear.frame(width: CalendarTimeline.gutter, height: 1)
             ScrollView {
-                VStack(spacing: 3) {
+                VStack(alignment: .leading, spacing: 4) {
+                    // Android: the column title ("Sat, Nov 29") over the all-day chips.
+                    Text(day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 5)
                     ForEach(countdowns) { item in
                         NavigationLink(value: CalendarRoute.countdown(id: item.id)) {
                             CountdownItemRow(item: item, now: Date(), height: 52)
@@ -178,13 +187,13 @@ struct CalendarAllDayRow: View {
                         let color = calendarStore.color(for: occ.event)
                         NavigationLink(value: CalendarRoute.event(id: occ.event.id, occurrenceStart: occ.start)) {
                             Text(occ.event.title)
-                                .font(.footnote.weight(.medium))
+                                .font(.system(size: 15))
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 5)
-                                .background(color.opacity(0.2), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                .background(color.opacity(0.2), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                         }
                         .buttonStyle(.plain)
                     }
@@ -195,7 +204,8 @@ struct CalendarAllDayRow: View {
                 .padding(.vertical, 4)
                 .padding(.trailing, 8)
             }
-            .frame(height: min(CGFloat(countdowns.count) * 56 + CGFloat(occurrences.count + reminders.count) * 28 + 8, 190))
+            .frame(height: min(CGFloat(countdowns.count) * 56 + CGFloat(occurrences.count + reminders.count) * 32 + 36,
+                               UIScreen.main.bounds.height * 0.3))
         }
     }
 }
@@ -232,7 +242,7 @@ struct CalendarReminderChip: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
-        .background(color.opacity(0.15), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .background(color.opacity(0.15), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .contentShape(Rectangle())
         .onTapGesture { sheet = .editReminder(id: ref.reminder.id) }
     }
@@ -297,7 +307,7 @@ struct CalendarTimeline: View {
     enum DragMode: Equatable { case move, resizeStart, resizeEnd }
 
     static let hourHeight: CGFloat = 60
-    static let gutter: CGFloat = 50
+    static let gutter: CGFloat = 54
 
     @EnvironmentObject private var calendarStore: CalendarStore
     @EnvironmentObject private var reminderStore: ReminderStore
@@ -336,6 +346,16 @@ struct CalendarTimeline: View {
                                 .onTapGesture(count: 2) { location in
                                     createEvent(atY: location.y)
                                 }
+                                // Android DayTimeline: long-pressing an empty slot creates an event there.
+                                .gesture(
+                                    LongPressGesture(minimumDuration: 0.45)
+                                        .sequenced(before: DragGesture(minimumDistance: 0))
+                                        .onEnded { value in
+                                            guard case .second(true, let drag) = value, let drag else { return }
+                                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                                            createEvent(atY: drag.location.y)
+                                        }
+                                )
                             ForEach(blocks) { block in
                                 let laneX = width / CGFloat(block.lanes) * CGFloat(block.lane)
                                 let moveX = block.id == draggingId && dragMode == .move ? dragHorizontal : 0
@@ -363,10 +383,8 @@ struct CalendarTimeline: View {
                 .padding(.vertical, 10)
             }
             .onAppear {
-                let cal = Calendar.current
-                let firstBlockHour = originalBlocks.map(\.start).min().map { $0 / 60 }
-                let hour = cal.isDateInToday(day) ? cal.component(.hour, from: Date()) - 1 : (firstBlockHour ?? 8)
-                proxy.scrollTo(min(max(hour, 0), 23), anchor: .top)
+                // Android DayTimeline scrolls to 7:00 when it opens.
+                proxy.scrollTo(7, anchor: .top)
             }
         }
     }
@@ -390,14 +408,17 @@ struct CalendarTimeline: View {
     private var hourGrid: some View {
         VStack(spacing: 0) {
             ForEach(0..<24, id: \.self) { hour in
-                HStack(alignment: .top, spacing: 4) {
+                HStack(alignment: .top, spacing: 0) {
                     Text(hourLabel(hour))
-                        .font(.caption2)
+                        .font(.system(size: 11))
                         .foregroundStyle(.secondary)
-                        .frame(width: Self.gutter - 4, alignment: .trailing)
-                        .offset(y: -7)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .padding(.leading, 4)
+                        .padding(.top, 2)
+                        .frame(width: Self.gutter, alignment: .leading)
                     VStack(spacing: 0) {
-                        Rectangle().fill(Color.secondary.opacity(0.25)).frame(height: 0.5)
+                        Rectangle().fill(Color.secondary.opacity(0.22)).frame(height: 0.5)
                         Spacer(minLength: 0)
                     }
                 }
@@ -432,15 +453,15 @@ struct CalendarTimeline: View {
     private func blockView(_ block: CalendarTimedBlock, original: CalendarTimedBlock) -> some View {
         if let occ = block.occurrence {
             let color = calendarStore.color(for: occ.event)
-            let tall = CGFloat(block.end - block.start) * perMinute >= 40
+            let tall = CGFloat(block.end - block.start) * perMinute >= 44
             let editable = !calendarStore.isReadOnly(occ.event)
             NavigationLink(value: CalendarRoute.event(id: occ.event.id, occurrenceStart: occ.start)) {
                 eventLabel(occ, block: block, color: color, tall: tall)
                     .background(color.opacity((draggingId == block.id ? 0.42 : 0.20)))
-                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .overlay {
                         if draggingId == block.id {
-                            RoundedRectangle(cornerRadius: 5).strokeBorder(color, lineWidth: 2)
+                            RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(color, lineWidth: 2)
                         }
                     }
             }
@@ -520,33 +541,36 @@ struct CalendarTimeline: View {
                 }
                 .padding(.horizontal, 5)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background(item.badgeColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 5))
+                .background(item.badgeColor.opacity(0.20), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
             .buttonStyle(.plain)
         }
     }
 
+    /// Android block text: tall blocks show a 13pt title over an 11pt time range, short ones
+    /// "9:00  Title" on one line.
     private func eventLabel(_ occ: EventOccurrence, block: CalendarTimedBlock, color: Color, tall: Bool) -> some View {
-        HStack(spacing: 0) {
-            Rectangle().fill(color).frame(width: 3)
-            VStack(alignment: .leading, spacing: 1) {
-                if tall {
-                    Text(occ.event.title).font(.caption.weight(.semibold)).lineLimit(2)
-                    if !occ.event.location.isEmpty {
-                        Text(occ.event.location).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                    Text(draggingId == block.id ? momentLabel(block) : EventLabels.timeRange(occ, on: day))
-                        .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                } else {
-                    Text("\(draggingId == block.id ? minuteTime(block.start) : EventLabels.time(occ.start))  \(occ.event.title)")
-                        .font(.caption.weight(.semibold)).lineLimit(1)
+        VStack(alignment: .leading, spacing: 1) {
+            if tall {
+                Text(occ.event.title)
+                    .font(.system(size: 13, weight: .medium))
+                    .lineLimit(1)
+                Text(draggingId == block.id ? momentLabel(block) : EventLabels.timeRange(occ, on: day))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                if !occ.event.location.isEmpty {
+                    Text(occ.event.location).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                 }
+            } else {
+                Text("\(draggingId == block.id ? minuteTime(block.start) : EventLabels.time(occ.start))  \(occ.event.title)")
+                    .font(.system(size: 13, weight: .medium))
+                    .lineLimit(1)
             }
-            .padding(.horizontal, 5)
-            .padding(.vertical, 2)
-            Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 2)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: tall ? .topLeading : .leading)
         .foregroundStyle(.primary)
     }
 

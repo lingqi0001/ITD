@@ -33,6 +33,7 @@ struct HomeSearchResults: View {
                             ReminderRow(ref: ref, showListName: false) {
                                 onInfo(ref.reminder.id)
                             }
+                            .reminderRowActions(ref, leading: .none) { onInfo(ref.reminder.id) }
                         }
                     } header: {
                         Text(group.list.name)

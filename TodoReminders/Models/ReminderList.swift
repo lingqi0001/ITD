@@ -25,6 +25,15 @@ struct ListSection: Codable, Identifiable, Equatable, Hashable {
 enum ListSortOrder: String, Codable, CaseIterable, Identifiable {
     case manual, due, created, priority, title
     var id: String { rawValue }
+    var titleKey: LocalizedStringKey {
+        switch self {
+        case .manual: "Manual"
+        case .due: "Due Date"
+        case .created: "Creation Date"
+        case .priority: "Priority"
+        case .title: "Title"
+        }
+    }
     var title: String {
         switch self {
         case .manual: String(localized: "Manual")

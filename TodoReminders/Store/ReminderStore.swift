@@ -190,8 +190,48 @@ final class ReminderStore: ObservableObject {
 
     func togglePinned(_ listId: String) {
         guard list(id: listId)?.isGroup == false else { return }
-        if pinnedListIds.contains(listId) { pinnedListIds.removeAll { $0 == listId } }
-        else { pinnedListIds.append(listId) }
+        if pinnedListIds.contains(listId) { unpinHomeList(listId) }
+        else { pinHomeList(listId) }
+    }
+
+    /// The home edit screen orders built-in cards and pinned lists together, as Android does.
+    var orderedHomeCardIds: [String] {
+        let available = SmartListKind.defaultOrder.map(\.rawValue) + pinnedListIds.map { "pinned:" + $0 }
+        var seen = Set<String>()
+        return (smartListPreferences.map(\.id) + available).filter { available.contains($0) && seen.insert($0).inserted }
+    }
+
+    func moveHomeCard(_ id: String, before target: String?) {
+        var ids = orderedHomeCardIds
+        guard ids.contains(id), target != id else { return }
+        ids.removeAll { $0 == id }
+        let index = target.flatMap { ids.firstIndex(of: $0) } ?? ids.count
+        ids.insert(id, at: index)
+        reorderSmartLists(ids)
+    }
+
+    func pinHomeList(_ id: String, before target: String? = nil) {
+        guard list(id: id)?.isGroup == false else { return }
+        if !pinnedListIds.contains(id) { pinnedListIds.append(id) }
+        moveHomeCard("pinned:" + id, before: target)
+    }
+
+    func unpinHomeList(_ id: String) {
+        pinnedListIds.removeAll { $0 == id }
+        smartListPreferences.removeAll { $0.id == "pinned:" + id }
+        persist()
+    }
+
+    func moveHomeList(_ id: String, before targetId: String?, into groupId: String?) {
+        guard let source = lists.firstIndex(where: { $0.id == id }), id != targetId else { return }
+        if let groupId, !lists.contains(where: { $0.id == groupId && $0.isGroup }) { return }
+        if lists[source].isGroup && groupId != nil { return }
+        var item = lists.remove(at: source)
+        if !item.isGroup { item.parentGroupId = groupId }
+        let destination = targetId.flatMap { target in lists.firstIndex(where: { $0.id == target }) } ?? lists.count
+        lists.insert(item, at: destination)
+        pinnedListIds.removeAll { $0 == id }
+        smartListPreferences.removeAll { $0.id == "pinned:" + id }
         persist()
     }
 
@@ -294,6 +334,22 @@ final class ReminderStore: ObservableObject {
         persist()
     }
 
+    func createHomeGroup(name: String, listIds: [String]) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let members = Set(listIds)
+        guard !name.isEmpty, !members.isEmpty else { return }
+        var group = ReminderList(name: name, icon: "folder.fill")
+        group.isGroup = true
+        let insertion = lists.firstIndex { members.contains($0.id) } ?? lists.count
+        for index in lists.indices where members.contains(lists[index].id) && !lists[index].isGroup {
+            lists[index].parentGroupId = group.id
+        }
+        lists.insert(group, at: insertion)
+        pinnedListIds.removeAll { members.contains($0) }
+        smartListPreferences.removeAll { $0.id.hasPrefix("pinned:") && members.contains(String($0.id.dropFirst(7))) }
+        persist()
+    }
+
     func saveTemplate(from listId: String, name: String) {
         guard var list = list(id: listId), !list.isGroup, !list.isSmartList else { return }
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -306,6 +362,17 @@ final class ReminderStore: ObservableObject {
 
     func deleteTemplate(_ id: String) {
         templates.removeAll { $0.id == id }
+        persist()
+    }
+
+    func moveTemplates(from source: IndexSet, to destination: Int) {
+        templates.move(fromOffsets: source, toOffset: destination)
+        persist()
+    }
+
+    func updateTemplate(_ template: ListTemplate) {
+        guard let index = templates.firstIndex(where: { $0.id == template.id }) else { return }
+        templates[index] = template
         persist()
     }
 
@@ -378,6 +445,8 @@ final class ReminderStore: ObservableObject {
             DeletedReminder(reminder: $0, deletedAt: Date(), originalListId: id)
         })
         lists.removeAll { $0.id == id }
+        pinnedListIds.removeAll { $0 == id }
+        smartListPreferences.removeAll { $0.id == "pinned:" + id }
         persist()
         NotificationScheduler.shared.cancel(Array(ids))
     }
@@ -528,6 +597,25 @@ final class ReminderStore: ObservableObject {
                 return
             }
         }
+    }
+
+    /// Android indentReminderIntoParent (swipe right on a row): the reminder becomes the last
+    /// subtask of the reminder above it, keeping its details. Reminders with subtasks stay put.
+    func indentReminder(_ childId: String, into parentId: String) {
+        guard childId != parentId,
+              let child = reminder(id: childId), let parent = reminder(id: parentId),
+              child.listId == parent.listId, child.reminder.subtasks.isEmpty,
+              let index = lists.firstIndex(where: { $0.id == child.listId }) else { return }
+        var details = child.reminder
+        details.subtasks = []
+        let sub = ReminderSubtask(id: child.reminder.id, title: child.reminder.title,
+                                  completed: child.reminder.completed, details: details)
+        lists[index].reminders.removeAll { $0.id == childId }
+        if let parentIndex = lists[index].reminders.firstIndex(where: { $0.id == parentId }) {
+            lists[index].reminders[parentIndex].subtasks.append(sub)
+        }
+        persist()
+        NotificationScheduler.shared.cancel([childId])
     }
 
     func deleteReminder(_ reminderId: String) {

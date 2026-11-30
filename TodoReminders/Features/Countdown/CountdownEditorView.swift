@@ -26,11 +26,14 @@ struct CountdownItemEditor: View {
         return out
     }()
 
-    init(original: CountdownItem?) {
+    /// `prefill` seeds a new countdown (Android "Add to Countdown → New Countdown" from a reminder).
+    init(original: CountdownItem?, prefill: CountdownItem? = nil) {
         self.original = original
         let start: CountdownItem
         if let original {
             start = original
+        } else if let prefill {
+            start = prefill
         } else {
             // New countdowns start dated tomorrow (Android NewReminderDraft for countdown mode).
             var r = Reminder(title: "")

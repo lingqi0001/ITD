@@ -2,37 +2,57 @@ import SwiftUI
 
 struct ListTemplatesView: View {
     @EnvironmentObject private var store: ReminderStore
+    @EnvironmentObject private var sharing: SharingService
     @Environment(\.dismiss) private var dismiss
     @State private var selected: ListTemplate?
     @State private var pendingDelete: ListTemplate?
     @State private var sharingTemplate: ListTemplate?
+    @State private var editingTemplate: ListTemplate?
+    @State private var editMode: EditMode = .inactive
     @State private var listName = ""
 
     var body: some View {
         NavigationStack {
             List {
                 ForEach(store.templates) { template in
-                    Button {
-                        listName = template.snapshot.name
-                        selected = template
-                    } label: {
-                        HStack(spacing: 12) {
-                            ListIconCircle(color: template.snapshot.color, systemImage: template.snapshot.icon)
-                            VStack(alignment: .leading) {
-                                Text(template.snapshot.name).foregroundStyle(.primary)
-                                Text("\(template.snapshot.reminders.count) Reminders")
-                                    .font(.caption).foregroundStyle(.secondary)
+                    HStack(spacing: 12) {
+                        Button {
+                            listName = template.snapshot.name
+                            selected = template
+                        } label: {
+                            HStack(spacing: 12) {
+                            ListIconCircle(color: template.snapshot.color, systemImage: template.snapshot.icon, size: 32)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(template.snapshot.name).foregroundStyle(.primary).lineLimit(1)
+                                if sharing.templateStates[template.id]?.isShared == true {
+                                    Text("Template Shared").font(.caption).foregroundStyle(.secondary)
+                                }
                             }
                             Spacer()
-                            Image(systemName: "plus.circle").foregroundStyle(.blue)
+                            }.contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).disabled(editMode.isEditing)
+                        if !editMode.isEditing {
+                            Menu {
+                                Button { editingTemplate = template } label: { Label("Edit Template", systemImage: "pencil") }
+                                Button { sharingTemplate = template } label: {
+                                    Label(sharing.templateStates[template.id]?.isShared == true ? "Manage Link" : "Share Template", systemImage: "square.and.arrow.up")
+                                }
+                                Button(role: .destructive) { pendingDelete = template } label: { Label("Delete Template", systemImage: "trash") }
+                            } label: { Image(systemName: "info.circle").foregroundStyle(.blue) }
+                                .accessibilityLabel("Template Info")
                         }
                     }
+                    .frame(minHeight: 44)
                     .swipeActions {
                         Button(role: .destructive) { pendingDelete = template } label: {
                             Label("Delete", systemImage: "trash")
                         }
                     }
                     .contextMenu {
+                        Button { editingTemplate = template } label: {
+                            Label("Edit Template", systemImage: "pencil")
+                        }
                         Button { sharingTemplate = template } label: {
                             Label("Share Template", systemImage: "square.and.arrow.up")
                         }
@@ -40,6 +60,15 @@ struct ListTemplatesView: View {
                             Label("Delete Template", systemImage: "trash")
                         }
                     }
+                }
+                .onMove { store.moveTemplates(from: $0, to: $1) }
+                .onDelete { offsets in
+                    if let index = offsets.first { pendingDelete = store.templates[index] }
+                }
+                if !store.templates.isEmpty && !editMode.isEditing {
+                    Text("Select a template to create a list.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                        .listRowBackground(Color.clear)
                 }
             }
             .overlay {
@@ -51,11 +80,14 @@ struct ListTemplatesView: View {
             }
             .navigationTitle("Templates")
             .sheet(item: $sharingTemplate) { TemplateShareSheet(template: $0) }
+            .sheet(item: $editingTemplate) { TemplateEditorView(template: $0) }
             .navigationBarTitleDisplayMode(.inline)
+            .environment(\.editMode, $editMode)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { EditButton().disabled(store.templates.isEmpty) }
             }
-            .alert("New List from Template", isPresented: Binding(
+            .alert("Name List", isPresented: Binding(
                 get: { selected != nil }, set: { if !$0 { selected = nil } }
             )) {
                 TextField("List Name", text: $listName)
@@ -63,7 +95,7 @@ struct ListTemplatesView: View {
                 Button("Create") {
                     if let template = selected { _ = store.createList(from: template.id, name: listName) }
                     selected = nil
-                }
+                }.disabled(listName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .confirmationDialog("Delete template?", isPresented: Binding(
                 get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }
@@ -75,6 +107,165 @@ struct ListTemplatesView: View {
                 Button("Cancel", role: .cancel) { pendingDelete = nil }
             } message: {
                 Text("Lists already created from this template will be kept.")
+            }
+        }
+    }
+}
+
+/// Edits a snapshot without changing the original list or dropping reminder fields.
+private struct TemplateEditorView: View {
+    @EnvironmentObject private var store: ReminderStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: ListTemplate
+    @State private var newTitle = ""
+    @State private var editingReminderID: String?
+    @State private var newSection = ""
+    @State private var listName = ""
+    @State private var showCreate = false
+    @State private var showDiscard = false
+    private let original: ListTemplate
+
+    init(template: ListTemplate) { original = template; _draft = State(initialValue: template) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Template") {
+                    TextField("List Name", text: $draft.snapshot.name)
+                    Picker("Color", selection: $draft.snapshot.colorArgb) {
+                        ForEach(ListPalette.colors, id: \.self) { color in
+                            Circle().fill(Color(argb: color)).frame(width: 22, height: 22).tag(color)
+                        }
+                    }
+                    Picker("Icon", selection: $draft.snapshot.icon) {
+                        ForEach(ListPalette.icons, id: \.self) { icon in
+                            Image(systemName: icon).tag(icon)
+                        }
+                    }
+                }
+                Section("Sections") {
+                    ForEach($draft.snapshot.sections) { $section in
+                        TextField("Section Name", text: $section.title)
+                    }
+                    .onDelete { offsets in
+                        let ids = Set(offsets.map { draft.snapshot.sections[$0].id })
+                        for i in draft.snapshot.reminders.indices where draft.snapshot.reminders[i].sectionId.map({ ids.contains($0) }) == true {
+                            draft.snapshot.reminders[i].sectionId = nil
+                        }
+                        draft.snapshot.sections.remove(atOffsets: offsets)
+                    }
+                    .onMove { draft.snapshot.sections.move(fromOffsets: $0, toOffset: $1) }
+                    HStack {
+                        TextField("New Section", text: $newSection)
+                        Button("Add") {
+                            let title = newSection.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if !title.isEmpty { draft.snapshot.sections.append(ListSection(title: title)); newSection = "" }
+                        }.disabled(newSection.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+                Section("Reminders") {
+                    ForEach(draft.snapshot.reminders) { reminder in
+                        Button { editingReminderID = reminder.id } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: "circle").foregroundStyle(draft.snapshot.color)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(reminder.title).foregroundStyle(.primary)
+                                    if let id = reminder.sectionId, let section = draft.snapshot.sections.first(where: { $0.id == id }) {
+                                        Text(section.title).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                                Spacer()
+                                Image(systemName: "info.circle").foregroundStyle(.blue)
+                            }
+                        }
+                    }
+                    .onDelete { draft.snapshot.reminders.remove(atOffsets: $0) }
+                    .onMove { draft.snapshot.reminders.move(fromOffsets: $0, toOffset: $1) }
+                    HStack {
+                        TextField("New Reminder", text: $newTitle)
+                        Button("Add") {
+                            let title = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if !title.isEmpty { draft.snapshot.reminders.append(Reminder(title: title)); newTitle = "" }
+                        }.disabled(newTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+                Section {
+                    Button("Create List from Template") { listName = draft.snapshot.name; showCreate = true }
+                }
+            }
+            .navigationTitle("Edit Template")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { if draft != original { showDiscard = true } else { dismiss() } } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { store.updateTemplate(draft); dismiss() }
+                        .disabled(draft.snapshot.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .interactiveDismissDisabled(draft != original)
+            .confirmationDialog("Discard Changes?", isPresented: $showDiscard) {
+                Button("Discard Changes", role: .destructive) { dismiss() }
+                Button("Keep Editing", role: .cancel) {}
+            }
+            .alert("Name List", isPresented: $showCreate) {
+                TextField("List Name", text: $listName)
+                Button("Cancel", role: .cancel) {}
+                Button("Create") { store.updateTemplate(draft); _ = store.createList(from: draft.id, name: listName); dismiss() }
+                    .disabled(listName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .sheet(isPresented: Binding(get: { editingReminderID != nil }, set: { if !$0 { editingReminderID = nil } })) {
+                if let id = editingReminderID, let index = draft.snapshot.reminders.firstIndex(where: { $0.id == id }) {
+                    TemplateReminderEditor(reminder: $draft.snapshot.reminders[index], sections: draft.snapshot.sections)
+                }
+            }
+        }
+    }
+}
+
+private struct TemplateReminderEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @Binding var reminder: Reminder
+    let sections: [ListSection]
+    @State private var draft: Reminder
+    @State private var showDiscard = false
+
+    init(reminder: Binding<Reminder>, sections: [ListSection]) {
+        _reminder = reminder
+        self.sections = sections
+        _draft = State(initialValue: reminder.wrappedValue)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Title", text: $draft.title)
+                    TextField("Notes", text: $draft.notes, axis: .vertical)
+                    TextField("URL", text: $draft.url).textInputAutocapitalization(.never).keyboardType(.URL)
+                }
+                ReminderDetailFields(draft: $draft)
+                if !sections.isEmpty {
+                    Picker("Section", selection: $draft.sectionId) {
+                        Text("None").tag(String?.none)
+                        ForEach(sections) { section in Text(section.title).tag(Optional(section.id)) }
+                    }
+                }
+                SubtasksSection(subtasks: $draft.subtasks)
+            }
+            .navigationTitle("Details").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { if draft != reminder { showDiscard = true } else { dismiss() } }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { reminder = draft; dismiss() }
+                        .disabled(draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .interactiveDismissDisabled(draft != reminder)
+            .confirmationDialog("Discard Changes?", isPresented: $showDiscard) {
+                Button("Discard Changes", role: .destructive) { dismiss() }
+                Button("Keep Editing", role: .cancel) {}
             }
         }
     }

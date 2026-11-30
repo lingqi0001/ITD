@@ -19,6 +19,30 @@ enum SmartListKind: String, CaseIterable, Identifiable, Hashable {
         }
     }
 
+    var englishTitle: String {
+        switch self {
+        case .today: "Today"
+        case .scheduled: "Scheduled"
+        case .all: "All"
+        case .flagged: "Flagged"
+        case .urgent: "Urgent"
+        case .completed: "Completed"
+        }
+    }
+
+    var cardColors: [Color] {
+        let values: [UInt32]
+        switch self {
+        case .today: values = [0xFF7AC6FC, 0xFF65B6F2, 0xFF4E9FE7]
+        case .scheduled: values = [0xFFF59C9C, 0xFFEE8486, 0xFFE36C6E]
+        case .all: values = [0xFF686D73, 0xFF575C62, 0xFF44484E]
+        case .flagged: values = [0xFFF8CA97, 0xFFF2BA81, 0xFFEAA56A]
+        case .urgent: values = [0xFFF193B4, 0xFFEB7EA3, 0xFFE1658C]
+        case .completed: values = [0xFFA8B0B7, 0xFF969EA6, 0xFF818991]
+        }
+        return values.map { Color(argb: $0) }
+    }
+
     var systemImage: String {
         switch self {
         case .today: "calendar"

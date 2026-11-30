@@ -34,6 +34,7 @@ struct IntervalModePage: View {
 @MainActor
 private struct IntervalSequenceList: View {
     @EnvironmentObject private var store: TimerStore
+    @Environment(\.zoomNamespace) private var zoom
     let onEdit: (IntervalSequence) -> Void
 
     var body: some View {
@@ -50,6 +51,7 @@ private struct IntervalSequenceList: View {
                         NavigationLink(value: seq.id) {
                             IntervalRow(seq: seq)
                         }
+                        .zoomSourceIfAvailable(id: seq.id, in: zoom)
                         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                             Button(role: .destructive) { store.deleteSequence(seq) } label: {
                                 Label("Delete", systemImage: "trash")
@@ -203,103 +205,102 @@ struct IntervalDetailView: View {
         }
     }
 
+    /// Android IntervalDetailScreen: the same lifted portrait card as a countdown, with the cover photo
+    /// (or the colour gradient and big icon), a Start pill, the total and the timeline bar.
     private func content(_ seq: IntervalSequence) -> some View {
         let timeline = seq.timeline()
         let total = timeline.totalSeconds
         let isRunning = store.interval.active && store.interval.sequence?.id == seq.id
-        return ScrollView {
-            VStack(spacing: 16) {
-                ZStack {
-                    if let cover = CountdownCoverStore.image(for: seq.imagePath, maxPixel: 800) {
-                        Image(uiImage: cover).resizable().scaledToFill()
-                        Color.black.opacity(0.4)
-                    } else {
-                        RoundedRectangle(cornerRadius: 28, style: .continuous).fill(seq.badgeColor.gradient)
-                    }
-                    VStack(spacing: 10) {
-                        Image(systemName: seq.icon)
-                            .font(.system(size: 40, weight: .semibold))
-                        Text(seq.title.isEmpty ? String(localized: "Untitled") : seq.title)
-                            .font(.title.weight(.bold))
-                            .multilineTextAlignment(.center)
-                            .lineLimit(2)
-                            .padding(.horizontal, 16)
-                    }
-                    .foregroundStyle(.white)
-                }
-                .frame(height: 190)
-                .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-
-                Button {
-                    store.startInterval(seq)
-                    TimerHaptics.tap()
-                    dismiss()
-                } label: {
-                    Label(isRunning ? LocalizedStringKey("Restart") : LocalizedStringKey("Start"), systemImage: "play.fill")
-                        .font(.headline)
-                        .padding(.horizontal, 28)
-                        .padding(.vertical, 12)
-                }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
-                .tint(seq.badgeColor)
-                .disabled(timeline.isEmpty)
-
-                Text(TimerFormat.clock(total))
-                    .font(.system(size: total >= 3600 ? 60 : 84, weight: .heavy))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-                if !seq.description.isEmpty {
-                    Text(seq.description)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                }
-                IntervalTimelineBar(segments: timeline, height: 10)
-                    .padding(.horizontal, 6)
-                HStack(spacing: 14) {
-                    ForEach(IntervalKind.allCases) { kind in
-                        HStack(spacing: 5) {
-                            Circle().fill(kind.color).frame(width: 8, height: 8)
-                            Text(kind.title).font(.footnote).foregroundStyle(.secondary)
-                        }
-                    }
+        let argb = seq.color ?? 0xFF007AFF
+        let cover = CountdownCoverStore.image(for: seq.imagePath, maxPixel: 1400)
+        let gradient = CountdownPalette.gradient(for: argb)
+        let lightCard = cover == nil && CountdownPalette.isLight(argb)
+        let textColor = lightCard ? Color(argb: 0xFF0B0F14) : Color.white
+        let pillColor: Color = {
+            if let cover { return cover.averageLuminance > 0.5 ? .black : .white }
+            return textColor == .white ? .white : .black
+        }()
+        let shape = RoundedRectangle(cornerRadius: 30, style: .continuous)
+        return ZStack {
+            CountdownDetailBackdrop(argb: argb, cover: cover)
+                .ignoresSafeArea()
+            ZStack(alignment: .bottom) {
+                if let cover {
+                    CountdownPhotoCardBackground(image: cover, tint: gradient[2])
+                } else {
+                    LinearGradient(stops: [
+                        .init(color: gradient[0], location: 0),
+                        .init(color: gradient[1], location: 0.55),
+                        .init(color: gradient[2], location: 1),
+                    ], startPoint: .top, endPoint: .bottom)
+                    Image(systemName: seq.icon)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 150, height: 150)
+                        .foregroundStyle(Color.white)
+                        .shadow(color: .black.opacity(0.28), radius: 14, y: 14)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(.bottom, 200)
+                        .accessibilityHidden(true)
                 }
                 VStack(spacing: 0) {
-                    ForEach(Array(seq.stages.enumerated()), id: \.element.id) { i, stage in
-                        if i > 0 { Divider().padding(.leading, 16) }
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text(stage.name.isEmpty ? String(localized: "Stage \(i + 1)") : stage.name)
-                                    .font(.body.weight(.semibold))
-                                Spacer()
-                                Text(TimerFormat.clock(stage.totalSeconds))
-                                    .monospacedDigit()
-                                    .foregroundStyle(.tint)
-                            }
-                            Text(stage.formula)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                                .monospacedDigit()
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
+                    Text(seq.title.isEmpty ? String(localized: "Untitled") : seq.title)
+                        .font(.system(size: 22, weight: .bold))
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                    Button {
+                        store.startInterval(seq)
+                        TimerHaptics.tap()
+                        dismiss()
+                    } label: {
+                        Label(isRunning ? LocalizedStringKey("Restart") : LocalizedStringKey("Start"), systemImage: "play.fill")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(pillColor == .white ? Color.black : Color.white)
+                            .padding(.horizontal, 24)
+                            .padding(.vertical, 12)
+                            .background(Capsule().fill(pillColor.opacity(timeline.isEmpty ? 0.45 : 1)))
                     }
+                    .buttonStyle(TimerPressStyle())
+                    .disabled(timeline.isEmpty)
+                    .padding(.top, 16)
+                    Text(TimerFormat.clock(total))
+                        .font(.system(size: total >= 3600 ? 60 : 84, weight: .heavy))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                        .padding(.top, 16)
+                    if !seq.description.isEmpty {
+                        Text(seq.description)
+                            .font(.system(size: 15))
+                            .foregroundStyle(textColor.opacity(0.55))
+                            .multilineTextAlignment(.center)
+                            .lineLimit(2)
+                            .padding(.top, 10)
+                    }
+                    IntervalTimelineBar(segments: timeline, height: 10)
+                        .padding(.horizontal, 6)
+                        .padding(.top, 14)
                 }
-                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color(uiColor: .secondarySystemGroupedBackground)))
-                Text(seq.summary)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                .foregroundStyle(textColor)
+                .padding(.horizontal, 24)
+                .padding(.bottom, 30)
             }
-            .padding(16)
+            .clipShape(shape)
+            .shadow(color: gradient[0].opacity(0.7), radius: 30)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 26)
+            .liftedCardEntrance()
         }
-        .background(Color(uiColor: .systemGroupedBackground))
-        .navigationTitle(seq.title.isEmpty ? String(localized: "Untitled") : seq.title)
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbarColorScheme(.dark, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                ShareLink(item: seq.shareText)
+                ShareLink(item: seq.shareText) {
+                    Label("Share", systemImage: "square.and.arrow.up")
+                }
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Edit") { onEdit(seq) }
@@ -308,7 +309,26 @@ struct IntervalDetailView: View {
     }
 }
 
-// MARK: - Run page
+private extension UIImage {
+    /// Average brightness of a tiny thumbnail (Android coverBundle.imageLuminance).
+    var averageLuminance: Double {
+        let size = CGSize(width: 8, height: 8)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        let small = renderer.image { _ in draw(in: CGRect(origin: .zero, size: size)) }
+        guard let cg = small.cgImage, let data = cg.dataProvider?.data,
+              let ptr = CFDataGetBytePtr(data) else { return 0.5 }
+        let bpp = cg.bitsPerPixel / 8
+        guard bpp >= 3 else { return 0.5 }
+        var sum = 0.0
+        let count = cg.width * cg.height
+        for i in 0..<count {
+            let o = i * bpp
+            sum += 0.2126 * Double(ptr[o]) + 0.7152 * Double(ptr[o + 1]) + 0.0722 * Double(ptr[o + 2])
+        }
+        return sum / Double(count) / 255
+    }
+}
+/ MARK: - Run page
 
 /// Phase colours taken from the timer skin (Android IntervalTints / intervalTintsOf): work is the skin's accent,
 /// rest its face colour (or a quiet neutral), warm-up / cool-down are softer versions of those two.
@@ -385,7 +405,16 @@ private struct IntervalRunPage: View {
                     .padding(.horizontal, 16)
                     .frame(maxWidth: .infinity)
                     .frame(height: 64)
-                    .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(seq.badgeColor.gradient))
+                    .background {
+                        if let cover = CountdownCoverStore.image(for: seq.imagePath, maxPixel: 900) {
+                            Color.clear
+                                .overlay { Image(uiImage: cover).resizable().scaledToFill() }
+                                .overlay { Color.black.opacity(0.28) }
+                                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        } else {
+                            RoundedRectangle(cornerRadius: 20, style: .continuous).fill(seq.badgeColor.gradient)
+                        }
+                    }
                     .padding(.horizontal, 24)
                     .padding(.top, 6)
             }
@@ -414,22 +443,31 @@ private struct IntervalRunPage: View {
             }
             .frame(maxWidth: 640)
             .padding(.horizontal, 24)
-            HStack(spacing: 14) {
-                TimerIconButton(icon: "stop.fill", label: "Stop") { store.intervalStop(); TimerHaptics.tap() }
-                TimerIconButton(icon: "backward.end.fill", label: "Previous", enabled: !finished) { store.intervalPrevious() }
-                Spacer()
-                TimerRoundButton(title: primaryTitle(run.status), tint: tints.work) {
-                    store.intervalPrimary()
-                    TimerHaptics.tap()
-                }
-                Spacer()
-                TimerIconButton(icon: "forward.end.fill", label: "Skip", enabled: !finished) {
-                    store.intervalSkip()
-                    TimerHaptics.tap()
-                }
-            }
+            // Android IntervalRunContent: Stop and Previous, the 148 pt primary, then Skip.
+            TimerButtons(accent: finished ? palette.accent : tints.of(kind),
+                         icon: primaryIcon(run.status), label: primaryTitle(run.status),
+                         primaryWidth: 148, roundButtons: 3,
+                         onPrimary: { store.intervalPrimary(); TimerHaptics.tap() },
+                         leading: {
+                             TimerIconButton(icon: "stop.fill", label: "Stop") { store.intervalStop(); TimerHaptics.tap() }
+                             TimerIconButton(icon: "backward.end.fill", label: "Previous", enabled: !finished) { store.intervalPrevious() }
+                         },
+                         trailing: {
+                             TimerIconButton(icon: "forward.end.fill", label: "Skip", enabled: !finished) {
+                                 store.intervalSkip()
+                                 TimerHaptics.tap()
+                             }
+                         })
             .padding(.horizontal, 20)
             .padding(.bottom, 20)
+        }
+    }
+
+    private func primaryIcon(_ status: IntervalRunStatus) -> String {
+        switch status {
+        case .finished: "arrow.counterclockwise"
+        case .running: "pause.fill"
+        default: "play.fill"
         }
     }
 

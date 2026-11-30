@@ -5,9 +5,16 @@ struct SmartListDetailView: View {
     let kind: SmartListKind
 
     @EnvironmentObject private var store: ReminderStore
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var editorMode: ReminderEditorView.Mode?
     @State private var confirmClearAll = false
+    @State private var showCompleted = false
+    @State private var selecting = false
+    @State private var selectedIds: Set<String> = []
+    @State private var confirmDeleteSelected = false
+    @State private var sortOrder: ListSortOrder = .manual
+    @State private var ascending = true
 
     private struct RowGroup: Identifiable {
         let id: String
@@ -18,13 +25,21 @@ struct SmartListDetailView: View {
 
     /// Today / Scheduled mix lists in one section, so rows name their list.
     private var showsListName: Bool { kind == .today || kind == .scheduled }
+    /// Android SmartListDetailContent right-swipe actions per smart list.
+    private var leadingSwipe: ReminderLeadingSwipe {
+        switch kind {
+        case .today, .scheduled: .reschedule
+        case .completed: .dateTimeOnly
+        case .flagged, .all, .urgent: .none
+        }
+    }
 
     var body: some View {
         let groups = makeGroups()
         let isEmpty = groups.isEmpty
 
         List {
-            Text(kind.title)
+            Text(LocalizedStringKey(kind.englishTitle))
                 .font(.largeTitle.bold())
                 .foregroundStyle(kind.tint)
                 .listRowSeparator(.hidden)
@@ -33,12 +48,19 @@ struct SmartListDetailView: View {
             ForEach(groups) { group in
                 Section {
                     ForEach(group.refs) { ref in
-                        ReminderRow(ref: ref, showListName: showsListName, showCompletedDate: kind == .completed) {
-                            editorMode = .edit(reminderId: ref.id)
+                        HStack {
+                            if selecting {
+                                Image(systemName: selectedIds.contains(ref.id) ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(selectedIds.contains(ref.id) ? Color.blue : Color.secondary)
+                            }
+                            ReminderRow(ref: ref, showListName: showsListName, showCompletedDate: kind == .completed) {
+                                editorMode = .edit(reminderId: ref.id)
+                            }
+                            .allowsHitTesting(!selecting)
+                            .reminderRowActions(ref, leading: leadingSwipe) { editorMode = .edit(reminderId: ref.id) }
                         }
-                        .reminderRowActions(ref) {
-                            editorMode = .edit(reminderId: ref.id)
-                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture { if selecting { if !selectedIds.insert(ref.id).inserted { selectedIds.remove(ref.id) } } }
                     }
                 } header: {
                     Text(group.title)
@@ -49,44 +71,81 @@ struct SmartListDetailView: View {
             }
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(colorScheme == .dark ? Color.black : Color(argb: 0xFFF2F1F6))
         .overlay {
             if isEmpty {
                 ContentUnavailableView("No Reminders", systemImage: kind.systemImage)
                     .allowsHitTesting(false)
             }
         }
-        .navigationTitle(kind.title)
+        .navigationTitle(Text(LocalizedStringKey(kind.englishTitle)))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Color.clear.frame(width: 1, height: 1)
             }
-            if kind == .completed {
-                ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .topBarTrailing) {
+                if selecting {
+                    Button("Done") { selecting = false; selectedIds.removeAll() }
+                } else {
                     Menu {
+                        Button { selecting = true; selectedIds.removeAll() } label: { Label("Select Reminders", systemImage: "checkmark.circle") }
+                        if kind != .completed {
+                            Button { showCompleted.toggle() } label: {
+                                Label(showCompleted ? "Hide Completed" : "Show Completed", systemImage: "eye")
+                            }
+                        }
+                        Menu("Sort By") {
+                            Picker("Sort By", selection: $sortOrder) {
+                                ForEach(ListSortOrder.allCases) { order in Text(order.titleKey).tag(order) }
+                            }
+                            if sortOrder != .manual { Button("Reverse Order") { ascending.toggle() } }
+                        }
+                        if kind == .completed {
                         Button(role: .destructive) {
                             confirmClearAll = true
                         } label: {
                             Label("Clear All Completed", systemImage: "trash")
                         }
+                        }
                     } label: {
-                        Text("Clear")
+                        Image(systemName: "ellipsis")
                     }
-                    .disabled(isEmpty)
-                }
-            } else {
-                ToolbarItemGroup(placement: .bottomBar) {
-                    Button {
-                        editorMode = .new(listId: nil, preset: kind)
-                    } label: {
-                        Label("New Reminder", systemImage: "plus.circle.fill")
-                            .labelStyle(.titleAndIcon)
-                            .font(.body.bold())
-                    }
-                    .tint(kind.tint)
-                    Spacer()
                 }
             }
+            if selecting {
+                ToolbarItemGroup(placement: .bottomBar) {
+                    Button("Select All") { selectedIds = Set(groups.flatMap(\.refs).map(\.id)) }
+                    Spacer()
+                    Menu {
+                        Button {
+                            for id in selectedIds where store.reminder(id: id)?.reminder.completed == false { store.toggleCompleted(id) }
+                            selectedIds.removeAll(); selecting = false
+                        } label: { Label("Mark as Completed", systemImage: "checkmark.circle") }
+                        Button {
+                            for id in selectedIds where store.reminder(id: id)?.reminder.flagged == false { store.toggleFlag(id) }
+                            selectedIds.removeAll(); selecting = false
+                        } label: { Label("Flag", systemImage: "flag") }
+                        Menu("Move to List") {
+                            ForEach(store.reminderLists) { list in
+                                Button(list.name) {
+                                    for id in selectedIds {
+                                        if let ref = store.reminder(id: id), ref.listId != list.id { store.updateReminder(ref.reminder, in: list.id) }
+                                    }
+                                    selectedIds.removeAll(); selecting = false
+                                }
+                            }
+                        }
+                    } label: { Label("Actions", systemImage: "ellipsis.circle") }
+                    .disabled(selectedIds.isEmpty)
+                    Button(role: .destructive) { confirmDeleteSelected = true } label: { Label("Delete", systemImage: "trash") }
+                        .disabled(selectedIds.isEmpty)
+                }
+            }
+        }
+        .chromeAddAction(.reminders, id: "smart-\(kind.rawValue)", enabled: kind != .completed && !selecting, tint: kind.tint) {
+            editorMode = .new(listId: nil, preset: kind)
         }
         .tint(kind.tint)
         .sheet(item: $editorMode) { mode in
@@ -105,12 +164,40 @@ struct SmartListDetailView: View {
         } message: {
             Text("Completed reminders will move to Recently Deleted.")
         }
+        .confirmationDialog("Delete selected reminders?", isPresented: $confirmDeleteSelected, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) {
+                for id in selectedIds { store.deleteReminder(id) }
+                selectedIds.removeAll(); selecting = false
+            }
+            Button("Cancel", role: .cancel) {}
+        }
     }
 
     // MARK: - Grouping
 
     private func makeGroups() -> [RowGroup] {
-        let refs = store.reminders(for: kind)
+        var refs = store.reminders(for: kind)
+        if showCompleted && kind != .completed {
+            refs += store.reminderLists.flatMap { list in
+                list.reminders.filter { reminder in
+                    guard reminder.completed else { return false }
+                    var copy = reminder; copy.completed = false
+                    return kind.matches(copy)
+                }.map { ReminderRef(listId: list.id, reminder: $0) }
+            }
+        }
+        if sortOrder != .manual {
+            refs.sort { left, right in
+                let a = left.reminder, b = right.reminder
+                switch sortOrder {
+                case .due: return ascending ? (a.dueAt ?? .distantFuture) < (b.dueAt ?? .distantFuture) : (a.dueAt ?? .distantFuture) > (b.dueAt ?? .distantFuture)
+                case .created: return ascending ? a.createdAt < b.createdAt : a.createdAt > b.createdAt
+                case .priority: return ascending ? a.priority < b.priority : a.priority > b.priority
+                case .title: return ascending ? a.title.localizedCaseInsensitiveCompare(b.title) == .orderedAscending : a.title.localizedCaseInsensitiveCompare(b.title) == .orderedDescending
+                case .manual: return false
+                }
+            }
+        }
         switch kind {
         case .today: return todayGroups(refs)
         case .scheduled: return scheduledGroups(refs)

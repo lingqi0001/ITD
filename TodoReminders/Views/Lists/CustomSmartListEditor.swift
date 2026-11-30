@@ -2,6 +2,9 @@ import SwiftUI
 
 struct CustomSmartListEditor: View {
     let listId: String?
+    var initialTag: String? = nil
+    var initialTags: [String] = []
+    var anyTag = false
     @EnvironmentObject private var store: ReminderStore
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
@@ -84,6 +87,14 @@ struct CustomSmartListEditor: View {
                     filters = list.smartFilters ?? CustomSmartFilters()
                     included = (filters.includedTags ?? []).joined(separator: ", ")
                     excluded = (filters.excludedTags ?? []).joined(separator: ", ")
+                } else if anyTag {
+                    name = String(localized: "All Tags")
+                    filters.tags = "AnyTag"
+                } else if !initialTags.isEmpty || initialTag != nil {
+                    let tags = initialTags.isEmpty ? [initialTag].compactMap { $0 } : initialTags
+                    name = tags.map { "#" + $0 }.joined(separator: ", ")
+                    filters.tags = "AllSelectedTags"
+                    included = tags.joined(separator: ", ")
                 }
             }
         }
