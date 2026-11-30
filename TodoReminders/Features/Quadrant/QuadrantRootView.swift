@@ -488,13 +488,14 @@ private struct QuadrantGlyph: View {
 
 /// Cross-root drag requires the shared Android drag context. Within this feature, Cut/Paste uses a private UIPasteboard type.
 enum QuadrantClipboard {
-    static let type = UTType("com.glasmio.quadrant.item")
+    static let typeId = "com.glasmio.quadrant.item"
     static func write(_ item: QuadrantItem, store: ReminderStore) {
-        UIPasteboard.general.setItems([[type.identifier: item.key]], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(300)])
+        UIPasteboard.general.setItems([[typeId: item.key]], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(300)])
     }
     static func read(store: ReminderStore) -> QuadrantItem? {
-        guard let key = UIPasteboard.general.pasteboardTypes?.contains(type.identifier) == true
-            ? UIPasteboard.general.string(forType: type) else { return nil }
+        guard UIPasteboard.general.contains(pasteboardTypes: [typeId]),
+              let data = UIPasteboard.general.data(forPasteboardType: typeId),
+              let key = String(data: data, encoding: .utf8) else { return nil }
         return store.quadrantItems(showCompleted: true, excludedListIds: []).first { $0.key == key }
     }
     static func clear() { UIPasteboard.general.setItems([], options: [.localOnly: true]) }

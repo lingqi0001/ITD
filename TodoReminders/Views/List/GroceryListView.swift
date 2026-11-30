@@ -23,10 +23,10 @@ struct GroceryListView: View {
                 .foregroundStyle(list.color)
                 .listRowSeparator(.hidden)
 
-            ForEach(categories) { category in
-                let reminders = list.reminders.filter { !$0.completed && category(for: $0, in: list) == category }
+            ForEach(categories) { group in
+                let reminders = list.reminders.filter { !$0.completed && category(for: $0, in: list) == group }
                 if !reminders.isEmpty {
-                    Section(category.title) {
+                    Section(group.title) {
                         ForEach(reminders) { reminder in itemRow(reminder, color: list.color) }
                     }
                 }
@@ -64,7 +64,7 @@ struct GroceryListView: View {
             }
         }
         .tint(list.color)
-        .sheet(item: $editorMode) { ReminderEditorView(mode: $0) }
+        .sheet(item: $editorMode) { ReminderEditorView(mode: $0) })
     }
 
     private func orderedCategories(in list: ReminderList) -> [GroceryCategory] {

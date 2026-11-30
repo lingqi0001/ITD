@@ -448,6 +448,7 @@ private struct TimerPresetStrip: View {
                         store.movePresets(from: IndexSet(integer: from), to: to)
                         return true
                     }
+                }
                 ForEach(recents, id: \.self) { s in
                     Button { store.setDuration(s); TimerHaptics.tick(false) } label: {
                         chip(icon: "clock.arrow.circlepath", title: TimerFormat.words(s), subtitle: String(localized: "Recent"))

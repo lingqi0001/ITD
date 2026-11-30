@@ -68,8 +68,8 @@ indirect enum BackupJSON: Codable, Equatable {
             case "\n": out += "\\n"
             case "\r": out += "\\r"
             case "\t": out += "\\t"
-            case "\b": out += "\\b"
-            case "\f": out += "\\f"
+            case "\u{08}": out += "\\b"
+            case "\u{0C}": out += "\\f"
             default:
                 if scalar.value < 0x20 { out += String(format: "\\u%04x", scalar.value) }
                 else { out.unicodeScalars.append(scalar) }

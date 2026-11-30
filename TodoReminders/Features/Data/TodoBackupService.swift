@@ -35,7 +35,7 @@ struct ImportPlan: Equatable {
 }
 
 @MainActor
-final class TodoBackupService {
+final class TodoBackupService: ObservableObject {
     let reminders: ReminderStore
     let calendar: CalendarStore
     let countdown: CountdownStore
