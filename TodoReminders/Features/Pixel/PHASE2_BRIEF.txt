@@ -1,0 +1,6 @@
+Phase 2 shared brief (parallel agents). Reference Android (read-only): C:\Users\moss\Desktop\Todo\Glasmio\todo\src\main\java\com\todo\app\
+iOS (edit): C:\Users\moss\Desktop\Todo\ITD\TodoReminders\ only. Never touch C:\Users\moss\Desktop\Todo\Glasmio\ios.
+Pixel foundation already exists: Features/Pixel/*.swift and Features/Pixel/PIXEL_KIT.md (read it first). Use \.isPixel / \.appSkin and the kit; do not redefine primitives. If you need a new shared primitive, add it in a NEW file prefixed with your area name, not in the kit files.
+Other agents edit ITD concurrently: re-read a file right before each edit, make small surgical edits, never rewrite whole existing files you did not create, put new code in new files where possible. Stay inside your area's files.
+No Swift compiler: be careful with syntax and iOS 17 APIs.
+Scope per agent: (1) make every page in your area match Android in the PIXEL skin (layout, colours, controls, fonts, backgrounds, animations); (2) also close any functional/visual gaps vs Android you find in those pages in the other skins. Report (max 12 lines): files created/edited, what is now matched, what is not.

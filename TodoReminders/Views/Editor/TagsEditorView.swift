@@ -66,6 +66,7 @@ struct TagsEditorView: View {
             }
         }
         .navigationTitle("Tags")
+        .menusPixelPage(title: "Tags")
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: input) { _, newValue in
             // A space or comma finishes the current tag, like Apple Reminders.

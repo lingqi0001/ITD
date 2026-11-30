@@ -327,6 +327,11 @@ struct CalendarNewView: View {
     @State private var name = ""
     @State private var colorArgb: UInt32 = EventCalendar.personalArgb
     @State private var eventAlerts = true
+    @State private var confirmDiscard = false
+
+    private var hasChanges: Bool {
+        !name.isEmpty || colorArgb != EventCalendar.personalArgb || !eventAlerts
+    }
 
     var body: some View {
         NavigationStack {
@@ -345,7 +350,9 @@ struct CalendarNewView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button { if hasChanges { confirmDiscard = true } else { dismiss() } } label: { Image(systemName: "xmark") }
+                        .accessibilityLabel(Text("Close"))
+                        .discardChangesPopover(isPresented: $confirmDiscard) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
@@ -357,6 +364,7 @@ struct CalendarNewView: View {
                 }
             }
         }
+        .interactiveDismissDisabled(hasChanges)
     }
 }
 
@@ -373,6 +381,11 @@ struct CalendarSubscriptionView: View {
     @State private var eventAlerts = false
     @State private var checking = false
     @State private var error: String?
+    @State private var confirmDiscard = false
+
+    private var hasChanges: Bool {
+        !url.isEmpty || !name.isEmpty || colorArgb != 0xFF34C759 || eventAlerts
+    }
 
     var body: some View {
         NavigationStack {
@@ -406,7 +419,9 @@ struct CalendarSubscriptionView: View {
             .disabled(checking)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button { if hasChanges { confirmDiscard = true } else { dismiss() } } label: { Image(systemName: "xmark") }
+                        .accessibilityLabel(Text("Close"))
+                        .discardChangesPopover(isPresented: $confirmDiscard) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if checking {
@@ -419,6 +434,7 @@ struct CalendarSubscriptionView: View {
                 }
             }
         }
+        .interactiveDismissDisabled(hasChanges || checking)
     }
 
     private func subscribe() async {

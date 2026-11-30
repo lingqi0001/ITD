@@ -34,6 +34,8 @@ struct ReminderQuickActionBar: View {
 
     @EnvironmentObject private var store: ReminderStore
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isPixel) private var isPixel
+    @PixelTheme private var px
 
     @State private var showTags = false
     @State private var showPhotoPicker = false
@@ -70,6 +72,8 @@ struct ReminderQuickActionBar: View {
             .padding(.top, 8)
             .padding(.bottom, 2)
         }
+        .contentMargins(.leading, 48, for: .scrollContent)
+        .contentMargins(.trailing, 16, for: .scrollContent)
         .sheet(isPresented: $showTags, onDismiss: { presentingSheet = false }) {
             NavigationStack {
                 TagsEditorView(tags: $tagDraft)
@@ -334,8 +338,8 @@ struct ReminderQuickActionBar: View {
             .font(.system(size: 15))
             .foregroundStyle(tint)
             .frame(width: 34, height: 34)
-            .background(InlineEditCardStyle.chip(colorScheme), in: Circle())
-            .contentShape(Circle())
+            .background { ListPixelChipShape(fill: isPixel ? px.panelShade : InlineEditCardStyle.chip(colorScheme), circle: true) }
+            .contentShape(Rectangle())
     }
 
     private func pill(_ text: String, systemImage: String) -> some View {
@@ -346,8 +350,8 @@ struct ReminderQuickActionBar: View {
         .foregroundStyle(Color.blue)
         .padding(.horizontal, 12)
         .frame(height: 32)
-        .background(InlineEditCardStyle.chip(colorScheme), in: Capsule())
-        .contentShape(Capsule())
+        .background { ListPixelChipShape(fill: isPixel ? px.panelShade : InlineEditCardStyle.chip(colorScheme), circle: false) }
+        .contentShape(Rectangle())
     }
 
     private func checkLabel(_ title: LocalizedStringKey, checked: Bool, systemImage: String? = nil) -> some View {

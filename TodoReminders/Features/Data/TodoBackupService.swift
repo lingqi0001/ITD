@@ -8,6 +8,13 @@ struct FullTodoSnapshot: Codable, Equatable {
     var mergeMap: [ImportMergeMapEntry]
 }
 
+/// Sections not yet editable on iOS are kept intact for Android round trips.
+private struct OpaqueBackupSections: Codable {
+    var deletedEvents: BackupJSON
+    var deletedCountdowns: BackupJSON
+    var preferences: [BackupPreferenceGroup]
+}
+
 enum ImportMode: String, CaseIterable, Identifiable {
     case replace, merge
     var id: String { rawValue }
@@ -50,10 +57,22 @@ final class TodoBackupService: ObservableObject {
     func capture(sourceId: String? = nil) -> FullTodoSnapshot {
         let id = sourceId ?? UserDefaults.standard.string(forKey: "todo.backup.sourceId") ?? UUID().uuidString
         UserDefaults.standard.set(id, forKey: "todo.backup.sourceId")
-        return FullTodoSnapshot(data: TodoBackupData(reminders: reminders.snapshot(), calendars: calendar.calendars,
+        var data = TodoBackupData(reminders: reminders.snapshot(), calendars: calendar.calendars,
             events: calendar.events, countdowns: countdown.items, timeLogs: timer.logs.entries,
-            intervals: timer.sequences, timerShortcuts: timer.presets, courses: courseStore.backupValue),
-            mergeMap: reminders.mergeMap)
+            intervals: timer.sequences, timerShortcuts: timer.presets, courses: courseStore.backupValue)
+        if let raw = UserDefaults.standard.data(forKey: "backup.opaqueSections"),
+           let saved = try? JSONDecoder().decode(OpaqueBackupSections.self, from: raw) {
+            data.deletedEvents = saved.deletedEvents
+            data.deletedCountdowns = saved.deletedCountdowns
+            data.preferences = saved.preferences
+        }
+        return FullTodoSnapshot(data: data, mergeMap: reminders.mergeMap)
+    }
+
+    func preserveOpaqueSections(_ data: TodoBackupData) throws {
+        let sections = OpaqueBackupSections(deletedEvents: data.deletedEvents,
+            deletedCountdowns: data.deletedCountdowns, preferences: data.preferences)
+        UserDefaults.standard.set(try JSONEncoder().encode(sections), forKey: "backup.opaqueSections")
     }
 
     func export(includeMedia: Bool = false) throws -> Data {
@@ -96,6 +115,7 @@ final class TodoBackupService: ObservableObject {
         try restoreCalendar(snapshot.data.calendars, events: snapshot.data.events)
         try restoreTimer(snapshot.data)
         restoreCourses(snapshot.data.courses)
+        try preserveOpaqueSections(snapshot.data)
     }
 
     /// Android backups without a "courses" section keep the local timetable.
@@ -105,28 +125,12 @@ final class TodoBackupService: ObservableObject {
     }
 
     private func restoreCalendar(_ calendars: [EventCalendar], events: [CalendarEvent]) throws {
-        for event in calendar.events { calendar.deleteEvent(id: event.id) }
-        for cal in calendar.calendars where !cal.isDefault { calendar.deleteCalendar(id: cal.id) }
-        for cal in calendars {
-            if calendar.calendar(id: cal.id) == nil {
-                var created = cal; created.id = UUID().uuidString
-                _ = calendar.addCalendar(name: created.name, colorArgb: created.colorArgb,
-                    eventAlerts: created.eventAlerts, subscriptionUrl: created.subscriptionUrl)
-                // addCalendar intentionally generates an id; retain imported ids by replacing through an update.
-                created.id = cal.id
-                calendar.updateCalendar(created)
-            } else { calendar.updateCalendar(cal) }
-        }
-        for event in events { calendar.saveEvent(event) }
+        calendar.restoreSnapshot(calendars: calendars, events: events)
     }
 
     private func restoreTimer(_ data: TodoBackupData) throws {
-        for sequence in timer.sequences { timer.deleteSequence(sequence) }
-        for sequence in data.intervals { timer.saveSequence(sequence) }
-        for preset in timer.presets { timer.deletePreset(preset) }
-        for preset in data.timerShortcuts { timer.savePreset(preset) }
-        let defaults = UserDefaults.standard
-        if let raw = try? JSONEncoder().encode(data.timeLogs) { defaults.set(raw, forKey: "timer.timeLogs") }
+        timer.restoreLibrary(presets: data.timerShortcuts, sequences: data.intervals)
+        timer.logs.replaceEntries(data.timeLogs)
     }
 
     func rollback(_ snapshot: FullTodoSnapshot, revision: UInt64) {
@@ -135,6 +139,7 @@ final class TodoBackupService: ObservableObject {
         try? restoreCalendar(snapshot.data.calendars, events: snapshot.data.events)
         try? restoreTimer(snapshot.data)
         restoreCourses(snapshot.data.courses)
+        try? preserveOpaqueSections(snapshot.data)
     }
 }
 

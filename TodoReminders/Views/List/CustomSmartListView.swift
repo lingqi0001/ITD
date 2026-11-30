@@ -4,6 +4,8 @@ struct CustomSmartListView: View {
     let listId: String
     @EnvironmentObject private var store: ReminderStore
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isPixel) private var isPixel
+    @PixelTheme private var px
     @State private var editorMode: ReminderEditorView.Mode?
     @State private var editFilters = false
 
@@ -11,20 +13,33 @@ struct CustomSmartListView: View {
         if let list = store.list(id: listId), list.isSmartList {
             let refs = store.customSmartReminders(for: list)
             List {
-                Text(list.name).font(.largeTitle.bold()).foregroundStyle(list.color)
-                    .listRowSeparator(.hidden)
+                Group {
+                    if isPixel {
+                        ListPixelTitle(text: list.name, color: list.color, size: 34)
+                    } else {
+                        Text(list.name).font(.largeTitle.bold()).foregroundStyle(list.color)
+                    }
+                }
+                .listRowSeparator(.hidden)
                 ForEach(refs) { ref in
                     ReminderRow(ref: ref, showListName: true) { editorMode = .edit(reminderId: ref.id) }
                         .reminderRowActions(ref) { editorMode = .edit(reminderId: ref.id) }
+                        .listRowBackground(Color.clear)
                 }
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(colorScheme == .dark ? Color.black : Color(argb: 0xFFF2F1F6))
+            .background(ListPixelPageBackground())
             .overlay {
                 if refs.isEmpty {
-                    ContentUnavailableView("No Matching Reminders", systemImage: "line.3.horizontal.decrease.circle")
-                        .allowsHitTesting(false)
+                    Group {
+                        if isPixel {
+                            ListPixelEmptyState(text: String(localized: "No Matching Reminders"))
+                        } else {
+                            ContentUnavailableView("No Matching Reminders", systemImage: "line.3.horizontal.decrease.circle")
+                        }
+                    }
+                    .allowsHitTesting(false)
                 }
             }
             .navigationTitle(list.name)

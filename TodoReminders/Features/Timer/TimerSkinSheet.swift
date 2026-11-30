@@ -6,6 +6,7 @@ struct TimerSkinSheet: View {
     @EnvironmentObject private var store: TimerStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appSkinController) private var appSkinController
     /// The faces only read the model while setting a time; previews never do.
     @State private var previewModel = TimerDialModel(initialSeconds: 25 * 60)
 
@@ -18,17 +19,18 @@ struct TimerSkinSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
-                    sectionLabel("DIAL")
+                    TimerSectionLabel(text: "DIAL", plain: String(localized: "DIAL"))
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
                         ForEach(TimerDialStyle.allCases) { s in
                             StyleCard(style: s, palette: palette, selected: s == store.style, cardColor: cardColor,
                                       dark: dark, model: previewModel) {
                                 withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { store.style = s }
+                                appSkinController?.selectForDial(s)
                                 TimerHaptics.tick(false)
                             }
                         }
                     }
-                    sectionLabel("COLOUR").padding(.top, 16)
+                    TimerSectionLabel(text: "COLOUR", plain: String(localized: "COLOUR")).padding(.top, 16)
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 4), spacing: 14) {
                         ForEach(TimerPalettes.all) { p in
                             PaletteChip(palette: p, label: p.displayName, selected: p.id == store.paletteId) {
@@ -67,6 +69,7 @@ struct TimerSkinSheet: View {
                 .animation(.easeInOut(duration: 0.25), value: isCustom)
                 .animation(.easeInOut(duration: 0.25), value: store.style)
             }
+            .timerPixelSurface()
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("Skin")
             .navigationBarTitleDisplayMode(.inline)
@@ -139,11 +142,7 @@ private struct StyleCard: View {
             }
             .padding(.vertical, 14)
             .frame(maxWidth: .infinity)
-            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(cardColor))
-            .overlay(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .strokeBorder(selected ? palette.accent : Color(uiColor: .separator), lineWidth: selected ? 2.2 : 1)
-            )
+            .modifier(TimerCardSurface(selected: selected, accent: palette.accent, cardColor: cardColor, radius: 22))
             .scaleEffect(selected ? 1 : 0.97)
             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }

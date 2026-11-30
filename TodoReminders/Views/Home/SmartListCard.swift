@@ -5,8 +5,18 @@ import UIKit
 struct HomeCardGradient: View {
     let colors: [Color]
     var centerX: CGFloat = 0.28
+    var selected = false
+    @Environment(\.isPixel) private var isPixel
 
     var body: some View {
+        if isPixel {
+            HomePixelCardSurface(colors: colors, selected: selected)
+        } else {
+            gradient
+        }
+    }
+
+    private var gradient: some View {
         GeometryReader { geometry in
             RadialGradient(
                 gradient: Gradient(stops: [
@@ -67,6 +77,7 @@ struct SmartListCard: View {
     let kind: SmartListKind
     let count: Int
     let action: () -> Void
+    @Environment(\.isPixel) private var isPixel
 
     var body: some View {
         Button(action: action) {
@@ -77,10 +88,7 @@ struct SmartListCard: View {
                         .frame(width: 28, height: 28)
                     Spacer(minLength: 4)
                     if kind.showsCount {
-                        Text(count, format: .number)
-                            .font(.system(size: 28, weight: .semibold))
-                            .contentTransition(.numericText())
-                            .lineLimit(1)
+                        HomeCountLabel(count: count)
                     }
                 }
                 Spacer(minLength: 0)
@@ -96,7 +104,7 @@ struct SmartListCard: View {
             .background { HomeCardGradient(colors: kind.cardColors) }
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(HomeCardPressStyle(pixel: isPixel))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(LocalizedStringKey(kind.englishTitle)))
         .accessibilityValue(kind.showsCount ? Text(count, format: .number) : Text(verbatim: ""))

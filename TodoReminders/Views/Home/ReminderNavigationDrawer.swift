@@ -19,6 +19,7 @@ struct ReminderNavigationDrawer: View {
                                 if kind.showsCount { Text(store.count(for: kind), format: .number).foregroundStyle(.secondary) }
                             }
                         }
+                        .homePixelPlainRow()
                     }
                 }
                 Section("My Lists") {
@@ -33,9 +34,11 @@ struct ReminderNavigationDrawer: View {
                                 listButton(list)
                             }
                         } label: { Label(group.name, systemImage: "folder.fill") }
+                        .homePixelPlainRow()
                     }
                 }
             }
+            .homePixelListChrome()
             .navigationTitle("Lists")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -50,6 +53,7 @@ struct ReminderNavigationDrawer: View {
 
     private func listButton(_ list: ReminderList) -> some View {
         Button { choose(.list(list.id)) } label: { HomeListRow(list: list) }
+            .homePixelPlainRow()
             .contextMenu {
                 if !list.isSmartList {
                     Button { store.togglePinned(list.id) } label: {

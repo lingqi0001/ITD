@@ -45,16 +45,18 @@ struct ReminderRowActions: ViewModifier {
                 Button(role: .destructive) {
                     withAnimation { store.deleteReminder(reminderId) }
                 } label: {
-                    Label("Delete", systemImage: "trash")
+                    ListPixelSwipeLabel(title: "Delete", systemImage: "trash.fill")
                 }
+                .tint(.red)
                 Button {
                     store.toggleFlag(reminderId)
                 } label: {
-                    flagLabel
+                    ListPixelSwipeLabel(title: reminder.flagged ? "Unflag" : "Flag",
+                                        systemImage: reminder.flagged ? "flag.slash.fill" : "flag.fill")
                 }
                 .tint(Color(argb: 0xFFFF9500))
                 Button(action: onDetails) {
-                    Label("Details", systemImage: "info.circle")
+                    ListPixelSwipeLabel(title: "Details", systemImage: "info.circle")
                 }
                 .tint(Color(argb: colorScheme == .dark ? 0xFF46454A : 0xFF8E8E93))
             }
@@ -82,17 +84,17 @@ struct ReminderRowActions: ViewModifier {
                 Button {
                     withAnimation { store.indentReminder(reminderId, into: indentParentId) }
                 } label: {
-                    Label("Indent", systemImage: "increase.indent")
+                    ListPixelSwipeLabel(title: "Indent", systemImage: "increase.indent")
                 }
                 .tint(Color(argb: colorScheme == .dark ? 0xFFAC8E68 : 0xFFA2845E))
             }
         case .reschedule:
             Button { reschedule(to: Self.tomorrow()) } label: {
-                Label("Tomorrow", systemImage: "sunrise")
+                ListPixelSwipeLabel(title: "Tomorrow", systemImage: "sunrise")
             }
             .tint(Color(argb: 0xFF2855A5))
             Button { reschedule(to: Self.thisWeekend()) } label: {
-                Label("This Weekend", systemImage: "sofa")
+                ListPixelSwipeLabel(title: "This Weekend", systemImage: "sofa")
             }
             .tint(Color(argb: 0xFF5CA4FA))
             dateTimeButton
@@ -103,7 +105,7 @@ struct ReminderRowActions: ViewModifier {
 
     private var dateTimeButton: some View {
         Button { showingDateTime = true } label: {
-            Label("Date & Time", systemImage: "calendar.badge.clock")
+            ListPixelSwipeLabel(title: "Date & Time", systemImage: "calendar.badge.clock")
         }
         .tint(Color(argb: colorScheme == .dark ? 0xFF636366 : 0xFFAEAEB2))
     }
@@ -119,7 +121,7 @@ struct ReminderRowActions: ViewModifier {
             Button(role: .destructive) {
                 withAnimation { store.deleteReminder(reminderId) }
             } label: {
-                Label("Delete", systemImage: "trash")
+                Label("Delete", systemImage: "trash").foregroundStyle(.red)
             }
         }
 
@@ -411,6 +413,7 @@ struct ReminderDateTimeSheet: View {
                 }
             }
             .navigationTitle("Date & Time")
+            .menusPixelPage(title: "Date & Time")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

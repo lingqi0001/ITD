@@ -59,6 +59,7 @@ struct RepeatPickerView: View {
             }
         }
         .navigationTitle("Repeat")
+        .menusPixelPage(title: "Repeat")
         .navigationBarTitleDisplayMode(.inline)
     }
 

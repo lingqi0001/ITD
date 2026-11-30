@@ -70,6 +70,7 @@ struct CustomRepeatView: View {
             }
         }
         .navigationTitle("Custom")
+        .menusPixelPage(title: "Custom")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: load)
         .onChange(of: work) { _, newValue in

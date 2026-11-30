@@ -8,6 +8,8 @@ struct GroceryListView: View {
     @EnvironmentObject private var store: ReminderStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isPixel) private var isPixel
+    @PixelTheme private var px
     @State private var editorMode: ReminderEditorView.Mode?
     @State private var newTitle = ""
     @State private var showListInfo = false
@@ -24,23 +26,39 @@ struct GroceryListView: View {
         let categories = orderedCategories(in: list)
         let completed = list.reminders.filter(\.completed)
         return AnyView(List {
-            Text(list.name)
-                .font(.largeTitle.bold())
-                .foregroundStyle(list.color)
-                .listRowSeparator(.hidden)
+            Group {
+                if isPixel {
+                    ListPixelTitle(text: list.name, color: list.color, size: 34)
+                } else {
+                    Text(list.name)
+                        .font(.largeTitle.bold())
+                        .foregroundStyle(list.color)
+                }
+            }
+            .listRowSeparator(.hidden)
 
             ForEach(categories) { group in
                 let reminders = list.reminders.filter { !$0.completed && category(for: $0, in: list) == group }
                 if !reminders.isEmpty {
-                    Section(group.title) {
+                    Section {
                         ForEach(reminders) { reminder in itemRow(reminder, color: list.color) }
+                    } header: {
+                        if isPixel {
+                            ListPixelHeader(text: group.title, color: px.ink, size: 20).textCase(nil)
+                        } else {
+                            Text(group.title)
+                        }
                     }
                 }
             }
 
             Section {
                 HStack(spacing: 12) {
-                    Circle().strokeBorder(Color(uiColor: .systemGray3), lineWidth: 1.5).frame(width: 22, height: 22)
+                    if isPixel {
+                        PixelCheckBox(isOn: false, ring: px.inkDim, dotted: true)
+                    } else {
+                        Circle().strokeBorder(Color(uiColor: .systemGray3), lineWidth: 1.5).frame(width: 22, height: 22)
+                    }
                     TextField("New Reminder", text: $newTitle)
                         .focused($newItemFocused)
                         .submitLabel(.done)
@@ -51,8 +69,15 @@ struct GroceryListView: View {
             if !completed.isEmpty {
                 Section {
                     Button { updateShowCompleted(!list.showCompleted) } label: {
-                        Label("\(completed.count) Completed", systemImage: list.showCompleted ? "chevron.down" : "chevron.right")
-                            .foregroundStyle(.secondary)
+                        if isPixel {
+                            HStack(spacing: 6) {
+                                PixelSymbol(list.showCompleted ? "chevron.down" : "chevron.right", color: px.inkDim, rows: 9, cell: 1.5)
+                                PixelText(String(localized: "\(completed.count) Completed"), color: px.inkDim, rows: 10, cell: 1.5)
+                            }
+                        } else {
+                            Label("\(completed.count) Completed", systemImage: list.showCompleted ? "chevron.down" : "chevron.right")
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     .buttonStyle(.plain)
                     if list.showCompleted {
@@ -63,7 +88,7 @@ struct GroceryListView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(colorScheme == .dark ? Color.black : Color(argb: 0xFFF2F1F6))
+        .background(ListPixelPageBackground())
         .navigationTitle(list.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -76,9 +101,9 @@ struct GroceryListView: View {
                     }
                     Button { templateName = list.name; showSaveTemplate = true } label: { Label("Save as Template", systemImage: "doc.on.doc") }
                     if !completed.isEmpty {
-                        Button(role: .destructive) { confirmClear = true } label: { Label("Clear Completed", systemImage: "trash") }
+                        Button(role: .destructive) { confirmClear = true } label: { Label("Clear Completed", systemImage: "trash").foregroundStyle(.red) }
                     }
-                    Button(role: .destructive) { confirmDeleteList = true } label: { Label("Delete List", systemImage: "trash") }
+                    Button(role: .destructive) { confirmDeleteList = true } label: { Label("Delete List", systemImage: "trash").foregroundStyle(.red) }
                 } label: { Image(systemName: "ellipsis") }
             }
         }
@@ -129,9 +154,13 @@ struct GroceryListView: View {
     private func itemRow(_ reminder: Reminder, color: Color) -> some View {
         HStack(spacing: 12) {
             Button { withAnimation { store.toggleCompleted(reminder.id) } } label: {
-                Image(systemName: reminder.completed ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(reminder.completed ? color : Color.secondary)
-                    .font(.title3)
+                if isPixel {
+                    PixelCheckBox(isOn: reminder.completed, ring: reminder.completed ? color : px.inkDim.opacity(0.65), fill: color)
+                } else {
+                    Image(systemName: reminder.completed ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(reminder.completed ? color : Color.secondary)
+                        .font(.title3)
+                }
             }
             .buttonStyle(.plain)
             .accessibilityLabel(reminder.completed ? "Mark as Incomplete" : "Mark as Completed")
@@ -147,13 +176,15 @@ struct GroceryListView: View {
             .buttonStyle(.plain)
         }
         .contentShape(Rectangle())
+        .listRowBackground(Color.clear)
+        .listPixelRowRule(inset: 34)
         .contextMenu {
             Button("Edit") { editorMode = .edit(reminderId: reminder.id) }
             Button { withAnimation { store.moveGroceryReminderToSuggested(reminder.id, in: listId) } } label: {
                 Label("Move to Suggested Category", systemImage: "sparkles")
             }
         }
-        .swipeActions { Button(role: .destructive) { store.deleteReminder(reminder.id) } label: { Label("Delete", systemImage: "trash") } }
+        .swipeActions { Button(role: .destructive) { store.deleteReminder(reminder.id) } label: { ListPixelSwipeLabel(title: "Delete", systemImage: "trash.fill") }.tint(.red) }
     }
 
     private func addItem() {

@@ -7,6 +7,8 @@ struct ListDetailView: View {
     @EnvironmentObject private var store: ReminderStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isPixel) private var isPixel
+    @PixelTheme private var px
 
     @State private var editorMode: ReminderEditorView.Mode?
     @State private var showListInfo = false
@@ -65,10 +67,7 @@ struct ListDetailView: View {
 
         let base = List {
             // Android list header: 34pt extra-bold in the list colour.
-            Text(list.name)
-                .font(.system(size: 34, weight: .heavy))
-                .foregroundStyle(list.color)
-                .lineLimit(2)
+            ListPixelTitle(text: list.name, color: list.color, size: 34)
                 .listRowSeparator(.hidden)
                 .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 4, trailing: 20))
 
@@ -85,12 +84,10 @@ struct ListDetailView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(colorScheme == .dark ? Color.black : Color(argb: 0xFFF2F1F6))
+        .background(ListPixelPageBackground())
         .overlay {
             if isEmpty {
-                Text("No Reminders")
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
+                ListPixelEmptyState(text: String(localized: "No Reminders"))
                     .allowsHitTesting(false)
             }
         }
@@ -141,7 +138,7 @@ struct ListDetailView: View {
                         }
                     }
                     Button(role: .destructive) { confirmDeleteSelection = true } label: {
-                        Label("Delete", systemImage: "trash")
+                        Label("Delete", systemImage: "trash").foregroundStyle(.red)
                     }
                 } label: { Label("Actions", systemImage: "ellipsis.circle") }
                 .disabled(selectedIds.isEmpty)
@@ -220,17 +217,18 @@ struct ListDetailView: View {
 
     private func completedBar(_ list: ReminderList, count: Int) -> some View {
         HStack(spacing: 6) {
-            Text("\(count) Completed")
-                .foregroundStyle(.secondary)
-            Text(verbatim: "·")
-                .foregroundStyle(.secondary)
-            Button("Clear") { confirmClearCompleted = true }
-                .buttonStyle(.borderless)
+            ListPixelLabel(text: String(localized: "\(count) Completed"), color: isPixel ? px.inkDim : .secondary)
+            ListPixelLabel(text: "·", color: isPixel ? px.inkDim : .secondary)
+            Button { confirmClearCompleted = true } label: {
+                ListPixelLabel(text: String(localized: "Clear"), color: isPixel ? px.accent : .accentColor)
+            }
+            .buttonStyle(.borderless)
             Spacer()
             Button {
                 setShowCompleted(!list.showCompleted)
             } label: {
-                if list.showCompleted { Text("Hide") } else { Text("Show") }
+                ListPixelLabel(text: list.showCompleted ? String(localized: "Hide") : String(localized: "Show"),
+                               color: isPixel ? px.accent : .accentColor)
             }
             .buttonStyle(.borderless)
         }
@@ -267,8 +265,12 @@ struct ListDetailView: View {
                         if selectedIds.contains(r.id) { selectedIds.remove(r.id) } else { selectedIds.insert(r.id) }
                     } label: {
                         HStack(spacing: 12) {
-                            Image(systemName: selectedIds.contains(r.id) ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(selectedIds.contains(r.id) ? list.color : Color.secondary)
+                            if isPixel {
+                                PixelCheckBox(isOn: selectedIds.contains(r.id), ring: selectedIds.contains(r.id) ? list.color : px.inkDim, fill: list.color)
+                            } else {
+                                Image(systemName: selectedIds.contains(r.id) ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(selectedIds.contains(r.id) ? list.color : Color.secondary)
+                            }
                             Text(r.title).foregroundStyle(.primary)
                             Spacer()
                         }.contentShape(Rectangle())
@@ -282,6 +284,7 @@ struct ListDetailView: View {
                     }
                 }
             }
+            .listRowBackground(Color.clear)
             .onMove(perform: selecting ? nil : moveHandler(list, reminders: reminders))
 
             if !selecting { newReminderRow(list, sectionId: section?.id) }
@@ -293,17 +296,21 @@ struct ListDetailView: View {
         if let section {
             HStack {
                 // Android section header: 21pt bold in the primary colour; tapping folds it.
-                Text(section.title)
-                    .font(.system(size: 21, weight: .bold))
-                    .foregroundStyle(.primary)
+                ListPixelHeader(text: section.title, color: isPixel ? px.ink : .primary, size: 21)
                 Spacer()
                 Button {
                     toggleCollapsed(section.id)
                 } label: {
-                    Image(systemName: "chevron.right")
-                        .font(.subheadline.bold())
-                        .rotationEffect(.degrees(section.collapsed ? 0 : 90))
-                        .foregroundStyle(.secondary)
+                    Group {
+                        if isPixel {
+                            PixelSymbol("chevron.right", color: px.inkDim, rows: 9, cell: 1.5)
+                        } else {
+                            Image(systemName: "chevron.right")
+                                .font(.subheadline.bold())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .rotationEffect(.degrees(section.collapsed ? 0 : 90))
                 }
                 .buttonStyle(.borderless)
                 .accessibilityLabel(section.collapsed ? Text("Expand Section") : Text("Collapse Section"))
@@ -320,13 +327,11 @@ struct ListDetailView: View {
                 Button(role: .destructive) {
                     withAnimation { store.deleteSection(section.id, in: listId) }
                 } label: {
-                    Label("Delete Section", systemImage: "trash")
+                    Label("Delete Section", systemImage: "trash").foregroundStyle(.red)
                 }
             }
         } else {
-            Text("Others")
-                .font(.system(size: 21, weight: .bold))
-                .foregroundStyle(.secondary)
+            ListPixelHeader(text: String(localized: "Others"), color: isPixel ? px.inkDim : .secondary, size: 21)
                 .textCase(nil)
         }
     }
@@ -334,9 +339,13 @@ struct ListDetailView: View {
     private func newReminderRow(_ list: ReminderList, sectionId: String?) -> some View {
         let key = sectionId ?? Self.othersKey
         return HStack(spacing: 12) {
-            Circle()
-                .strokeBorder(Color(uiColor: .systemGray3), lineWidth: 1.5)
-                .frame(width: 22, height: 22)
+            if isPixel {
+                PixelCheckBox(isOn: false, ring: px.inkDim, dotted: true)
+            } else {
+                Circle()
+                    .strokeBorder(Color(uiColor: .systemGray3), lineWidth: 1.5)
+                    .frame(width: 22, height: 22)
+            }
             TextField("New Reminder", text: newTitleBinding(key))
                 .focused($focusedNewRow, equals: key)
                 .submitLabel(.next)
@@ -416,7 +425,7 @@ struct ListDetailView: View {
             Button(role: .destructive) {
                 confirmDeleteList = true
             } label: {
-                Label("Delete List", systemImage: "trash")
+                Label("Delete List", systemImage: "trash").foregroundStyle(.red)
             }
         } label: {
             Image(systemName: "ellipsis")

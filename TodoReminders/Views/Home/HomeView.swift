@@ -7,6 +7,8 @@ struct HomeView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.openAppUtility) private var openUtility
+    @Environment(\.isPixel) private var isPixel
+    @State private var expandedGroups: Set<String> = []
 
     @State private var path: [HomeRoute] = []
     @State private var searchText = ""
@@ -23,6 +25,9 @@ struct HomeView: View {
     @State private var newGroupMembers: [String] = []
     @State private var homeWidth: CGFloat = 390
     @AppStorage("home.tagsExpanded") private var tagsExpanded = true
+    @AppStorage("home.sidebarMode") private var sidebarMode = false
+    @Environment(\.appUtilityDestination) private var utilityDestination
+    @State private var effectiveSidebarMode = UserDefaults.standard.bool(forKey: "home.sidebarMode")
 
     private enum HomeSheet: Identifiable {
         case newReminder
@@ -78,8 +83,24 @@ struct HomeView: View {
     }
 
     var body: some View {
+        Group {
+            if effectiveSidebarMode || horizontalSizeClass == .regular {
+                SidebarHomeView()
+            } else {
+                standardHome
+            }
+        }
+        .onChange(of: sidebarMode) { _, enabled in
+            if utilityDestination.wrappedValue == nil { effectiveSidebarMode = enabled }
+        }
+        .onChange(of: utilityDestination.wrappedValue) { _, destination in
+            if destination == nil { effectiveSidebarMode = sidebarMode }
+        }
+    }
+
+    private var standardHome: some View {
         NavigationStack(path: $path) {
-            Group {
+            ZStack {
                 if isSearching {
                     HomeSearchResults(query: searchText) { reminderId in
                         sheet = .editReminder(reminderId)
@@ -89,7 +110,9 @@ struct HomeView: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(colorScheme == .dark ? Color.black : Color(argb: 0xFFF2F1F6))
+            .background {
+                if isPixel { HomePixelTrack() } else { colorScheme == .dark ? Color.black : Color(argb: 0xFFF2F1F6) }
+            }
             .background {
                 GeometryReader { geometry in
                     Color.clear.onAppear { homeWidth = geometry.size.width }
@@ -97,6 +120,7 @@ struct HomeView: View {
                 }
             }
             .navigationTitle("Lists")
+            .appUtilityNavigation()
             .navigationBarTitleDisplayMode(.inline)
             // Android: search opens a bar at the bottom of the screen, not under the title.
             .bottomSearchBar(isPresented: $searchPresented, text: $searchText)
@@ -113,6 +137,7 @@ struct HomeView: View {
                         ListDetailView(listId: id)
                     }
                 case .smart(let kind): SmartListDetailView(kind: kind)
+                case .group(let id): SidebarGroupView(groupId: id) { path.append(.list($0)) }
                 }
             }
         }
@@ -153,8 +178,7 @@ struct HomeView: View {
                                 HStack(alignment: .top) {
                                     Image(systemName: list.icon).font(.system(size: 25, weight: .semibold))
                                     Spacer(minLength: 4)
-                                    Text(list.isSmartList ? store.customSmartReminders(for: list).count : list.incompleteCount, format: .number)
-                                        .font(.system(size: 28, weight: .semibold))
+                                    HomeCountLabel(count: list.isSmartList ? store.customSmartReminders(for: list).count : list.incompleteCount)
                                 }
                                 Spacer(minLength: 0)
                                 Text(list.name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
@@ -163,7 +187,7 @@ struct HomeView: View {
                             .foregroundStyle(.white)
                             .background { HomeCardGradient(colors: palette.colors, centerX: palette.centerX) }
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(HomeCardPressStyle(pixel: isPixel))
                         .contextMenu {
                             Button { sheet = list.isSmartList ? .smartListEditor(list.id) : .listInfo(list.id) } label: {
                                 Label("Show List Info", systemImage: "info.circle")
@@ -172,20 +196,24 @@ struct HomeView: View {
                                 Label("Unpin List", systemImage: "pin.slash.fill")
                             }
                             Button(role: .destructive) { pendingDelete = list } label: {
-                                Label("Delete List", systemImage: "trash")
+                                Label("Delete List", systemImage: "trash").foregroundStyle(.red)
                             }
                         }
                         }
                     }
                 }
-                .listRowInsets(EdgeInsets())
+                .listRowInsets(isPixel ? EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20) : EdgeInsets())
                 .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             }
 
+                if isPixel {
+                    pixelListsSection
+                } else {
                 Section {
                     ForEach(editableLists.filter { item in item.parentGroupId == nil || !groups.contains { $0.id == item.parentGroupId } }) { item in
                         if item.isGroup {
-                            DisclosureGroup {
+                            DisclosureGroup(isExpanded: expandedBinding(item.id)) {
                                 ForEach(userLists.filter { $0.parentGroupId == item.id && !store.pinnedListIds.contains($0.id) }) { list in
                                     listRow(list)
                                 }
@@ -201,7 +229,7 @@ struct HomeView: View {
                             }
                             .contextMenu {
                                 Button(role: .destructive) { pendingGroupDelete = item } label: {
-                                    Label("Delete Group", systemImage: "trash")
+                                    Label("Delete Group", systemImage: "trash").foregroundStyle(.red)
                                 }
                             }
                             .onDrag { draggingHomeItem = "list:" + item.id; return NSItemProvider(object: ("list:" + item.id) as NSString) }
@@ -227,7 +255,10 @@ struct HomeView: View {
                     Text("My Lists").font(.system(size: 22, weight: .bold))
                         .foregroundStyle(.primary).textCase(nil)
                 }
-            if !store.allTags.isEmpty {
+                }
+            if !store.allTags.isEmpty && isPixel {
+                pixelTagsSection
+            } else if !store.allTags.isEmpty {
                 // Android home: a collapsible "Tags" header over a card of pill chips.
                 Section {
                     if tagsExpanded {
@@ -260,8 +291,19 @@ struct HomeView: View {
             }
             }
         }
-        .listStyle(.insetGrouped)
+        .homeListStyle(pixel: isPixel)
+        .safeAreaPadding(.bottom, searchPresented ? 72 : 0)
         .listSectionSpacing(24)
+        .onChange(of: hoveredListId) { _, id in
+            // Android: hovering a dragged list over a group opens it.
+            guard let id, groups.contains(where: { $0.id == id }) else { return }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                if hoveredListId == id {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) { _ = expandedGroups.insert(id) }
+                }
+            }
+        }
         .alert("New Group", isPresented: $showNewGroup) {
             TextField("Group Name", text: $groupName)
             Button("Cancel", role: .cancel) { groupName = ""; newGroupMembers = [] }
@@ -319,6 +361,12 @@ struct HomeView: View {
         }
     }
 
+    private var editSmartIds: [String] {
+        store.orderedHomeCardIds.filter { id in
+            SmartListKind(rawValue: id) != nil || (id.hasPrefix("pinned:") && store.list(id: String(id.dropFirst(7))) != nil)
+        }
+    }
+
     private var editSmartSection: some View {
         Section {
             ForEach(store.orderedHomeCardIds, id: \.self) { id in
@@ -337,6 +385,7 @@ struct HomeView: View {
                         Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
                     }
                     .frame(minHeight: 44).contentShape(Rectangle())
+                    .homePixelRow(first: id == editSmartIds.first, last: id == editSmartIds.last)
                     .onDrag { draggingHomeItem = id; return NSItemProvider(object: id as NSString) }
                     .onDrop(of: [UTType.text], delegate: HomeEditDropDelegate(dragging: $draggingHomeItem) { source in
                         if source.hasPrefix("list:") { store.pinHomeList(String(source.dropFirst(5)), before: id) }
@@ -356,6 +405,7 @@ struct HomeView: View {
                         Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
                     }
                     .frame(minHeight: 44).contentShape(Rectangle())
+                    .homePixelRow(first: id == editSmartIds.first, last: id == editSmartIds.last)
                     .onDrag { draggingHomeItem = id; return NSItemProvider(object: id as NSString) }
                     .onDrop(of: [UTType.text], delegate: HomeEditDropDelegate(dragging: $draggingHomeItem) { source in
                         if source.hasPrefix("list:") { store.pinHomeList(String(source.dropFirst(5)), before: id) }
@@ -366,7 +416,7 @@ struct HomeView: View {
                     }
                 }
             }
-            Color.clear.frame(height: 8).contentShape(Rectangle())
+            Color.clear.frame(height: 8).contentShape(Rectangle()).listRowSeparator(.hidden).listRowBackground(Color.clear)
                 .onDrop(of: [UTType.text], delegate: HomeEditDropDelegate(dragging: $draggingHomeItem) { source in
                     if source.hasPrefix("list:") { store.pinHomeList(String(source.dropFirst(5))) }
                     else { store.moveHomeCard(source, before: nil) }
@@ -397,6 +447,7 @@ struct HomeView: View {
                     Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
                 }
                 .frame(minHeight: 44).contentShape(Rectangle())
+                .homePixelRow(first: list.id == editableLists.first?.id, last: list.id == editableLists.last?.id)
                 .onDrag { draggingHomeItem = dragId; return NSItemProvider(object: dragId as NSString) }
                 .onDrop(of: [UTType.text], delegate: HomeListEditDropDelegate(dragging: $draggingHomeItem, hoveredListId: $hoveredListId, hoverStartedAt: $hoverStartedAt, targetId: list.id) { source, held in
                     dropList(source, onto: list, held: held)
@@ -426,7 +477,11 @@ struct HomeView: View {
                     if !id.isEmpty { store.moveHomeList(id, before: nil, into: nil) }
                 })
         } header: {
-            Text("My Lists").font(.system(size: 22, weight: .bold)).foregroundStyle(.primary).textCase(nil)
+            if isPixel {
+                HomePixelHeader(title: String(localized: "My Lists")).homeHeaderRowStyle(top: 8)
+            } else {
+                Text("My Lists").font(.system(size: 22, weight: .bold)).foregroundStyle(.primary).textCase(nil)
+            }
         }
     }
 
@@ -474,7 +529,7 @@ struct HomeView: View {
                     Button { sheet = .templates } label: {
                         Label("Templates", systemImage: "doc.on.doc")
                     }
-                    Button { openUtility(.sync) } label: {
+                    Button { openUtility(.shared) } label: {
                         Label("Join Shared List", systemImage: "square.and.arrow.up")
                     }
                     Divider()
@@ -537,7 +592,10 @@ struct HomeView: View {
                 .lineLimit(1)
                 .padding(.horizontal, 14)
                 .frame(height: 34)
-                .background(Capsule().fill(colorScheme == .dark ? Color(argb: 0xFF2C2C2E) : Color(argb: 0xFFE5E5EA)))
+                .background {
+                    let fill = colorScheme == .dark ? Color(argb: 0xFF2C2C2E) : Color(argb: 0xFFE5E5EA)
+                    if isPixel { PixelChipBackground(fill: fill) } else { Capsule().fill(fill) }
+                }
         }
         .buttonStyle(.plain)
     }
@@ -584,9 +642,9 @@ struct HomeView: View {
             })
     }
 
-    private func listRow(_ list: ReminderList) -> some View {
+    private func listRow(_ list: ReminderList, indent: CGFloat = 0) -> some View {
         let pinned = store.pinnedListIds.contains(list.id)
-        return homeListDrag(NavigationLink(value: HomeRoute.list(list.id)) { HomeListRow(list: list) }, list: list)
+        return homeListDrag(NavigationLink(value: HomeRoute.list(list.id)) { HomeListRow(list: list, indent: indent) }, list: list)
             // Android right swipe: yellow pin pill; a full swipe pins.
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
                 Button { withAnimation { store.togglePinned(list.id) } } label: {
@@ -621,7 +679,7 @@ struct HomeView: View {
                     }
                 }
                 Button(role: .destructive) { pendingDelete = list } label: {
-                    Label("Delete List", systemImage: "trash")
+                    Label("Delete List", systemImage: "trash").foregroundStyle(.red)
                 }
             }
     }
@@ -668,4 +726,130 @@ private struct HomeListEditDropDelegate: DropDelegate {
 #Preview {
     HomeView()
         .environmentObject(ReminderStore())
+}
+
+
+// MARK: - Pixel lists and tags (Android reminderGroupedCard + expandable groups)
+
+private struct HomePixelListEntry: Identifiable {
+    let list: ReminderList
+    let depth: Int
+    var id: String { list.id }
+}
+
+private extension HomeView {
+    func expandedBinding(_ id: String) -> Binding<Bool> {
+        Binding(
+            get: { expandedGroups.contains(id) },
+            set: { open in
+                if open { expandedGroups.insert(id) } else { expandedGroups.remove(id) }
+            }
+        )
+    }
+
+    var pixelListEntries: [HomePixelListEntry] {
+        var out: [HomePixelListEntry] = []
+        let roots = editableLists.filter { item in item.parentGroupId == nil || !groups.contains { $0.id == item.parentGroupId } }
+        for item in roots {
+            out.append(HomePixelListEntry(list: item, depth: 0))
+            if item.isGroup, expandedGroups.contains(item.id) {
+                for child in userLists where child.parentGroupId == item.id && !store.pinnedListIds.contains(child.id) {
+                    out.append(HomePixelListEntry(list: child, depth: 1))
+                }
+            }
+        }
+        return out
+    }
+
+    @ViewBuilder var pixelListsSection: some View {
+        let entries = pixelListEntries
+        let hasDeleted = !store.recentlyDeleted.isEmpty
+        let total = entries.count + (hasDeleted ? 1 : 0)
+        Section {
+            HomePixelHeader(title: String(localized: "My Lists")).homeHeaderRowStyle()
+            ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                pixelListEntryRow(entry)
+                    .homePixelRow(first: index == 0, last: index == total - 1, ruleInset: entry.depth == 0 ? 60 : 76)
+            }
+            if hasDeleted {
+                Button { sheet = .recentlyDeleted } label: {
+                    HStack(spacing: 12) {
+                        ListIconCircle(color: .gray, systemImage: "trash.fill")
+                        Text("Recently Deleted")
+                        Spacer()
+                        Text(store.recentlyDeleted.count, format: .number).foregroundStyle(.secondary)
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .homePixelRow(first: total == 1, last: true)
+            }
+        }
+    }
+
+    @ViewBuilder func pixelListEntryRow(_ entry: HomePixelListEntry) -> some View {
+        let item = entry.list
+        if item.isGroup {
+            let expanded = expandedGroups.contains(item.id)
+            Button {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) {
+                    if expanded { expandedGroups.remove(item.id) } else { expandedGroups.insert(item.id) }
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "folder.fill").foregroundStyle(.secondary).frame(width: 32)
+                    Text(item.name).fontWeight(.bold).lineLimit(1)
+                    Spacer()
+                    Text(userLists.filter { $0.parentGroupId == item.id }.reduce(0) { $0 + ($1.isSmartList ? store.customSmartReminders(for: $1).count : $1.incompleteCount) }, format: .number)
+                        .foregroundStyle(.secondary)
+                        .opacity(expanded ? 0 : 1)
+                        .animation(.easeInOut(duration: 0.2), value: expanded)
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                Button(role: .destructive) { pendingGroupDelete = item } label: { Label("Delete", systemImage: "trash") }
+            }
+            .contextMenu {
+                Button(role: .destructive) { pendingGroupDelete = item } label: {
+                    Label("Delete Group", systemImage: "trash").foregroundStyle(.red)
+                }
+            }
+            .onDrag { draggingHomeItem = "list:" + item.id; return NSItemProvider(object: ("list:" + item.id) as NSString) }
+            .onDrop(of: [UTType.text], delegate: HomeListEditDropDelegate(dragging: $draggingHomeItem, hoveredListId: $hoveredListId, hoverStartedAt: $hoverStartedAt, targetId: item.id) { source, held in
+                dropList(source, onto: item, held: held)
+            })
+        } else {
+            listRow(item, indent: entry.depth == 0 ? 0 : 16)
+        }
+    }
+
+    @ViewBuilder var pixelTagsSection: some View {
+        Section {
+            HomePixelHeader(title: String(localized: "Tags"), chevronExpanded: tagsExpanded) {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) { tagsExpanded.toggle() }
+            }
+            .homeHeaderRowStyle()
+            if tagsExpanded {
+                TagFlowLayout(spacing: 8) {
+                    tagChip("All Tags") { sheet = .tags }
+                    ForEach(store.allTags, id: \.self) { tag in
+                        tagChip(LocalizedStringKey("#" + tag)) { sheet = .tag(tag) }
+                    }
+                }
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .homePixelRow(first: true, last: true)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+    }
 }

@@ -29,6 +29,7 @@ struct SmartListSettingsView: View {
                 }
             }
             .navigationTitle("Smart Lists")
+            .menusPixelPage(title: "Smart Lists")
             .navigationBarTitleDisplayMode(.inline)
             .environment(\.editMode, $editMode)
             .toolbar {

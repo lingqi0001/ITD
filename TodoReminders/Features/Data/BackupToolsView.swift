@@ -53,6 +53,7 @@ struct BackupToolsView: View {
                 if let plan { preview(plan) }
             }
             .navigationTitle("Backup & Restore")
+            .menusPixelPage(title: "Backup & Restore")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json]) { result in

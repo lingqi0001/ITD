@@ -6,6 +6,8 @@ struct SmartListDetailView: View {
 
     @EnvironmentObject private var store: ReminderStore
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isPixel) private var isPixel
+    @PixelTheme private var px
 
     @State private var editorMode: ReminderEditorView.Mode?
     @State private var confirmClearAll = false
@@ -39,10 +41,16 @@ struct SmartListDetailView: View {
         let isEmpty = groups.isEmpty
 
         List {
-            Text(LocalizedStringKey(kind.englishTitle))
-                .font(.largeTitle.bold())
-                .foregroundStyle(kind.tint)
-                .listRowSeparator(.hidden)
+            Group {
+                if isPixel {
+                    ListPixelTitle(text: String(localized: String.LocalizationValue(kind.englishTitle)), color: kind.tint, size: 34)
+                } else {
+                    Text(LocalizedStringKey(kind.englishTitle))
+                        .font(.largeTitle.bold())
+                        .foregroundStyle(kind.tint)
+                }
+            }
+            .listRowSeparator(.hidden)
                 .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 4, trailing: 20))
 
             ForEach(groups) { group in
@@ -50,8 +58,12 @@ struct SmartListDetailView: View {
                     ForEach(group.refs) { ref in
                         HStack {
                             if selecting {
-                                Image(systemName: selectedIds.contains(ref.id) ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(selectedIds.contains(ref.id) ? Color.blue : Color.secondary)
+                                if isPixel {
+                                    PixelCheckBox(isOn: selectedIds.contains(ref.id), ring: selectedIds.contains(ref.id) ? Color.blue : px.inkDim, fill: .blue)
+                                } else {
+                                    Image(systemName: selectedIds.contains(ref.id) ? "checkmark.circle.fill" : "circle")
+                                        .foregroundStyle(selectedIds.contains(ref.id) ? Color.blue : Color.secondary)
+                                }
                             }
                             ReminderRow(ref: ref, showListName: showsListName, showCompletedDate: kind == .completed) {
                                 editorMode = .edit(reminderId: ref.id)
@@ -60,23 +72,39 @@ struct SmartListDetailView: View {
                             .reminderRowActions(ref, leading: leadingSwipe) { editorMode = .edit(reminderId: ref.id) }
                         }
                         .contentShape(Rectangle())
+                        .listRowBackground(Color.clear)
                         .onTapGesture { if selecting { if !selectedIds.insert(ref.id).inserted { selectedIds.remove(ref.id) } } }
                     }
                 } header: {
-                    Text(group.title)
-                        .font(.title3.bold())
-                        .foregroundStyle(group.color ?? Color.primary)
-                        .textCase(nil)
+                    Group {
+                        if isPixel {
+                            ListPixelHeader(text: group.title, color: group.color ?? px.ink, size: 20)
+                        } else {
+                            Text(group.title)
+                                .font(.title3.bold())
+                                .foregroundStyle(group.color ?? Color.primary)
+                        }
+                    }
+                    .textCase(nil)
                 }
             }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(colorScheme == .dark ? Color.black : Color(argb: 0xFFF2F1F6))
+        .background(ListPixelPageBackground())
         .overlay {
             if isEmpty {
-                ContentUnavailableView("No Reminders", systemImage: kind.systemImage)
-                    .allowsHitTesting(false)
+                Group {
+                    if isPixel {
+                        VStack(spacing: 14) {
+                            PixelSymbol(kind.systemImage, color: px.inkDim, rows: 20, cell: 2)
+                            ListPixelEmptyState(text: String(localized: "No Reminders"))
+                        }
+                    } else {
+                        ContentUnavailableView("No Reminders", systemImage: kind.systemImage)
+                    }
+                }
+                .allowsHitTesting(false)
             }
         }
         .navigationTitle(Text(LocalizedStringKey(kind.englishTitle)))
@@ -106,7 +134,7 @@ struct SmartListDetailView: View {
                         Button(role: .destructive) {
                             confirmClearAll = true
                         } label: {
-                            Label("Clear All Completed", systemImage: "trash")
+                            Label("Clear All Completed", systemImage: "trash").foregroundStyle(.red)
                         }
                         }
                     } label: {

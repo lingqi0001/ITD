@@ -53,8 +53,10 @@ struct BottomSearchBar: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .onAppear {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { focused = true }
+        .task {
+            try? await Task.sleep(for: .milliseconds(80))
+            guard !Task.isCancelled else { return }
+            focused = true
         }
     }
 
@@ -72,7 +74,7 @@ private struct BottomSearchModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .safeAreaInset(edge: .bottom, spacing: 0) {
+            .overlay(alignment: .bottom) {
                 if isPresented {
                     BottomSearchBar(text: $text, prompt: prompt) { isPresented = false }
                         .transition(.move(edge: .bottom).combined(with: .opacity))

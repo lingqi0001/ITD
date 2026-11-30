@@ -44,7 +44,7 @@ struct TagBrowserView: View {
                                 .contextMenu {
                                     Button { smartTag = TagSelection(tag: tag) } label: { Label("Create Smart List", systemImage: "line.3.horizontal.decrease.circle") }
                                     Button { renaming = tag; newName = tag } label: { Label("Rename Tag", systemImage: "pencil") }
-                                    Button(role: .destructive) { deleting = tag } label: { Label("Delete Tag", systemImage: "trash") }
+                                    Button(role: .destructive) { deleting = tag } label: { Label("Delete Tag", systemImage: "trash").foregroundStyle(.red) }
                                 }
                             }
                         }
@@ -73,7 +73,7 @@ struct TagBrowserView: View {
                         Button { createSmart = true } label: { Label("Create Smart List", systemImage: "line.3.horizontal.decrease.circle") }
                         if selectedTags.count == 1, let tag = selectedTags.first {
                             Button { newName = tag; renaming = tag } label: { Label("Rename Tag", systemImage: "pencil") }
-                            Button(role: .destructive) { deleting = tag } label: { Label("Delete Tag", systemImage: "trash") }
+                            Button(role: .destructive) { deleting = tag } label: { Label("Delete Tag", systemImage: "trash").foregroundStyle(.red) }
                         }
                     } label: { Image(systemName: "ellipsis") }
                 }
@@ -155,7 +155,7 @@ struct TagRemindersView: View {
                             Label("Rename Tag", systemImage: "pencil")
                         }
                         Button(role: .destructive) { showDelete = true } label: {
-                            Label("Delete Tag", systemImage: "trash")
+                            Label("Delete Tag", systemImage: "trash").foregroundStyle(.red)
                         }
                     } label: { Image(systemName: "ellipsis") }
                 }

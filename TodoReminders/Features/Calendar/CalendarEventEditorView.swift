@@ -250,6 +250,7 @@ struct CalendarEventEditorView: View {
                         Image(systemName: "xmark")
                     }
                     .accessibilityLabel("Close")
+                    .discardChangesPopover(isPresented: $confirmDiscard) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if locked {
@@ -264,10 +265,6 @@ struct CalendarEventEditorView: View {
                         .accessibilityLabel(isNew ? Text("Add") : Text("Done"))
                     }
                 }
-            }
-            .confirmationDialog("Are you sure you want to discard this event?", isPresented: $confirmDiscard, titleVisibility: .visible) {
-                Button("Discard Changes", role: .destructive) { dismiss() }
-                Button("Keep Editing", role: .cancel) {}
             }
             .calendarDeleteConfirmation($pendingDelete) { dismiss() }
             .onChange(of: draft.start) { oldStart, newStart in
@@ -521,10 +518,17 @@ struct CalendarEventDetailView: View {
         }
         .listStyle(.insetGrouped)
         .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                if !readOnly {
+            if !readOnly {
+                ToolbarItem(placement: .topBarTrailing) {
                     Button("Edit") { sheet = .editEvent(id: event.id) }
                 }
+                #if compiler(>=6.2)
+                if #available(iOS 26.0, *) {
+                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                }
+                #endif
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     ShareLink(item: CalendarICSInterchange.document(name: event.title, events: [event]), preview: SharePreview(event.title)) {
                         Label("Share (.ics)", systemImage: "square.and.arrow.up")

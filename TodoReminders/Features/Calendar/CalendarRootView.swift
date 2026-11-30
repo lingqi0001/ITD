@@ -49,18 +49,28 @@ struct CalendarRootView: View {
     @EnvironmentObject private var calendarStore: CalendarStore
     @Environment(\.openAppUtility) private var openUtility
     @Environment(\.openCourse) private var openCourse
+    @Environment(\.isPixel) private var isPixel
+    @Environment(\.locale) private var locale
 
     @State private var path: [CalendarRoute] = []
     @SceneStorage("calendar.pathData") private var pathData = Data()
     @SceneStorage("calendar.selectedDate") private var selectedDateStorage = Date().timeIntervalSince1970
     @State private var sheet: CalendarSheet?
     @SceneStorage("calendarDisplayMode") private var modeRaw = DisplayMode.month.rawValue
+    @AppStorage("startup.tab") private var startupTab = "reminders"
+    @AppStorage("startup.calendarMode") private var startupCalendarMode = "month"
+    @State private var appliedStartupMode = false
     @SceneStorage("calendarDayDisplay") private var dayDisplayRaw = DayDisplay.single.rawValue
     @State private var importingICS = false
     @State private var importMessage: String?
     /// Month (offset from the current month) shown by the month pager and the title.
     @State private var activeMonth = 0
     @State private var todayRequest = 0
+    /// Tapped / active mini month grid the Year <-> Month zoom pivots on (Android frozenMorphSrcGrid).
+    @State private var zoomSource = CalendarZoomSource.fallback
+    @State private var miniFrames = CalendarMiniFrameStore()
+    /// Year the Year list opens on when zooming back out (Android scrolls the active month's quarter into view).
+    @State private var yearListStart: Int?
 
     private var selectedDate: Date {
         get { Calendar.current.startOfDay(for: Date(timeIntervalSince1970: selectedDateStorage)) }
@@ -84,12 +94,18 @@ struct CalendarRootView: View {
 
     var body: some View {
         NavigationStack(path: pathBinding) {
-            content
+            VStack(spacing: 0) {
+                modePicker
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .clipped()
+            }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .safeAreaInset(edge: .top, spacing: 0) { modePicker }
-                .background(Color(.systemBackground))
+                .calendarPageBackground()
                 .navigationTitle("")
+                .appUtilityNavigation()
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(isPixel ? Visibility.hidden : Visibility.automatic, for: .navigationBar)
                 .toolbar { toolbar }
                 .chromeAddAction(.calendar, id: "calendar", rootOnly: true, label: "New Event") {
                     sheet = .newEvent(start: defaultNewStart())
@@ -109,6 +125,12 @@ struct CalendarRootView: View {
         }
         .chromeDepth(.calendar, pathBinding.wrappedValue.count)
         .onAppear {
+            if !appliedStartupMode {
+                appliedStartupMode = true
+                if startupTab == "calendar", DisplayMode(rawValue: startupCalendarMode) != nil {
+                    modeRaw = startupCalendarMode
+                }
+            }
             // Older builds stored a top-level "list" mode; it is Day mode's List display now.
             if modeRaw == "list" {
                 modeRaw = DisplayMode.day.rawValue
@@ -136,31 +158,74 @@ struct CalendarRootView: View {
     }
 
     /// Android's Y / M / W / D switcher (its bottom bar; the system tab bar sits there on iOS).
+    @ViewBuilder
     private var modePicker: some View {
-        Picker("View", selection: Binding(get: { modeRaw }, set: { value in
-            withAnimation(CalendarMetrics.modeSpring) { modeRaw = value }
-        })) {
-            ForEach(DisplayMode.allCases, id: \.rawValue) { displayMode in
-                Text(displayMode.title).tag(displayMode.rawValue)
+        let selection = Binding(get: { modeRaw }, set: { (value: String) in
+            if let next = DisplayMode(rawValue: value) { setMode(next) }
+        })
+        if isPixel {
+            // Android TodoTabBar in the pixel skin: a sunken track with a hopping accent block, Y / M / W / D.
+            let zh = locale.language.languageCode?.identifier == "zh"
+            let labels: [DisplayMode: String] = zh
+                ? [.year: "年", .month: "月", .week: "周", .day: "日"]
+                : [.year: "Y", .month: "M", .week: "W", .day: "D"]
+            PixelSegmentedControl(
+                DisplayMode.allCases.map { PixelSegment($0.rawValue, labels[$0] ?? "") },
+                selection: selection,
+                height: 52
+            )
+            .frame(width: 46 * 4 + 8)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 2)
+            .padding(.bottom, 6)
+            .calendarPageBackground()
+        } else {
+            Picker("View", selection: selection) {
+                ForEach(DisplayMode.allCases, id: \.rawValue) { displayMode in
+                    Text(displayMode.title).tag(displayMode.rawValue)
+                }
             }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 16)
+            .padding(.top, 2)
+            .padding(.bottom, 6)
+            .calendarPageBackground()
         }
-        .pickerStyle(.segmented)
-        .padding(.horizontal, 16)
-        .padding(.top, 2)
-        .padding(.bottom, 6)
-        .background(Color(.systemBackground))
     }
 
     // MARK: Content
 
-    @ViewBuilder
     private var content: some View {
+        GeometryReader { geo in
+            zoomContent(width: geo.size.width)
+        }
+        .coordinateSpace(name: "calendarContent")
+    }
+
+    /// Row (0-based) of the selected day inside the active month's grid (Android selectedWeekRowInMonth).
+    private var selectedGridRow: Int {
+        let slots = CalendarDateMath.monthSlots(CalendarDateMath.month(offset: activeMonth))
+        let index = slots.firstIndex { slot in
+            slot.map { Calendar.current.isDate($0, inSameDayAs: selectedDate) } ?? false
+        }
+        return (index ?? 0) / 7
+    }
+
+    @ViewBuilder
+    private func zoomContent(width: CGFloat) -> some View {
+        let rows = CalendarDateMath.monthSlots(CalendarDateMath.month(offset: activeMonth)).count / 7
+        let gridHeight = CalendarMetrics.cellHeight * CGFloat(rows)
+        let shift = CalendarMetrics.cellHeight * CGFloat(selectedGridRow)
         switch mode {
         case .year:
-            CalendarYearList(todayRequest: todayRequest) { month in
+            CalendarYearList(todayRequest: todayRequest, initialYear: yearListStart) { month in
                 openMonth(month)
             }
-            .transition(.opacity.combined(with: .scale(scale: 1.06)))
+            .onPreferenceChange(CalendarMiniFrameKey.self) { miniFrames.frames = $0 }
+            .transition(.modifier(
+                active: CalendarYearZoomEffect(p: 1, source: zoomSource, rows: rows, width: width),
+                identity: CalendarYearZoomEffect(p: 0, source: zoomSource, rows: rows, width: width)
+            ))
         case .day where dayDisplay == .list:
             // Android: the List display drops the title and the week strip.
             CalendarAgendaList(startDate: selectedDate, sheet: $sheet)
@@ -168,47 +233,60 @@ struct CalendarRootView: View {
         case .month, .week, .day:
             VStack(spacing: 0) {
                 titleRow
+                    .modifier(CalendarZoomHeaderFade())
                 CalendarWeekdayRow()
-                if mode == .month {
-                    CalendarMonthPager(
-                        activeMonth: activeMonth,
-                        selectedDate: selectedDate,
-                        onSelect: { day in select(day) },
-                        onSettle: { offset in
-                            activeMonth = offset
-                            let month = CalendarDateMath.month(offset: offset)
-                            if !Calendar.current.isDate(selectedDate, equalTo: month, toGranularity: .month) {
-                                selectedDate = offset == 0 ? Date() : month
+                    .modifier(CalendarZoomHeaderFade())
+                VStack(spacing: 0) {
+                    if mode == .month {
+                        CalendarMonthPager(
+                            activeMonth: activeMonth,
+                            selectedDate: selectedDate,
+                            onSelect: { day in select(day) },
+                            onSettle: { offset in
+                                activeMonth = offset
+                                let month = CalendarDateMath.month(offset: offset)
+                                if !Calendar.current.isDate(selectedDate, equalTo: month, toGranularity: .month) {
+                                    selectedDate = offset == 0 ? Date() : month
+                                }
                             }
-                        }
-                    )
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-                } else {
-                    CalendarWeekPager(selectedDate: selectedDate) { day in select(day) }
-                        .transition(.opacity)
+                        )
+                        .transition(.modifier(
+                            active: CalendarWeekCollapseEffect(q: 1, shift: shift, height: gridHeight),
+                            identity: CalendarWeekCollapseEffect(q: 0, shift: shift, height: gridHeight)
+                        ))
+                    } else {
+                        CalendarWeekPager(selectedDate: selectedDate) { day in select(day) }
+                            .transition(.modifier(
+                                active: CalendarWeekStripReveal(q: 1),
+                                identity: CalendarWeekStripReveal(q: 0)
+                            ))
+                    }
+                    CalendarDivider(opacity: 0.6)
+                    if mode == .day && dayDisplay == .multi {
+                        CalendarMultiDayView(day: selectedDate)
+                            .id(selectedDate)
+                            .transition(.opacity)
+                    } else if mode == .day {
+                        CalendarDayView(day: selectedDate, embedded: true)
+                            .id(selectedDate)
+                            .transition(.opacity)
+                    } else {
+                        CalendarDayItemsList(day: selectedDate, sheet: $sheet)
+                            .id(selectedDate)
+                            .transition(.opacity)
+                    }
                 }
-                Divider().opacity(0.6)
-                if mode == .day && dayDisplay == .multi {
-                    CalendarMultiDayView(day: selectedDate)
-                        .id(selectedDate)
-                        .transition(.opacity)
-                } else if mode == .day {
-                    CalendarDayView(day: selectedDate, embedded: true)
-                        .id(selectedDate)
-                        .transition(.opacity)
-                } else {
-                    CalendarDayItemsList(day: selectedDate, sheet: $sheet)
-                        .id(selectedDate)
-                        .transition(.opacity)
-                }
+                .modifier(CalendarZoomBodyEffect())
             }
-            .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
+            .transition(.modifier(
+                active: CalendarMonthZoomEnter(p: 0, source: zoomSource, rows: rows, width: width),
+                identity: CalendarMonthZoomEnter(p: 1, source: zoomSource, rows: rows, width: width)
+            ))
             // Android: "back" from Month / Week / Day zooms out to the year; pinching in does it here.
             .simultaneousGesture(
                 MagnifyGesture().onEnded { value in
                     guard value.magnification < 0.8 else { return }
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    withAnimation(CalendarMetrics.modeSpring) { modeRaw = DisplayMode.year.rawValue }
+                    setMode(.year)
                 }
             )
         }
@@ -226,7 +304,20 @@ struct CalendarRootView: View {
             text = month.formatted(.dateTime.month(.wide))
             red = Calendar.current.isDate(month, equalTo: Date(), toGranularity: .month)
         }
-        return Text(text)
+        if isPixel {
+            // Android pixel: the title in the bitmap font (28 for the day title, 30 for the month), no cross-fade.
+            return AnyView(
+                CalendarPixelLabel(text, color: red ? CalendarColors.todayRed : Color.primary,
+                                   fontSize: mode == .day ? 28 : 30, fit: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(height: CalendarMetrics.titleHeight)
+                    .padding(.horizontal, 20)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(text))
+                    .accessibilityAddTraits(.isHeader)
+            )
+        }
+        return AnyView(Text(text)
             .font(.system(size: 30, weight: mode == .day ? .bold : .heavy))
             .foregroundStyle(red ? CalendarColors.todayRed : Color.primary)
             .lineLimit(1)
@@ -236,7 +327,7 @@ struct CalendarRootView: View {
             .frame(height: CalendarMetrics.titleHeight)
             .padding(.horizontal, 20)
             .animation(.snappy, value: text)
-            .accessibilityAddTraits(.isHeader)
+            .accessibilityAddTraits(.isHeader))
     }
 
     // MARK: Actions
@@ -251,7 +342,40 @@ struct CalendarRootView: View {
         let isCurrent = Calendar.current.isDate(month, equalTo: Date(), toGranularity: .month)
         selectedDate = isCurrent ? Date() : month
         activeMonth = CalendarDateMath.monthOffset(for: month)
-        withAnimation(CalendarMetrics.modeSpring) { modeRaw = DisplayMode.month.rawValue }
+        setMode(.month)
+    }
+
+    /// Android mode switch. Year <-> Month/Week/Day runs the zoom spring (the camera zooms into / out of the
+    /// active mini month); Month <-> Week runs the week-collapse spring; to and from Day there is no
+    /// animation (Android swaps in the Day screen once the grid has settled). No haptics.
+    private func setMode(_ next: DisplayMode) {
+        let old = mode
+        guard next != old else { return }
+        if old == .year || next == .year {
+            if next != .year { activeMonth = CalendarDateMath.monthOffset(for: selectedDate) }
+            let month = CalendarDateMath.month(offset: activeMonth)
+            if old == .year,
+               let rect = miniFrames.frames.first(where: {
+                   Calendar.current.isDate($0.key, equalTo: month, toGranularity: .month)
+               })?.value {
+                // MiniMonthCard: 4pt padding, 15pt title, 4pt gap, then the 96pt grid inset 2pt.
+                zoomSource = CalendarZoomSource(gridRect: CGRect(x: rect.minX + 2, y: rect.minY + 26,
+                                                                 width: rect.width - 4, height: 96))
+            } else {
+                zoomSource = .fallback
+            }
+            if next == .year { yearListStart = Calendar.current.component(.year, from: month) }
+            // Publish the pivot first so the outgoing layer's transition uses it, then switch.
+            DispatchQueue.main.async {
+                withAnimation(CalendarTransitionSpecs.zoomSpring) { modeRaw = next.rawValue }
+            }
+        } else if old == .day || next == .day {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { modeRaw = next.rawValue }
+        } else {
+            withAnimation(CalendarTransitionSpecs.weekSpring) { modeRaw = next.rawValue }
+        }
     }
 
     private func goToToday() {
@@ -275,11 +399,13 @@ struct CalendarRootView: View {
 
     // MARK: Toolbar
 
-    /// Android header: [Day display (Day mode only) / Calendars / Timetable / More / Search] then a red
-    /// "Today" ("This Year" in Year mode) on the far right.
+    /// "Today" ("This Year" in Year mode) leads the calendar toolbar.
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
+            if isPixel {
+                pixelToolbarGroup
+            } else {
             if mode == .day {
                 Menu {
                     Picker("Display", selection: $dayDisplayRaw) {
@@ -305,17 +431,7 @@ struct CalendarRootView: View {
             }
             .accessibilityLabel(Text("Timetable"))
             Menu {
-                Button { openUtility(.timerSkin) } label: { Label("Skin", systemImage: "paintpalette") }
-                Button { importingICS = true } label: {
-                    Label("Import Events (.ics)", systemImage: "square.and.arrow.down")
-                }
-                exportEventsItem
-                Button { sheet = .importBirthdays } label: {
-                    Label("Import Birthdays", systemImage: "birthday.cake")
-                }
-                Divider()
-                Button { openUtility(.sync) } label: { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
-                Button { openUtility(.settings) } label: { Label("Settings", systemImage: "gearshape") }
+                moreMenuItems
             } label: {
                 Image(systemName: "ellipsis")
             }
@@ -326,13 +442,69 @@ struct CalendarRootView: View {
                 Image(systemName: "magnifyingglass")
             }
             .accessibilityLabel(Text("Search"))
-        }
-        ToolbarItem(placement: .topBarTrailing) {
-            Button(action: goToToday) {
-                Text(mode == .year ? LocalizedStringKey("This Year") : LocalizedStringKey("Today"))
-                    .fontWeight(.semibold)
-                    .foregroundStyle(CalendarColors.todayRed)
             }
+        }
+        ToolbarItem(placement: .topBarLeading) {
+            if isPixel {
+                CalendarPixelTodayButton(
+                    title: mode == .year ? String(localized: "This Year") : String(localized: "Today"),
+                    action: goToToday
+                )
+            } else {
+                Button(action: goToToday) {
+                    Text(mode == .year ? LocalizedStringKey("This Year") : LocalizedStringKey("Today"))
+                        .fontWeight(.semibold)
+                        .foregroundStyle(CalendarColors.todayRed)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var moreMenuItems: some View {
+        Button { openUtility(.timerSkin) } label: { Label("Skin", systemImage: "paintpalette") }
+        Button { importingICS = true } label: {
+            Label("Import Events (.ics)", systemImage: "square.and.arrow.down")
+        }
+        exportEventsItem
+        Button { sheet = .importBirthdays } label: {
+            Label("Import Birthdays", systemImage: "birthday.cake")
+        }
+        Divider()
+        Button { openUtility(.sync) } label: { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
+        Button { openUtility(.settings) } label: { Label("Settings", systemImage: "gearshape") }
+    }
+
+    /// Android PixelCalendarToolbar: day display / calendars / timetable / more / search as one raised pixel panel.
+    private var pixelToolbarGroup: some View {
+        CalendarPixelToolbarBar {
+            if mode == .day {
+                Menu {
+                    Picker("Display", selection: $dayDisplayRaw) {
+                        ForEach(DayDisplay.allCases, id: \.rawValue) { display in
+                            Label(display.title, systemImage: display.symbol).tag(display.rawValue)
+                        }
+                    }
+                } label: {
+                    CalendarPixelToolbarCell(symbol: dayDisplay.symbol)
+                }
+                .accessibilityLabel(Text("Display"))
+            }
+            Button { sheet = .calendars } label: { CalendarPixelToolbarCell(symbol: "calendar") }
+                .buttonStyle(CalendarPixelCellButtonStyle())
+                .accessibilityLabel(Text("Calendars"))
+            Button { openCourse(.home) } label: { CalendarPixelToolbarCell(symbol: "book") }
+                .buttonStyle(CalendarPixelCellButtonStyle())
+                .accessibilityLabel(Text("Timetable"))
+            Menu {
+                moreMenuItems
+            } label: {
+                CalendarPixelToolbarCell(symbol: "ellipsis")
+            }
+            .accessibilityLabel("More")
+            Button { pathBinding.wrappedValue.append(.search) } label: { CalendarPixelToolbarCell(symbol: "magnifyingglass") }
+                .buttonStyle(CalendarPixelCellButtonStyle())
+                .accessibilityLabel(Text("Search"))
         }
     }
 
@@ -384,7 +556,7 @@ enum CalendarMetrics {
     static let circle: CGFloat = 34
     static let sidePadding: CGFloat = 12
     static let selectSpring = Animation.spring(response: 0.34, dampingFraction: 0.68)
-    static let modeSpring = Animation.spring(response: 0.46, dampingFraction: 0.88)
+    static let modeSpring = CalendarTransitionSpecs.zoomSpring
 }
 
 extension CalendarDateMath {
@@ -427,14 +599,21 @@ private func calendarItemDays(_ calendarStore: CalendarStore, _ reminderStore: R
 
 /// "S M T W T F S" (11pt semibold, weekends dimmer), 24pt high with the grid's 12pt side inset.
 private struct CalendarWeekdayRow: View {
+    @Environment(\.isPixel) private var isPixel
+
     var body: some View {
         HStack(spacing: 0) {
             ForEach(Array(CalendarDateMath.weekdaySymbols.enumerated()), id: \.offset) { index, symbol in
                 let weekend = index == 0 || index == 6
-                Text(symbol)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color.secondary.opacity(weekend ? 0.72 : 1))
-                    .frame(maxWidth: .infinity)
+                if isPixel {
+                    CalendarPixelLabel(symbol, color: Color.secondary.opacity(weekend ? 0.72 : 1), fontSize: 11)
+                        .frame(maxWidth: .infinity)
+                } else {
+                    Text(symbol)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Color.secondary.opacity(weekend ? 0.72 : 1))
+                        .frame(maxWidth: .infinity)
+                }
             }
         }
         .frame(height: CalendarMetrics.weekdayHeight)
@@ -449,6 +628,7 @@ private struct CalendarWeekdayRow: View {
 /// selected), the selected day sits on a light grey disc, and days with items are task blue.
 struct CalendarDayCircleCell: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isPixel) private var isPixel
     let day: Date
     let isSelected: Bool
     let hasItems: Bool
@@ -458,7 +638,12 @@ struct CalendarDayCircleCell: View {
         let isToday = Calendar.current.isDateInToday(day)
         Button(action: onTap) {
             ZStack {
-                if isToday {
+                if isPixel {
+                    // Android pixel: notched tiles instead of circles, 5 x 7 digits instead of text.
+                    CalendarPixelDayCanvas(progress: isSelected ? 1 : 0,
+                                           number: String(Calendar.current.component(.day, from: day)),
+                                           isToday: isToday, hasItems: hasItems)
+                } else if isToday {
                     Circle()
                         .fill(CalendarColors.todayRed.opacity(0.22))
                         .frame(width: CalendarMetrics.circle + 6, height: CalendarMetrics.circle + 6)
@@ -474,9 +659,11 @@ struct CalendarDayCircleCell: View {
                         .scaleEffect(isSelected ? 1 : 0.16)
                         .opacity(isSelected ? 1 : 0)
                 }
-                Text(day.formatted(.dateTime.day()))
-                    .font(.system(size: 17, weight: isToday ? .bold : (hasItems || isSelected ? .semibold : .regular)))
-                    .foregroundStyle(isToday ? Color.white : (hasItems ? CalendarColors.taskBlue : Color.primary))
+                if !isPixel {
+                    Text(day.formatted(.dateTime.day()))
+                        .font(.system(size: 17, weight: isToday ? .bold : (hasItems || isSelected ? .semibold : .regular)))
+                        .foregroundStyle(isToday ? Color.white : (hasItems ? CalendarColors.taskBlue : Color.primary))
+                }
             }
             .frame(maxWidth: .infinity)
             .frame(height: CalendarMetrics.cellHeight)
@@ -526,7 +713,7 @@ private struct CalendarMonthPager: View {
         .frame(height: CalendarMetrics.cellHeight * CGFloat(rows), alignment: .top)
         .clipped()
         .contentShape(Rectangle())
-        .animation(.spring(response: 0.42, dampingFraction: 0.92), value: rows)
+        .animation(CalendarTransitionSpecs.pagerHeightSpring, value: rows)
         .onAppear { position = activeMonth }
         .onChange(of: position) { _, value in
             if let value, value != activeMonth { onSettle(value) }
@@ -645,6 +832,7 @@ private struct CalendarDayItemsList: View {
     let day: Date
     @Binding var sheet: CalendarSheet?
     @State private var pendingDelete: EventOccurrence?
+    @Environment(\.isPixel) private var isPixel
 
     var body: some View {
         let start = Calendar.current.startOfDay(for: day)
@@ -658,13 +846,19 @@ private struct CalendarDayItemsList: View {
 
         List {
             if occurrences.isEmpty && countdowns.isEmpty && reminders.isEmpty {
-                Text("No Events or Reminders")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 28)
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
+                Group {
+                    if isPixel {
+                        CalendarPixelLabel(String(localized: "No Events or Reminders"), color: .secondary, fontSize: 15)
+                    } else {
+                        Text("No Events or Reminders")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.top, 28)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             }
             ForEach(occurrences) { occ in
                 CalendarEventRow(occurrence: occ, day: start) { pendingDelete = $0 } onDetails: { sheet = .editEvent(id: $0.event.id) } onOpen: { sheet = .viewEvent(id: $0.event.id) }
@@ -680,7 +874,7 @@ private struct CalendarDayItemsList: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color(.systemBackground))
+        .calendarPageBackground()
         .calendarDeleteConfirmation($pendingDelete)
     }
 }
@@ -690,26 +884,71 @@ private struct CalendarDayItemsList: View {
 /// Android year layer: years with a sticky 34pt header; each year is four rows of three mini months.
 private struct CalendarYearList: View {
     let todayRequest: Int
+    var initialYear: Int? = nil
     let onOpenMonth: (Date) -> Void
 
     private let currentYear = Calendar.current.component(.year, from: Date())
     @State private var position: Int?
+    /// Sticky header year; trails `position` by a frame so the slide direction is known (Android AnimatedContent).
+    @State private var headerYear = Calendar.current.component(.year, from: Date())
+    @State private var headerDirection = 1
+    @Environment(\.isPixel) private var isPixel
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach((currentYear - 30)...(currentYear + 30), id: \.self) { year in
-                    CalendarYearBlock(year: year, isCurrent: year == currentYear, onOpenMonth: onOpenMonth)
-                        .id(year)
-                }
+        VStack(spacing: 0) {
+            let visibleYear = position ?? currentYear
+            ZStack(alignment: .leading) {
+                yearTitle
+                    .id(headerYear)
+                    .transition(.asymmetric(
+                        insertion: .offset(y: CGFloat(headerDirection) * 14).combined(with: .opacity),
+                        removal: .offset(y: CGFloat(-headerDirection) * 14).combined(with: .opacity)
+                    ))
             }
-            .scrollTargetLayout()
-            .padding(.bottom, 24)
+            .animation(CalendarTransitionSpecs.yearHeaderSlide, value: headerYear)
+            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+            .padding(.horizontal, 20)
+            .calendarPageBackground()
+            .accessibilityAddTraits(.isHeader)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach((currentYear - 30)...(currentYear + 30), id: \.self) { year in
+                        CalendarYearBlock(year: year, isCurrent: year == currentYear,
+                                          isVisibleYear: year == visibleYear, onOpenMonth: onOpenMonth)
+                            .id(year)
+                    }
+                }
+                .scrollTargetLayout()
+                .padding(.bottom, 24)
+            }
+            .scrollPosition(id: $position, anchor: .top)
         }
-        .scrollPosition(id: $position, anchor: .top)
-        .onAppear { if position == nil { position = currentYear } }
+        .onAppear {
+            if position == nil {
+                position = initialYear ?? currentYear
+                headerYear = position ?? currentYear
+            }
+        }
+        .onChange(of: position) { _, newValue in
+            guard let newValue, newValue != headerYear else { return }
+            headerDirection = newValue > headerYear ? 1 : -1
+            DispatchQueue.main.async { headerYear = newValue }
+        }
         .onChange(of: todayRequest) {
             withAnimation(.snappy) { position = currentYear }
+        }
+    }
+
+    /// Sticky year: 34pt heavy text, or 5 x 7 digits (3.25 pt cells) in the pixel skin.
+    @ViewBuilder
+    private var yearTitle: some View {
+        let color = headerYear == currentYear ? CalendarColors.todayRed : Color.primary
+        if isPixel {
+            PixelDigits(String(headerYear), color: color, cell: 3.25)
+        } else {
+            Text(verbatim: String(headerYear))
+                .font(.system(size: 34, weight: .heavy))
+                .foregroundStyle(color)
         }
     }
 }
@@ -719,17 +958,25 @@ private struct CalendarYearList: View {
 private struct CalendarYearBlock: View {
     let year: Int
     let isCurrent: Bool
+    let isVisibleYear: Bool
     let onOpenMonth: (Date) -> Void
+    @Environment(\.isPixel) private var isPixel
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(verbatim: String(year))
-                .font(.system(size: 34, weight: .heavy))
-                .foregroundStyle(isCurrent ? CalendarColors.todayRed : Color.primary)
+            yearHeader
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 20)
                 .padding(.top, 10)
-                .overlay(alignment: .bottom) { Divider().opacity(0.6).offset(y: 6) }
+                .overlay(alignment: .bottom) {
+                    if isPixel {
+                        EmptyView()
+                    } else {
+                        Divider().opacity(0.6).offset(y: 6)
+                    }
+                }
+                .opacity(isVisibleYear ? 0 : 1)
+                .accessibilityHidden(isVisibleYear)
                 .accessibilityAddTraits(.isHeader)
             ForEach(0..<4, id: \.self) { quarter in
                 HStack(alignment: .top, spacing: 10) {
@@ -746,6 +993,22 @@ private struct CalendarYearBlock: View {
         }
         .padding(.bottom, 12)
     }
+
+    @ViewBuilder
+    private var yearHeader: some View {
+        let color = isCurrent ? CalendarColors.todayRed : Color.primary
+        if isPixel {
+            // Android: dotted rule, a 10 pt gap, then the year in 5 x 7 digits (2.75 pt cells).
+            VStack(alignment: .leading, spacing: 10) {
+                PixelDottedRule(color: Color.secondary.opacity(0.35))
+                PixelDigits(String(year), color: color, cell: 2.75)
+            }
+        } else {
+            Text(verbatim: String(year))
+                .font(.system(size: 34, weight: .heavy))
+                .foregroundStyle(color)
+        }
+    }
 }
 
 /// Android MiniMonthCard: 15pt bold month name (red for the current month) over a 96pt grid of
@@ -754,6 +1017,7 @@ private struct CalendarMiniMonth: View {
     @EnvironmentObject private var calendarStore: CalendarStore
     @EnvironmentObject private var reminderStore: ReminderStore
     @EnvironmentObject private var countdownStore: CountdownStore
+    @Environment(\.isPixel) private var isPixel
 
     let monthStart: Date
     let onTap: () -> Void
@@ -765,10 +1029,21 @@ private struct CalendarMiniMonth: View {
         let isCurrent = Calendar.current.isDate(monthStart, equalTo: Date(), toGranularity: .month)
         Button(action: onTap) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(monthStart.formatted(.dateTime.month(.abbreviated)))
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(isCurrent ? CalendarColors.todayRed : Color.primary)
-                    .lineLimit(1)
+                if isPixel {
+                    // Fixed 18 pt line so the zoom pivot (title + gap) matches the smooth title's height.
+                    CalendarPixelLabel(monthStart.formatted(.dateTime.month(.abbreviated)),
+                                       color: isCurrent ? CalendarColors.todayRed : Color.primary, fontSize: 15)
+                        .frame(height: 18, alignment: .leading)
+                } else {
+                    Text(monthStart.formatted(.dateTime.month(.abbreviated)))
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(isCurrent ? CalendarColors.todayRed : Color.primary)
+                        .lineLimit(1)
+                }
+                if isPixel {
+                    CalendarPixelMiniGrid(slots: slots, itemDays: itemDays)
+                        .frame(height: 96)
+                } else {
                 Canvas { context, size in
                     let colW = size.width / 7
                     let rowH = size.height / 6
@@ -794,12 +1069,19 @@ private struct CalendarMiniMonth: View {
                     }
                 }
                 .frame(height: 96)
+                }
             }
             .padding(.horizontal, 2)
             .padding(.vertical, 4)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .background(
+            GeometryReader { geo in
+                Color.clear.preference(key: CalendarMiniFrameKey.self,
+                                       value: [monthStart: geo.frame(in: .named("calendarContent"))])
+            }
+        )
         .accessibilityLabel(Text(monthStart.formatted(.dateTime.month(.wide).year())))
     }
 }
@@ -808,13 +1090,20 @@ private struct CalendarMiniMonth: View {
 
 /// "S M T W T F S" row ordered from the calendar's first weekday.
 struct CalendarWeekdayHeader: View {
+    @Environment(\.isPixel) private var isPixel
+
     var body: some View {
         HStack(spacing: 0) {
             ForEach(Array(CalendarDateMath.weekdaySymbols.enumerated()), id: \.offset) { _, symbol in
-                Text(symbol)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity)
+                if isPixel {
+                    CalendarPixelLabel(symbol, color: .secondary, fontSize: 11)
+                        .frame(maxWidth: .infinity)
+                } else {
+                    Text(symbol)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                }
             }
         }
         .padding(.horizontal, 4)

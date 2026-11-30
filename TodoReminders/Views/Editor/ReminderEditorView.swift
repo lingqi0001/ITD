@@ -93,6 +93,7 @@ struct ReminderEditorView: View {
                 }
             }
             .navigationTitle(isNew ? Text("New Reminder") : viewOnlyUntilEdit ? Text("Edit Reminder") : Text("Details"))
+            .menusPixelPage()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -100,6 +101,10 @@ struct ReminderEditorView: View {
                         Image(systemName: "xmark")
                     }
                     .accessibilityLabel("Close")
+                    .discardChangesPopover(isPresented: $showDiscardDialog) {
+                        finished = true
+                        dismiss()
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if locked {
@@ -114,17 +119,6 @@ struct ReminderEditorView: View {
                         .accessibilityLabel("Done")
                     }
                 }
-            }
-            .confirmationDialog(
-                isNew ? Text("Are you sure you want to discard this new reminder?") : Text("Are you sure you want to discard your changes?"),
-                isPresented: $showDiscardDialog,
-                titleVisibility: .visible
-            ) {
-                Button("Discard Changes", role: .destructive) {
-                    finished = true
-                    dismiss()
-                }
-                Button("Keep Editing", role: .cancel) {}
             }
         }
         .interactiveDismissDisabled(isDirty)
@@ -331,6 +325,7 @@ struct ReminderDetailsPage: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Details")
+        .menusPixelPage(title: "Details")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -850,6 +845,7 @@ private struct ReminderOrganizationSection: View {
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .navigationTitle("Subtasks")
+                .menusPixelPage(title: "Subtasks")
                 .navigationBarTitleDisplayMode(.inline)
             } label: {
                 LabeledContent {
@@ -1240,6 +1236,7 @@ private struct SubtaskDetailEditor: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Subtask Details")
+        .menusPixelPage(title: "Subtask Details")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -1281,6 +1278,7 @@ private struct ReminderListChooserView: View {
             }
         }
         .navigationTitle("List")
+        .menusPixelPage(title: "List")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -1300,6 +1298,7 @@ private struct SectionChooserView: View {
             }
         }
         .navigationTitle("Section")
+        .menusPixelPage(title: "Section")
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -1346,6 +1345,7 @@ private struct TimeZonePickerView: View {
         }
         .searchable(text: $query)
         .navigationTitle("Time Zone")
+        .menusPixelPage(title: "Time Zone")
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -1389,6 +1389,7 @@ private struct ContactNameView: View {
             }
         }
         .navigationTitle("Contacts")
+        .menusPixelPage(title: "Contacts")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { focused = true }
     }

@@ -3,21 +3,25 @@ import SwiftUI
 /// Row label for a user list on the home screen: colored icon circle, name, incomplete count.
 struct HomeListRow: View {
     let list: ReminderList
+    var indent: CGFloat = 0
     @EnvironmentObject private var store: ReminderStore
+    @Environment(\.isPixel) private var isPixel
+    @PixelTheme private var px
 
     var body: some View {
         HStack(spacing: 12) {
             ListIconCircle(color: list.color, systemImage: list.icon, size: 32)
             Text(list.name)
-                .foregroundStyle(.primary)
+                .foregroundStyle(isPixel ? px.ink : Color.primary)
                 .lineLimit(1)
             Spacer(minLength: 8)
             if store.pinnedListIds.contains(list.id) {
-                Image(systemName: "pin.fill").font(.caption).foregroundStyle(.secondary)
+                Image(systemName: "pin.fill").font(.caption).foregroundStyle(isPixel ? px.inkDim : Color.secondary)
             }
             Text(list.isSmartList ? store.customSmartReminders(for: list).count : list.incompleteCount, format: .number)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(isPixel ? px.inkDim : Color.secondary)
         }
+        .padding(.leading, indent)
         .frame(minHeight: 44)
     }
 }

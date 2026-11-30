@@ -47,6 +47,40 @@ struct TimerLink: Codable, Equatable, Hashable, Identifiable {
     }
 }
 
+extension TimerLink {
+    private enum CodingKeys: String, CodingKey {
+        case kind, targetId, occurrenceStartAt, occurrenceEndAt, containerId, allDay
+        case title, color, titleSnapshot, colorArgb
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try values.decode(TimerLinkKind.self, forKey: .kind)
+        targetId = try values.decode(String.self, forKey: .targetId)
+        occurrenceStartAt = try values.decodeIfPresent(Int64.self, forKey: .occurrenceStartAt)
+        occurrenceEndAt = try values.decodeIfPresent(Int64.self, forKey: .occurrenceEndAt)
+        containerId = try values.decodeIfPresent(String.self, forKey: .containerId)
+        titleSnapshot = try values.decodeIfPresent(String.self, forKey: .title)
+            ?? values.decodeIfPresent(String.self, forKey: .titleSnapshot) ?? ""
+        let color = try values.decodeIfPresent(Int64.self, forKey: .color)
+            ?? values.decodeIfPresent(Int64.self, forKey: .colorArgb)
+        colorArgb = color.map { UInt32(truncatingIfNeeded: $0) }
+        allDay = try values.decodeIfPresent(Bool.self, forKey: .allDay) ?? false
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(kind, forKey: .kind)
+        try values.encode(targetId, forKey: .targetId)
+        try values.encodeIfPresent(occurrenceStartAt, forKey: .occurrenceStartAt)
+        try values.encodeIfPresent(occurrenceEndAt, forKey: .occurrenceEndAt)
+        try values.encodeIfPresent(containerId, forKey: .containerId)
+        try values.encode(titleSnapshot, forKey: .title)
+        try values.encodeIfPresent(colorArgb.map { Int32(bitPattern: $0) }, forKey: .color)
+        try values.encode(allDay, forKey: .allDay)
+    }
+}
+
 enum TimerShortcutTheme: String, Codable, CaseIterable, Identifiable {
     case system, light, dark
     var id: String { rawValue }
@@ -106,6 +140,10 @@ final class TimerLogStore: ObservableObject {
     func undo(_ ids: Set<String>) {
         let now = TimerClock.nowMs()
         for i in entries.indices where ids.contains(entries[i].id) { entries[i].deletedAt = now }
+        persist()
+    }
+    func replaceEntries(_ newEntries: [TimeLogEntry]) {
+        entries = newEntries
         persist()
     }
     var activeEntries: [TimeLogEntry] { entries.filter { $0.deletedAt == nil } }

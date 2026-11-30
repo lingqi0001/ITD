@@ -19,6 +19,7 @@ struct CourseNavigator: View {
     var body: some View {
         NavigationStack(path: $path) {
             CourseHomeView(path: $path)
+                .appUtilityNavigation()
                 .toolbar {
                     if inSheet {
                         ToolbarItem(placement: .topBarLeading) {
@@ -88,6 +89,8 @@ struct CourseHomeView: View {
     @EnvironmentObject private var courseStore: CourseStore
     @EnvironmentObject private var calendarStore: CalendarStore
     @Binding var path: [CourseRoute]
+    @Environment(\.isPixel) private var isPixel
+    @PixelTheme private var px
     @State private var week = 1
     @State private var pendingDelete: Course?
     @State private var shownTermId: String?
@@ -108,6 +111,7 @@ struct CourseHomeView: View {
                 header(term: term, todayWeek: todayWeek, weekCount: weekCount)
                     .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 6, trailing: 4))
                     .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
                 if let term {
                     TabView(selection: $week) {
                         ForEach(1...max(weekCount, 1), id: \.self) { w in
@@ -121,10 +125,6 @@ struct CourseHomeView: View {
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
                 }
-            } footer: {
-                if courses.isEmpty {
-                    Text("Long-press an empty cell and drag down to add a course.")
-                }
             }
             if !courses.isEmpty {
                 Section("Courses") {
@@ -135,6 +135,8 @@ struct CourseHomeView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .scrollContentBackground(isPixel ? .hidden : .automatic)
+        .background { if isPixel { px.track.ignoresSafeArea() } }
         .navigationTitle("Timetable")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { syncWeek(term: term, todayWeek: todayWeek) }
@@ -194,7 +196,9 @@ struct CourseHomeView: View {
             Image(systemName: icon)
                 .font(.system(size: 14, weight: .semibold))
                 .frame(width: 34, height: 34)
-                .background(Circle().fill(Color.secondary.opacity(0.12)))
+                .background {
+                    if isPixel { Rectangle().fill(px.panel).pixelBorder() } else { Circle().fill(Color.secondary.opacity(0.12)) }
+                }
         }
         .buttonStyle(.plain)
         .foregroundStyle(enabled ? Color.primary : Color.secondary.opacity(0.5))
@@ -214,11 +218,15 @@ struct CourseHomeView: View {
             path.append(.detail(course.id))
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: "book.fill")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 32, height: 32)
-                    .background(Circle().fill(course.color))
+                if isPixel {
+                    PixelCountdownBadge(color: course.color, systemName: "book.fill")
+                } else {
+                    Image(systemName: "book.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 32, height: 32)
+                        .background(Circle().fill(course.color))
+                }
                 Text(course.displayName)
                     .foregroundStyle(.primary)
                     .lineLimit(1)
@@ -252,7 +260,7 @@ struct CourseHomeView: View {
                 course.pinned ? Label("Unpin", systemImage: "pin.slash") : Label("Pin", systemImage: "pin")
             }
             Button { path.append(.edit(courseId: course.id)) } label: { Label("Edit", systemImage: "pencil") }
-            Button(role: .destructive) { pendingDelete = course } label: { Label("Delete", systemImage: "trash") }
+            Button(role: .destructive) { pendingDelete = course } label: { Label("Delete", systemImage: "trash").foregroundStyle(.red) }
         }
     }
 }
@@ -280,6 +288,7 @@ struct TimetableGrid: View {
     let term: CourseTerm
     let week: Int
     @Binding var path: [CourseRoute]
+    @Environment(\.isPixel) private var isPixel
 
     static let rowHeight: CGFloat = 54
     static let labelWidth: CGFloat = 34
@@ -328,18 +337,11 @@ struct TimetableGrid: View {
                         Color.clear
                             .contentShape(Rectangle())
                             .gesture(newCourseGesture(colWidth: colWidth, periods: periods.count, weekdays: weekdays))
-                        ForEach(0..<periods.count, id: \.self) { row in
+                        ForEach(Array(periods.indices.dropFirst()), id: \.self) { row in
                             Rectangle()
                                 .fill(Color.secondary.opacity(0.15))
                                 .frame(height: 0.5)
                                 .offset(y: Self.rowHeight * CGFloat(row))
-                                .allowsHitTesting(false)
-                        }
-                        if let todayColumn = days.firstIndex(of: today) {
-                            Rectangle()
-                                .fill(CalendarColors.todayRed.opacity(0.05))
-                                .frame(width: colWidth, height: Self.rowHeight * CGFloat(periods.count))
-                                .offset(x: colWidth * CGFloat(todayColumn))
                                 .allowsHitTesting(false)
                         }
                         if let selection {
@@ -362,8 +364,8 @@ struct TimetableGrid: View {
                 .frame(height: Self.rowHeight * CGFloat(periods.count))
             }
         }
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.secondary.opacity(0.06)))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(RoundedRectangle(cornerRadius: isPixel ? 0 : 12, style: .continuous).fill(Color.secondary.opacity(0.06)))
+        .clipShape(RoundedRectangle(cornerRadius: isPixel ? 0 : 12, style: .continuous))
     }
 
     private func buildBlocks(days: [Int64]) -> [GridBlock] {
@@ -458,9 +460,15 @@ struct TimetableGrid: View {
         .foregroundStyle(ink)
         .padding(3)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
-            .fill(b.occurrence == nil ? b.color.opacity(0.14) : b.color.opacity(0.85)))
-        .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .background {
+            if isPixel {
+                PixelNotchedRect(cell: 2).fill(b.occurrence == nil ? b.color.opacity(0.14) : b.color.opacity(0.85))
+            } else {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(b.occurrence == nil ? b.color.opacity(0.14) : b.color.opacity(0.85))
+            }
+        }
+        .contentShape(Rectangle())
 
         if let occ = b.occurrence {
             content

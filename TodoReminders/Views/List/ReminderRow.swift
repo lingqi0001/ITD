@@ -1,4 +1,5 @@
 import SwiftUI
+import LinkPresentation
 
 /// One reminder row (Android UserListContent row): completion circle in a 34pt column, 17pt title
 /// with priority marks and the flag beside it, 14pt notes, a 14pt metadata line (list, date, repeat,
@@ -14,6 +15,8 @@ struct ReminderRow: View {
     @EnvironmentObject private var store: ReminderStore
     @Environment(\.openURL) private var openURL
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isPixel) private var isPixel
+    @PixelTheme private var px
 
     @State private var pendingCompletion = false
     @State private var feedbackTick = 0
@@ -43,6 +46,7 @@ struct ReminderRow: View {
             }
         }
         .padding(.vertical, 5)
+        .listPixelRowRule(inset: 34)
         .sensoryFeedback(.success, trigger: feedbackTick)
         .onChange(of: focus) { _, newFocus in
             // Android collapses the card when the keyboard goes away (scroll, tap elsewhere).
@@ -145,6 +149,8 @@ struct ReminderRow: View {
                 .tint(.primary)
                 .accessibilityLabel(Text("Show Details"))
             }
+            .padding(.leading, 14)
+            .padding(.trailing, 16)
 
             VStack(alignment: .leading, spacing: 0) {
                 TextField("Add Note", text: $draftNotes, axis: .vertical)
@@ -155,21 +161,20 @@ struct ReminderRow: View {
                     .padding(.top, 2)
 
                 detailBlock
-
-                ReminderQuickActionBar(
-                    reminder: reminder,
-                    apply: applyChange,
-                    openDetails: openInfo,
-                    presentingSheet: $presentingSheet
-                )
             }
-            .padding(.leading, 34)
+            .padding(.leading, 48)
+            .padding(.trailing, 16)
+
+            ReminderQuickActionBar(
+                reminder: reminder,
+                apply: applyChange,
+                openDetails: openInfo,
+                presentingSheet: $presentingSheet
+            )
         }
         .padding(.top, 10)
         .padding(.bottom, 10)
-        .padding(.leading, 14)
-        .padding(.trailing, 16)
-        .background(InlineEditCardStyle.background(colorScheme), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background { ListPixelCardBackground(fill: InlineEditCardStyle.background(colorScheme)) }
     }
 
     private func beginEditing() {
@@ -227,9 +232,7 @@ struct ReminderRow: View {
             if let linkURL { openURL(linkURL) }
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: "safari")
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
+                ReminderWebsiteIcon(url: linkURL)
                 Text(host)
                     .font(.system(size: 14))
                     .foregroundStyle(.primary)
@@ -239,10 +242,9 @@ struct ReminderRow: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .background(
-                colorScheme == .dark
+                ListPixelSurface(fill: isPixel ? px.panelShade : (colorScheme == .dark
                     ? Color(red: 0x2C / 255, green: 0x2C / 255, blue: 0x2E / 255)
-                    : Color(red: 0xE5 / 255, green: 0xE5 / 255, blue: 0xEA / 255),
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    : Color(red: 0xE5 / 255, green: 0xE5 / 255, blue: 0xEA / 255)))
             )
         }
         .buttonStyle(.borderless)
@@ -260,7 +262,7 @@ struct ReminderRow: View {
                         }
                     }
                     .frame(width: 44, height: 34)
-                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .clipShape(isPixel ? AnyShape(PixelNotchedRect()) : AnyShape(RoundedRectangle(cornerRadius: 9, style: .continuous)))
                 }
             }
         }
@@ -272,6 +274,12 @@ struct ReminderRow: View {
     /// Android ReminderCircle: a 26pt box with an 18pt ring (grey until completed) and a 12pt fill.
     private var completionButton: some View {
         Button(action: toggleCompletion) {
+            if isPixel {
+                // Android `drawPixelCheckBox`: notched ring, stepped fill when done.
+                PixelCheckBox(isOn: showsCompleted, ring: showsCompleted ? tint : px.inkDim.opacity(0.65), fill: tint, cell: 2)
+                    .frame(width: 26, height: 26)
+                    .contentShape(Rectangle())
+            } else {
             ZStack {
                 Circle()
                     .strokeBorder(showsCompleted ? tint : Color.secondary.opacity(0.65), lineWidth: 1.5)
@@ -284,6 +292,7 @@ struct ReminderRow: View {
             }
             .frame(width: 26, height: 26)
             .contentShape(Rectangle())
+            }
         }
         .buttonStyle(.borderless)
         .accessibilityLabel(reminder.completed ? Text("Mark as Incomplete") : Text("Mark as Completed"))
@@ -374,6 +383,50 @@ struct ReminderRow: View {
         guard !s.isEmpty else { return nil }
         if let u = URL(string: s), u.scheme != nil { return u }
         return URL(string: "https://" + s)
+    }
+}
+
+/// Uses the website's own icon and colors, falling back to Android's gray globe.
+private struct ReminderWebsiteIcon: View {
+    let url: URL?
+    @State private var icon: UIImage?
+    private static let cache = NSCache<NSURL, UIImage>()
+
+    var body: some View {
+        Group {
+            if let icon {
+                Image(uiImage: icon).resizable().scaledToFit()
+                    .frame(width: 18, height: 18)
+            } else {
+                Image(systemName: "globe")
+                    .resizable().scaledToFit()
+                    .frame(width: 16, height: 16)
+                    .foregroundStyle(Color(red: 0x77 / 255, green: 0x77 / 255, blue: 0x77 / 255))
+            }
+        }
+        .frame(width: 22, height: 22)
+        .background(.white, in: Circle())
+        .clipShape(Circle())
+        .task(id: url) {
+            icon = nil
+            guard let url, let scheme = url.scheme?.lowercased(),
+                  ["http", "https"].contains(scheme), url.host != nil else { return }
+            if let cached = Self.cache.object(forKey: url as NSURL) {
+                icon = cached
+                return
+            }
+            guard let metadata = try? await LPMetadataProvider().startFetchingMetadata(for: url),
+                  let provider = metadata.iconProvider,
+                  provider.canLoadObject(ofClass: UIImage.self) else { return }
+            let image: UIImage? = await withCheckedContinuation { continuation in
+                _ = provider.loadObject(ofClass: UIImage.self) { object, _ in
+                    continuation.resume(returning: object as? UIImage)
+                }
+            }
+            guard !Task.isCancelled, let image else { return }
+            Self.cache.setObject(image, forKey: url as NSURL)
+            icon = image
+        }
     }
 }
 

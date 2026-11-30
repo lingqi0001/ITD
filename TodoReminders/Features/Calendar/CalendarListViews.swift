@@ -30,15 +30,11 @@ struct CalendarEventRow: View {
         // metadata line "● Calendar  9:00 – 10:00  ↻ Weekly  🔔  ⚑".
         EventRowLink(occurrence: occurrence, onOpen: onOpen) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(event.title.isEmpty ? String(localized: "New Event") : event.title)
-                    .font(.system(size: 17))
-                    .foregroundStyle(.primary)
-                    .lineLimit(2)
+                // Pixel skin: the title and notes are bitmap text that wraps like normal text (Android CalendarText).
+                CalendarSkinText(event.title.isEmpty ? String(localized: "New Event") : event.title,
+                                 color: .primary, size: 17, lines: 2)
                 if !event.notes.isEmpty {
-                    Text(event.notes)
-                        .font(.system(size: 14))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                    CalendarSkinText(event.notes, color: .secondary, size: 14, lines: 2)
                 }
                 metadataLine(color: color)
                 if !event.location.isEmpty {
@@ -83,7 +79,7 @@ struct CalendarEventRow: View {
                     Label("Share (.ics)", systemImage: "square.and.arrow.up")
                 }
                 if !readOnly {
-                    Button(role: .destructive) { onDelete(occurrence) } label: { Label("Delete", systemImage: "trash") }
+                    Button(role: .destructive) { onDelete(occurrence) } label: { Label("Delete", systemImage: "trash").foregroundStyle(.red) }
                 }
             }
             eventTimerMenu
@@ -179,6 +175,7 @@ struct CalendarReminderRow: View {
     let ref: ReminderRef
     @Binding var sheet: CalendarSheet?
     var showsDate = false
+    @Environment(\.isPixel) private var isPixel
 
     var body: some View {
         let r = ref.reminder
@@ -187,21 +184,26 @@ struct CalendarReminderRow: View {
             Button {
                 reminderStore.toggleCompleted(r.id)
             } label: {
-                Image(systemName: r.completed ? "largecircle.fill.circle" : "circle")
-                    .font(.title3)
-                    .foregroundStyle(r.completed ? color : Color.secondary)
+                if isPixel {
+                    // Android ReminderCircle in the pixel calendar: a notched check box in a 26 pt slot.
+                    PixelCheckBox(isOn: r.completed, ring: r.completed ? color : Color.secondary.opacity(0.65),
+                                  fill: color, cell: 2)
+                        .frame(width: 26, height: 26)
+                } else {
+                    Image(systemName: r.completed ? "largecircle.fill.circle" : "circle")
+                        .font(.title3)
+                        .foregroundStyle(r.completed ? color : Color.secondary)
+                }
             }
             .buttonStyle(.plain)
             .accessibilityLabel(r.completed ? Text("Mark as incomplete") : Text("Mark as completed"))
             VStack(alignment: .leading, spacing: 2) {
                 // Android DayReminderRow: 17pt title, one 14pt line of notes.
-                Text(r.title)
-                    .font(.system(size: 17))
-                    .foregroundStyle(r.completed ? .secondary : .primary)
+                CalendarSkinText(r.title, color: r.completed ? .secondary : .primary, size: 17)
                 if showsDate, let text = ReminderFormatting.dueText(r) {
-                    Text(text).font(.system(size: 14)).foregroundStyle(.secondary)
+                    CalendarSkinText(text, color: .secondary, size: 14, lines: 1)
                 } else if !r.notes.isEmpty {
-                    Text(r.notes).font(.system(size: 14)).foregroundStyle(.secondary).lineLimit(1)
+                    CalendarSkinText(r.notes, color: .secondary, size: 14, lines: 1)
                 }
             }
             Spacer(minLength: 8)
@@ -292,6 +294,7 @@ struct CalendarAgendaList: View {
     let startDate: Date
     @Binding var sheet: CalendarSheet?
     @State private var pendingDelete: EventOccurrence?
+    @Environment(\.isPixel) private var isPixel
 
     private struct DaySection: Identifiable {
         let day: Date
@@ -303,14 +306,41 @@ struct CalendarAgendaList: View {
 
     var body: some View {
         let sections = buildSections()
+        agendaList(sections)
+            .calendarDeleteConfirmation($pendingDelete)
+    }
+
+    @ViewBuilder
+    private func agendaList(_ sections: [DaySection]) -> some View {
+        if isPixel {
+            // Android pixel List display: plain rows on the page colour, bitmap date headers.
+            agendaListBody(sections)
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .calendarPageBackground()
+        } else {
+            agendaListBody(sections)
+                .listStyle(.insetGrouped)
+        }
+    }
+
+    private func agendaListBody(_ sections: [DaySection]) -> some View {
         List {
             if sections.isEmpty {
-                ContentUnavailableView(
-                    "No Events or Reminders",
-                    systemImage: "calendar",
-                    description: Text("Events, dated reminders and countdowns in the next year appear here.")
-                )
-                .listRowBackground(Color.clear)
+                if isPixel {
+                    CalendarPixelLabel(String(localized: "No Events or Reminders"), color: .secondary, fontSize: 15)
+                        .frame(maxWidth: .infinity)
+                        .padding(20)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                } else {
+                    ContentUnavailableView(
+                        "No Events or Reminders",
+                        systemImage: "calendar",
+                        description: Text("Events, dated reminders and countdowns in the next year appear here.")
+                    )
+                    .listRowBackground(Color.clear)
+                }
             }
             ForEach(sections) { section in
                 Section {
@@ -324,15 +354,22 @@ struct CalendarAgendaList: View {
                         CalendarReminderRow(ref: ref, sheet: $sheet)
                     }
                 } header: {
-                    Text(ReminderFormatting.dayHeader(section.day))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Calendar.current.isDateInToday(section.day) ? CalendarColors.todayRed : Color.secondary)
-                        .textCase(nil)
+                    let headerColor = Calendar.current.isDateInToday(section.day) ? CalendarColors.todayRed : Color.secondary
+                    if isPixel {
+                        CalendarPixelLabel(ReminderFormatting.dayHeader(section.day), color: headerColor, fontSize: 15, fit: true)
+                            .padding(.top, 14)
+                            .padding(.bottom, 8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .calendarPageBackground()
+                    } else {
+                        Text(ReminderFormatting.dayHeader(section.day))
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(headerColor)
+                            .textCase(nil)
+                    }
                 }
             }
         }
-        .listStyle(.insetGrouped)
-        .calendarDeleteConfirmation($pendingDelete)
     }
 
     private func buildSections() -> [DaySection] {
@@ -399,13 +436,15 @@ struct CalendarSearchView: View {
             }
         }
         .listStyle(.plain)
+        .safeAreaPadding(.bottom, 72)
         .scrollContentBackground(.hidden)
-        .background(Color(.systemBackground))
+        .calendarPageBackground()
         .navigationTitle("Search")
         .navigationBarTitleDisplayMode(.inline)
         // Android: the calendar's search is the bottom search bar; closing it leaves search.
         .bottomSearchBar(isPresented: Binding(get: { true }, set: { if !$0 { dismiss() } }),
                          text: $query, prompt: "Events and Reminders")
+        .chromeSuppressed(.calendar, "calendar-search", true)
         .calendarDeleteConfirmation($pendingDelete)
         .calendarSheets($sheet)
     }

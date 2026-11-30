@@ -7,12 +7,15 @@ struct TodoBackupEnvelope: Codable, Equatable {
     var data: TodoBackupData
     var mediaIncluded: Bool = false
     var repairedIds: Int = 0
+    /// Nil for locally created envelopes; decoded snapshots retain their actual wire fields.
+    var presentDataFields: Set<String>?
 
     init(sourceId: String, exportedAt: Date = Date(), data: TodoBackupData, mediaIncluded: Bool = false) {
         self.sourceId = sourceId
         self.exportedAt = BackupJSONCodec.iso(exportedAt)
         self.data = data
         self.mediaIncluded = mediaIncluded
+        self.presentDataFields = nil
     }
 
     enum CodingKeys: String, CodingKey { case format, formatVersion, sourceId, exportedAt, mediaIncluded, data }
@@ -25,6 +28,8 @@ struct TodoBackupEnvelope: Codable, Equatable {
         exportedAt = try c.decode(String.self, forKey: .exportedAt)
         guard !sourceId.isEmpty, sourceId.count <= 200, BackupJSONCodec.parseISO(exportedAt) != nil else { throw BackupError("Invalid backup metadata") }
         mediaIncluded = try c.decode(Bool.self, forKey: .mediaIncluded)
+        let rawData = try c.decode(BackupJSON.self, forKey: .data)
+        presentDataFields = Set(rawData.object?.keys.map { $0 } ?? [])
         data = try c.decode(TodoBackupData.self, forKey: .data)
     }
 
@@ -225,19 +230,23 @@ enum TodoBackupCodec {
     static let maxBytes = 10 * 1024 * 1024
 
     static func encode(_ data: TodoBackupData, sourceId: String, includeMedia: Bool = false) throws -> Data {
-        var clean = data
-        if !includeMedia {
-            clean.lists = clean.lists.map { item in var v = item; v.list.reminders = v.list.reminders.map(stripMedia); return v }
-            clean.templates = clean.templates.map { item in var v = item; v.reminders = v.reminders.map(stripMedia); return v }
-            clean.recentlyDeleted = clean.recentlyDeleted.map { item in var v = item; v.reminder = stripMedia(v.reminder); return v }
-            clean.events = clean.events.map { v in var e = v; e.imageUris = []; return e }
-            clean.countdowns = clean.countdowns.map { v in var c = v; c.reminder = stripMedia(c.reminder); c.imagePath = nil; return c }
-        }
+        let clean = includeMedia ? data : withoutMedia(data)
         let envelope = TodoBackupEnvelope(sourceId: sourceId, data: clean, mediaIncluded: includeMedia)
         let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .millisecondsSince1970; encoder.outputFormatting = [.sortedKeys]
         let data = try encoder.encode(envelope)
         guard data.count <= maxBytes else { throw BackupError("Backup exceeds the 10 MB limit") }
         return data
+    }
+
+    static func withoutMedia(_ data: TodoBackupData) -> TodoBackupData {
+        var clean = data
+        clean.lists = clean.lists.map { item in var v = item; v.list.reminders = v.list.reminders.map(stripMedia); return v }
+        clean.templates = clean.templates.map { item in var v = item; v.reminders = v.reminders.map(stripMedia); return v }
+        clean.recentlyDeleted = clean.recentlyDeleted.map { item in var v = item; v.reminder = stripMedia(v.reminder); return v }
+        clean.events = clean.events.map { v in var e = v; e.imageUris = []; return e }
+        clean.countdowns = clean.countdowns.map { v in var c = v; c.reminder = stripMedia(c.reminder); c.imagePath = nil; return c }
+        clean.intervals = clean.intervals.map { v in var sequence = v; sequence.imagePath = nil; return sequence }
+        return clean
     }
 
     static func decode(_ data: Data) throws -> (envelope: TodoBackupEnvelope, text: String) {

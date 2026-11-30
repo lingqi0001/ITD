@@ -173,6 +173,8 @@ struct ClassicTimerFace: View {
                     let a = ang(p)
                     track = ClassicDragTrack(active: true, ignored: false, last: a, lastT: nowMs, lastTickMs: nil)
                     dragging = true
+                    // Pressing the ring away from the knob sets the value to where the finger is.
+                    if abs(ClassicDialAnimator.shortest(a - model.restAngle)) > 12 { model.seek(toAngle: a) }
                     anim.beginDrag(fingerAngle: a)
                     if v.location == v.startLocation { return }
                 }
@@ -607,6 +609,8 @@ private struct ClassicDigitWheel: View {
     @State private var dragStartPos: Double?
     @State private var flingTask: Task<Void, Never>?
     @State private var lastInt = 0
+    /// The value last pushed to (or read from) the model; `value` itself is stale inside long-running closures.
+    @State private var current = 0
 
     private var itemPx: Double { Double(fontSize) * 1.15 }
 
@@ -633,8 +637,9 @@ private struct ClassicDigitWheel: View {
         .frame(width: width, height: hitHeight)
         .contentShape(Rectangle())
         .gesture(drag, including: enabled ? .all : .subviews)
-        .onAppear { pos = Double(value); lastInt = value }
+        .onAppear { pos = Double(value); lastInt = value; current = value }
         .onChange(of: value) { _, newValue in
+            current = newValue
             if !interacting && Int(pos.rounded()) != newValue { pos = Double(newValue); lastInt = newValue }
         }
         .onDisappear { flingTask?.cancel() }
@@ -652,10 +657,8 @@ private struct ClassicDigitWheel: View {
                 setPos((dragStartPos ?? 0) - Double(v.translation.height) / itemPx)
             }
             .onEnded { v in
-                let start = dragStartPos ?? pos
                 dragStartPos = nil
-                let predicted = clamp(start - Double(v.predictedEndTranslation.height) / itemPx)
-                fling(to: predicted.rounded(), velocity: -Double(v.velocity.height) / itemPx)
+                fling(velocity: -Double(v.velocity.height) / itemPx)
             }
     }
 
@@ -667,7 +670,7 @@ private struct ClassicDigitWheel: View {
         let k = Int(c.rounded())
         if k != lastInt {
             lastInt = k
-            if interacting && k != value { onChange(k); onTick() }
+            if interacting && k != current { current = k; onChange(k); onTick() }
         }
     }
 
@@ -676,21 +679,38 @@ private struct ClassicDigitWheel: View {
         withAnimation(.easeOut(duration: on ? 0.12 : 0.26)) { reveal = on ? 1 : 0 }
     }
 
-    private func fling(to target: Double, velocity: Double) {
+    /// Android: animateDecay(exponentialDecay(frictionMultiplier = 1.7)), then a spring onto the nearest whole digit.
+    private func fling(velocity: Double) {
         flingTask?.cancel()
         flingTask = Task { @MainActor in
             var x = pos
             var vel = velocity
             var last = Date()
+            let friction = -4.2 * 1.7
+            let top = Double(maxValue)
+            while !Task.isCancelled && abs(vel) > 0.1 {
+                try? await Task.sleep(nanoseconds: 8_000_000)
+                if Task.isCancelled { return }
+                let now = Date()
+                let dt = min(now.timeIntervalSince(last), 0.05)
+                last = now
+                let e = exp(friction * dt)
+                x += vel / friction * (e - 1)
+                vel *= e
+                if x <= 0 || x >= top { x = clamp(x); setPos(x); break }
+                setPos(x)
+            }
+            var v = 0.0
+            let target = clamp(x).rounded()
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 8_000_000)
                 if Task.isCancelled { return }
                 let now = Date()
                 let dt = min(now.timeIntervalSince(last), 0.05)
                 last = now
-                ClassicDialAnimator.spring(&x, &vel, target: target, damping: 0.75, stiffness: 380, dt: dt)
+                ClassicDialAnimator.spring(&x, &v, target: target, damping: 0.75, stiffness: 380, dt: dt)
                 setPos(x)
-                if x == target && vel == 0 { break }
+                if x == target && v == 0 { break }
             }
             if !Task.isCancelled { setInteracting(false) }
         }

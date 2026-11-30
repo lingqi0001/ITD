@@ -268,13 +268,23 @@ private struct ChromeReserve: View {
 
 private struct ChromeAddOverlay: View {
     @EnvironmentObject private var chrome: AppChrome
+    @Environment(\.appSkin) private var skin
     let tab: AppTab
 
     var body: some View {
         let add = chrome.addAction(for: tab)
         ZStack {
             if let add {
-                FloatingAddButton(action: add)
+                Group {
+                    if skin == .pixel {
+                        PixelAddButton(tint: add.tint, iconTint: add.iconTint, label: add.label) {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            add.perform()
+                        }
+                    } else {
+                        FloatingAddButton(action: add)
+                    }
+                }
                     .transition(.scale(scale: 0.4).combined(with: .opacity))
                     .id(add.id)
             }

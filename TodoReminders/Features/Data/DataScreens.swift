@@ -8,22 +8,16 @@ import UIKit
 
 struct AppSyncSheet: View {
     @EnvironmentObject private var cloud: CloudSyncService
-    @EnvironmentObject private var sharing: SharingService
-    @EnvironmentObject private var store: ReminderStore
-    @Environment(\.dismiss) private var dismiss
 
     @State private var server = UserDefaults.standard.string(forKey: "cloud.sync.lastServer") ?? ""
     @State private var email = ""
     @State private var password = ""
     @State private var busy = false
     @State private var showBackup = false
-    @State private var joinInput = ""
-    @State private var templateInput = ""
     @State private var message: String?
     @State private var confirmSignOut = false
 
     var body: some View {
-        NavigationStack {
             Form {
                 accountSection
                 if cloud.session != nil { syncSection }
@@ -32,11 +26,10 @@ struct AppSyncSheet: View {
                 } footer: {
                     Text("This is a manual file backup. It does not sync devices automatically. The JSON file can contain private content, so store it safely.")
                 }
-                sharedSection
             }
             .navigationTitle("Sync")
+            .menusPixelPage(title: "Sync")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .disabled(busy)
             .overlay { if busy { ProgressView() } }
             .sheet(isPresented: $showBackup) { BackupToolsView() }
@@ -49,8 +42,6 @@ struct AppSyncSheet: View {
             } message: {
                 Text("Your data stays on this device. Cloud sync stops until you sign in again.")
             }
-        }
-        .presentationDragIndicator(.visible)
     }
 
     @ViewBuilder private var accountSection: some View {
@@ -103,23 +94,6 @@ struct AppSyncSheet: View {
         }
     }
 
-    private var sharedSection: some View {
-        Section {
-            TextField("Shared list link or token", text: $joinInput)
-                .textInputAutocapitalization(.never).autocorrectionDisabled()
-            Button("Join Shared List") { joinList() }
-                .disabled(joinInput.isEmpty || cloud.session == nil)
-            TextField("Shared template link", text: $templateInput)
-                .textInputAutocapitalization(.never).autocorrectionDisabled()
-            Button("Add Shared Template") { importTemplate() }
-                .disabled(templateInput.isEmpty)
-        } header: {
-            Text("Shared")
-        } footer: {
-            Text("Paste a shared list link or token to join.")
-        }
-    }
-
     private func signIn() {
         busy = true
         Task {
@@ -130,6 +104,45 @@ struct AppSyncSheet: View {
                 password = ""
             } catch { message = error.localizedDescription }
         }
+    }
+
+}
+
+struct AppSharedSheet: View {
+    @EnvironmentObject private var cloud: CloudSyncService
+    @EnvironmentObject private var sharing: SharingService
+    @EnvironmentObject private var store: ReminderStore
+    @State private var joinInput = ""
+    @State private var templateInput = ""
+    @State private var busy = false
+    @State private var message: String?
+
+    var body: some View {
+        Form {
+            if cloud.session == nil {
+                Section {
+                    NavigationLink("Not signed in (Tap to sign in)") { AppSyncSheet() }
+                } footer: { Text("Please sign in first to create or sync a share link.") }
+            }
+            Section {
+                TextField("Shared list link or token", text: $joinInput)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button("Join Shared List") { joinList() }
+                    .disabled(joinInput.isEmpty || cloud.session == nil)
+                TextField("Shared template link", text: $templateInput)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button("Add Shared Template") { importTemplate() }
+                    .disabled(templateInput.isEmpty)
+            } footer: { Text("Paste a shared list link or token to join.") }
+        }
+        .navigationTitle("Shared")
+        .menusPixelPage(title: "Shared")
+        .navigationBarTitleDisplayMode(.inline)
+        .disabled(busy)
+        .overlay { if busy { ProgressView() } }
+        .alert("Shared", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+            Button("OK") { message = nil }
+        } message: { Text(message ?? "") }
     }
 
     private func joinList() {
@@ -188,6 +201,7 @@ struct ListShareSheet: View {
                 }
             }
             .navigationTitle("Share List")
+            .menusPixelPage(title: "Share List")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .disabled(busy)
@@ -366,6 +380,7 @@ struct TemplateShareSheet: View {
                 }
             }
             .navigationTitle("Share Template")
+            .menusPixelPage(title: "Share Template")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .disabled(busy)

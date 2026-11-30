@@ -54,6 +54,7 @@ struct SmartListFiltersView: View {
             }
             .animation(.snappy, value: draft)
             .navigationTitle("Filters")
+            .menusPixelPage(title: "Filters")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -61,6 +62,7 @@ struct SmartListFiltersView: View {
                         Image(systemName: "xmark")
                     }
                     .accessibilityLabel("Close")
+                    .discardChangesPopover(isPresented: $showDiscard) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button { onSave(draft); dismiss() } label: { Image(systemName: "checkmark") }
@@ -68,10 +70,6 @@ struct SmartListFiltersView: View {
                 }
             }
             .interactiveDismissDisabled(hasChanges)
-            .confirmationDialog("Are you sure you want to discard changes?", isPresented: $showDiscard, titleVisibility: .visible) {
-                Button("Discard Changes", role: .destructive) { dismiss() }
-                Button("Keep Editing", role: .cancel) {}
-            }
             .alert("New Tag", isPresented: $showAddTag) {
                 TextField("Tag Name", text: $newTagName)
                     .autocorrectionDisabled()
@@ -611,6 +609,7 @@ private struct SelectListFilterView: View {
             }
         }
         .navigationTitle("Select List")
+        .menusPixelPage(title: "Select List")
         .navigationBarTitleDisplayMode(.inline)
     }
 }

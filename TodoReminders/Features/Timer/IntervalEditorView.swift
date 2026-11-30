@@ -80,13 +80,18 @@ struct IntervalEditorView: View {
                     }
                 }
             }
+            .timerPixelSurface()
             .navigationTitle(isNew ? LocalizedStringKey("New Interval Timer") : LocalizedStringKey("Interval Timer"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
+                    Button {
                         if hasChanges { confirmDiscard = true } else { dismiss() }
+                    } label: {
+                        Image(systemName: "xmark")
                     }
+                    .accessibilityLabel(Text("Close"))
+                    .discardChangesPopover(isPresented: $confirmDiscard) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
@@ -99,10 +104,6 @@ struct IntervalEditorView: View {
                     .fontWeight(.semibold)
                     .disabled(!canSave)
                 }
-            }
-            .confirmationDialog("Discard Changes?", isPresented: $confirmDiscard, titleVisibility: .visible) {
-                Button("Discard Changes", role: .destructive) { dismiss() }
-                Button("Keep Editing", role: .cancel) {}
             }
             .confirmationDialog("Delete Activity?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete", role: .destructive) {

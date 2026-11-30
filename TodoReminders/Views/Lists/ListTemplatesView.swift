@@ -9,6 +9,8 @@ struct ListTemplatesView: View {
     @EnvironmentObject private var store: ReminderStore
     @EnvironmentObject private var sharing: SharingService
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.isPixel) private var isPixel
+    @PixelTheme private var px
     @State private var selected: ListTemplate?
     @State private var pendingDelete: ListTemplate?
     @State private var sharingTemplate: ListTemplate?
@@ -23,6 +25,7 @@ struct ListTemplatesView: View {
             NavigationStack {
                 templatesList
                     .navigationTitle("Templates")
+                    .menusPixelPage(title: "Templates")
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .topBarLeading) { Button("Done") { dismiss() } }
@@ -58,7 +61,7 @@ struct ListTemplatesView: View {
                                 Button { sharingTemplate = template } label: {
                                     Label(sharing.templateStates[template.id]?.isShared == true ? "Manage Link" : "Share Template", systemImage: "square.and.arrow.up")
                                 }
-                                Button(role: .destructive) { pendingDelete = template } label: { Label("Delete Template", systemImage: "trash") }
+                                Button(role: .destructive) { pendingDelete = template } label: { Label("Delete Template", systemImage: "trash").foregroundStyle(.red) }
                             } label: { Image(systemName: "info.circle").foregroundStyle(.blue) }
                                 .accessibilityLabel("Template Info")
                         }
@@ -66,9 +69,10 @@ struct ListTemplatesView: View {
                     .frame(minHeight: 44)
                     .swipeActions {
                         Button(role: .destructive) { pendingDelete = template } label: {
-                            Label("Delete", systemImage: "trash")
+                            ListPixelSwipeLabel(title: "Delete", systemImage: "trash.fill")
                         }
                     }
+                    .listPixelRowRule(inset: 12)
                     .contextMenu {
                         Button { editingTemplate = template } label: {
                             Label("Edit Template", systemImage: "pencil")
@@ -77,7 +81,7 @@ struct ListTemplatesView: View {
                             Label("Share Template", systemImage: "square.and.arrow.up")
                         }
                         Button(role: .destructive) { pendingDelete = template } label: {
-                            Label("Delete Template", systemImage: "trash")
+                            Label("Delete Template", systemImage: "trash").foregroundStyle(.red)
                         }
                     }
                 }
@@ -93,9 +97,19 @@ struct ListTemplatesView: View {
             }
             .overlay {
                 if store.templates.isEmpty {
-                    ContentUnavailableView("No Templates", systemImage: "doc.on.doc",
-                        description: Text("Save a list as a template from its menu."))
+                    if isPixel {
+                        VStack(spacing: 14) {
+                            PixelSymbol("doc.on.doc", color: px.inkDim, rows: 20, cell: 2)
+                            ListPixelEmptyState(text: String(localized: "No Templates"))
+                            Text("Save a list as a template from its menu.")
+                                .font(.footnote).foregroundStyle(px.inkDim).multilineTextAlignment(.center)
+                        }
                         .allowsHitTesting(false)
+                    } else {
+                        ContentUnavailableView("No Templates", systemImage: "doc.on.doc",
+                            description: Text("Save a list as a template from its menu."))
+                            .allowsHitTesting(false)
+                    }
                 }
             }
             .sheet(item: $sharingTemplate) { TemplateShareSheet(template: $0) }
@@ -209,19 +223,20 @@ private struct TemplateEditorView: View {
                 }
             }
             .navigationTitle("Edit Template")
+            .menusPixelPage(title: "Edit Template")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { if draft != original { showDiscard = true } else { dismiss() } } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { if draft != original { showDiscard = true } else { dismiss() } } label: { Image(systemName: "xmark") }
+                        .accessibilityLabel(Text("Close"))
+                        .discardChangesPopover(isPresented: $showDiscard) { dismiss() }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { store.updateTemplate(draft); dismiss() }
                         .disabled(draft.snapshot.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
             .interactiveDismissDisabled(draft != original)
-            .confirmationDialog("Discard Changes?", isPresented: $showDiscard) {
-                Button("Discard Changes", role: .destructive) { dismiss() }
-                Button("Keep Editing", role: .cancel) {}
-            }
             .alert("Name List", isPresented: $showCreate) {
                 TextField("List Name", text: $listName)
                 Button("Cancel", role: .cancel) {}
@@ -268,9 +283,12 @@ private struct TemplateReminderEditor: View {
                 SubtasksSection(subtasks: $draft.subtasks)
             }
             .navigationTitle("Details").navigationBarTitleDisplayMode(.inline)
+            .menusPixelPage()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { if draft != reminder { showDiscard = true } else { dismiss() } }
+                    Button { if draft != reminder { showDiscard = true } else { dismiss() } } label: { Image(systemName: "xmark") }
+                        .accessibilityLabel(Text("Close"))
+                        .discardChangesPopover(isPresented: $showDiscard) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { reminder = draft; dismiss() }
@@ -278,10 +296,6 @@ private struct TemplateReminderEditor: View {
                 }
             }
             .interactiveDismissDisabled(draft != reminder)
-            .confirmationDialog("Discard Changes?", isPresented: $showDiscard) {
-                Button("Discard Changes", role: .destructive) { dismiss() }
-                Button("Keep Editing", role: .cancel) {}
-            }
         }
     }
 }

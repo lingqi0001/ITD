@@ -2,7 +2,7 @@ import SwiftUI
 
 // The count-up counterpart of TimerFaceView (Android TimerFacesStopwatch.kt). A stopwatch has no total, so no dial can
 // "run down"; every face instead gets one lap of a ring per minute, tinted by the face's palette. The Classic face
-// shows the bare digits (as Android's StandardTimerContent does). Pixel-skin variants are not ported; they use the ring.
+// shows the bare digits (as Android's StandardTimerContent does). In the Pixel skin every face gives way to TimerPixelStopwatch.
 
 struct StopwatchFace: View {
     let face: TimerDialStyle
@@ -14,9 +14,17 @@ struct StopwatchFace: View {
     let pageColor: Color
     let dark: Bool
 
+    @Environment(\.isPixel) private var isPixel
+
     var body: some View {
-        if face == .classic {
+        if isPixel {
+            // Android PixelStopwatch: 5 x 7 pixel digits and a 30-cell minute bar, whatever the dial.
+            TimerPixelStopwatch(elapsedMs: elapsedMs, availableWidth: availableWidth)
+        } else if face == .classic {
             PlainStopwatchDigits(elapsedMs: elapsedMs, availableWidth: availableWidth, large: dialSize > 400)
+        } else if face == .flipClock {
+            FlipClockStopwatchFace(elapsedMs: elapsedMs, dialSize: dialSize, availableWidth: availableWidth,
+                                   palette: palette, dark: dark)
         } else {
             RingStopwatch(face: face, elapsedMs: elapsedMs, running: running, dialSize: dialSize,
                           palette: palette, pageColor: pageColor, dark: dark)

@@ -18,6 +18,7 @@ struct QuadrantRootView: View {
     var body: some View {
         NavigationStack(path: pathBinding) {
             QuadrantOverview(onOpen: { pathBinding.wrappedValue.append($0) })
+                .appUtilityNavigation()
                 .navigationDestination(for: Quadrant.self) { QuadrantDetailView(quadrant: $0) }
                 .chromeAddAction(.quadrant, id: "quadrant", enabled: !store.reminderLists.isEmpty, rootOnly: true) {
                     controller.editorMode = .new(listId: nil, preset: nil)
@@ -35,6 +36,7 @@ private struct QuadrantOverview: View {
     @EnvironmentObject private var store: ReminderStore
     @EnvironmentObject private var calendarStore: CalendarStore
     @EnvironmentObject private var controller: QuadrantController
+    @Environment(\.isPixel) private var isPixel
 
     var body: some View {
         let groups = controller.grouped(store, calendars: calendarStore)
@@ -45,7 +47,7 @@ private struct QuadrantOverview: View {
             }
             .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 28)
         }
-        .background(Color(.systemGroupedBackground))
+        .background { if isPixel { ListPixelPageBackground() } else { Color(.systemGroupedBackground) } }
         .navigationTitle("Matrix")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -78,12 +80,14 @@ private struct QuadrantCard: View {
     @State private var targetedRow: String?
     /// Android overview rows: at least 44 dp with a 26 dp completion circle.
     @ScaledMetric(relativeTo: .subheadline) private var rowHeight: CGFloat = 44
+    @Environment(\.isPixel) private var isPixel
+    @PixelTheme private var px
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             header
             if items.isEmpty {
-                Text("No Reminders").font(.footnote).foregroundStyle(.secondary)
+                ListPixelLabel(text: String(localized: "No Reminders"), color: isPixel ? px.inkDim : .secondary, rows: 9, smoothFont: .footnote)
                     .frame(maxWidth: .infinity).padding(.vertical, 24)
             } else {
                 let preview = Array(items.prefix(quadrantOverviewItemLimit))
@@ -91,15 +95,25 @@ private struct QuadrantCard: View {
                     ScrollView { rows(preview) }.scrollIndicators(.hidden).frame(height: 225)
                 } else { rows(preview) }
                 if items.count > quadrantOverviewItemLimit {
-                    Text("\(items.count - quadrantOverviewItemLimit) more").font(.footnote)
-                        .foregroundStyle(.secondary).padding(.horizontal, 4).padding(.top, 4)
+                    ListPixelLabel(text: String(localized: "\(items.count - quadrantOverviewItemLimit) more"),
+                                   color: isPixel ? px.inkDim : .secondary, rows: 9, smoothFont: .footnote)
+                        .padding(.horizontal, 4).padding(.top, 4)
                 }
             }
         }
         .padding(.horizontal, 6).padding(.vertical, 10)
         .frame(maxWidth: .infinity, minHeight: 144, alignment: .top)
-        .background(RoundedRectangle(cornerRadius: 20, style: .continuous)
-            .fill(cardTargeted || targetedRow != nil ? quadrant.accent.opacity(0.25) : Color(.secondarySystemGroupedBackground)))
+        .background {
+            if isPixel {
+                ZStack {
+                    PixelPanelBackground(style: .raised, shadow: true, shadowOpacity: 0.25)
+                    if cardTargeted || targetedRow != nil { quadrant.accent.opacity(0.25).allowsHitTesting(false) }
+                }
+            } else {
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(cardTargeted || targetedRow != nil ? quadrant.accent.opacity(0.25) : Color(.secondarySystemGroupedBackground))
+            }
+        }
         .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .onTapGesture(perform: onOpen)
         .contextMenu {
@@ -114,10 +128,15 @@ private struct QuadrantCard: View {
     private var header: some View {
         HStack(alignment: .top, spacing: 6) {
             QuadrantGlyph(color: quadrant.accent, highlight: quadrant.index).frame(width: 16, height: 16).padding(.top, 2)
-            Text(quadrant.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(quadrant.accent)
-                .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-            // Android: glyph, title and count only; new items come from the floating "+".
-            Text("\(items.count)").font(.system(size: 15, weight: .semibold)).foregroundStyle(.secondary).monospacedDigit()
+            if isPixel {
+                PixelTextFit(quadrant.title, color: quadrant.accent, rows: 10, cell: 1.5).padding(.top, 2)
+                PixelText("\(items.count)", color: px.inkDim, rows: 10, cell: 1.5).padding(.top, 2)
+            } else {
+                Text(quadrant.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(quadrant.accent)
+                    .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                // Android: glyph, title and count only; new items come from the floating "+".
+                Text("\(items.count)").font(.system(size: 15, weight: .semibold)).foregroundStyle(.secondary).monospacedDigit()
+            }
         }.padding(.horizontal, 4).frame(minHeight: 40, alignment: .top)
     }
 
@@ -125,7 +144,9 @@ private struct QuadrantCard: View {
         VStack(spacing: 0) {
             ForEach(Array(preview.enumerated()), id: \.element.id) { index, item in
                 VStack(spacing: 0) {
-                    if index > 0 { Divider().padding(.leading, 28) }
+                    if index > 0 {
+                        if isPixel { PixelDottedRule().padding(.leading, 28) } else { Divider().padding(.leading, 28) }
+                    }
                     QuadrantCompactRow(item: item, quadrant: quadrant).frame(height: rowHeight)
                 }
                 .overlay(alignment: .top) {
@@ -197,6 +218,8 @@ private struct QuadrantDetailView: View {
     @State private var newTitle = ""
     @State private var confirmBulkDelete = false
     @FocusState private var addFocused: Bool
+    @Environment(\.isPixel) private var isPixel
+    @PixelTheme private var px
 
     var body: some View {
         let rows = controller.items(in: quadrant, reminders: store, calendars: calendarStore)
@@ -204,22 +227,25 @@ private struct QuadrantDetailView: View {
             ForEach(rows) { item in
                 QuadrantDetailRow(item: item, quadrant: quadrant, listName: sourceName(item))
                     .tag(item.key)
+                    .listPixelRowRule(inset: 38)
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        Button { controller.deletePrompt = item } label: { Label("Delete", systemImage: "trash") }.tint(.red)
+                        Button { controller.deletePrompt = item } label: { ListPixelSwipeLabel(title: "Delete", systemImage: "trash.fill") }.tint(.red)
                         Button { controller.bulkFlag([item], reminders: store, calendars: calendarStore) } label: {
-                            Label(item.flagged ? "Unflag" : "Flag", systemImage: item.flagged ? "flag.slash" : "flag")
+                            ListPixelSwipeLabel(title: item.flagged ? "Unflag" : "Flag", systemImage: item.flagged ? "flag.slash.fill" : "flag.fill")
                         }.tint(.orange)
-                        Button { open(item) } label: { Label("Details", systemImage: "info.circle") }.tint(.gray)
+                        Button { open(item) } label: { ListPixelSwipeLabel(title: "Details", systemImage: "info.circle") }.tint(.gray)
                     }
             }
             .onMove { controller.reorder(in: quadrant, from: $0, to: $1, reminders: store, calendars: calendarStore) }
             if rows.isEmpty {
-                Text("No Reminders").font(.footnote).foregroundStyle(.secondary)
+                ListPixelLabel(text: String(localized: "No Reminders"), color: isPixel ? px.inkDim : .secondary, rows: 10, smoothFont: .footnote)
                     .frame(maxWidth: .infinity).padding(.vertical, 24).listRowSeparator(.hidden).selectionDisabled()
             }
             if !editMode.isEditing { quickAddRow }
         }
         .listStyle(.plain)
+        .scrollContentBackground(isPixel ? .hidden : .automatic)
+        .background { if isPixel { ListPixelPageBackground() } }
         .contextMenu(forSelectionType: String.self) { ids in selectionMenu(ids, rows: rows) } primaryAction: { ids in
             guard !editMode.isEditing, ids.count == 1, let item = rows.first(where: { $0.key == ids.first }) else { return }
             open(item)
@@ -345,14 +371,21 @@ private struct QuadrantCompletionButton: View {
     let tint: Color
     var size: CGFloat = 22
     @EnvironmentObject private var store: ReminderStore
+    @Environment(\.isPixel) private var isPixel
+    @PixelTheme private var px
     @State private var pending = false
     @State private var feedbackTick = 0
     var body: some View {
         Button(action: toggle) {
+            if isPixel {
+                PixelCheckBox(isOn: completed || pending, ring: completed || pending ? tint : px.inkDim.opacity(0.65), fill: tint)
+                    .frame(width: size + 6, height: size + 6).contentShape(Rectangle())
+            } else {
             ZStack {
                 Circle().strokeBorder(completed || pending ? tint : Color.secondary.opacity(0.5), lineWidth: 1.5)
                 if completed || pending { Circle().fill(tint).padding(size * 0.18).transition(.scale.combined(with: .opacity)) }
             }.frame(width: size, height: size).frame(width: size + 6, height: size + 6).contentShape(Rectangle())
+            }
         }.buttonStyle(.borderless).sensoryFeedback(.success, trigger: feedbackTick)
             .accessibilityLabel(completed ? Text("Mark as Incomplete") : Text("Mark as Completed"))
     }
@@ -406,7 +439,7 @@ private struct QuadrantItemMenu: View {
         }.disabled(readOnly)
         if !readOnly {
             Divider()
-            Button(role: .destructive) { controller.deletePrompt = item } label: { Label("Delete", systemImage: "trash") }
+            Button(role: .destructive) { controller.deletePrompt = item } label: { Label("Delete", systemImage: "trash").foregroundStyle(.red) }
         }
     }
     private func open() {

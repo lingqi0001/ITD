@@ -81,19 +81,19 @@ struct CountdownItemEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
+                    Button {
                         if hasChanges { confirmDiscard = true } else { close() }
+                    } label: {
+                        Image(systemName: "xmark")
                     }
+                    .accessibilityLabel(Text("Close"))
+                    .discardChangesPopover(isPresented: $confirmDiscard) { close() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(original == nil ? "Add" : "Done") { save() }
                         .fontWeight(.semibold)
                         .disabled(!canSave)
                 }
-            }
-            .confirmationDialog("Discard Changes?", isPresented: $confirmDiscard, titleVisibility: .visible) {
-                Button("Discard Changes", role: .destructive) { close() }
-                Button("Keep Editing", role: .cancel) {}
             }
         }
         .interactiveDismissDisabled(hasChanges)

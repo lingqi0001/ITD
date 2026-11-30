@@ -152,6 +152,16 @@ final class TimerDialModel {
                : Double(totalSeconds % 3600) / 10
     }
 
+    /// Touch-down on the ring far from the knob: the knob jumps under the finger, so the value must jump with it
+    /// (fine gear, current hour kept). Otherwise the knob shows one angle while the value stays at another.
+    func seek(toAngle a: Double) {
+        guard !coarse else { return }
+        let ang = ((a.truncatingRemainder(dividingBy: 360)) + 360).truncatingRemainder(dividingBy: 360)
+        hoursAcc = hoursAcc.rounded()
+        minuteSec = ang * 10
+        snapMinutes = true
+    }
+
     /// Returns true when a tick boundary was crossed (for haptics).
     @discardableResult
     func rotate(deltaDeg: Double, dtSec: Double, nowMs: Int64) -> Bool {

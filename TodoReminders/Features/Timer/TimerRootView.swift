@@ -24,6 +24,10 @@ struct TimerRootView: View {
     @State private var searchText = ""
     @State private var editingReminderId: String?
     @Namespace private var zoom
+    @Environment(\.appSkin) private var skin
+
+    /// Android pixelStyle: the Pixel skin, or a shortcut whose own dial is a pixel one.
+    private var pixelOn: Bool { store.pixelSkin(base: skin) == .pixel }
 
     private var pathBinding: Binding<[String]> {
         Binding(get: { (try? JSONDecoder().decode([String].self, from: pathData)) ?? [] },
@@ -35,6 +39,11 @@ struct TimerRootView: View {
         VStack(spacing: 6) {
             ForEach(TimerMode.allCases) { mode in
                 let selected = store.mode == mode
+                if pixelOn {
+                    TimerPixelRailRow(title: mode.title, selected: selected) {
+                        withAnimation(.easeOut(duration: 0.24)) { store.mode = mode }
+                    }
+                } else {
                 Button { withAnimation(.easeOut(duration: 0.24)) { store.mode = mode } } label: {
                     HStack(spacing: 12) {
                         Image(systemName: mode == .stopwatch ? "stopwatch" : (mode == .interval ? "arrow.triangle.2.circlepath" : "timer"))
@@ -49,6 +58,7 @@ struct TimerRootView: View {
                                 in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .contentShape(Rectangle())
                 }.buttonStyle(.plain)
+                }
             }
             Spacer()
         }.padding(.horizontal, 12)
@@ -124,7 +134,13 @@ struct TimerRootView: View {
                         }
                     } else {
                         VStack(spacing: 8) {
-                            TimerModeSwitch(selection: $store.mode, tint: palette.navTint)
+                            Group {
+                                if pixelOn {
+                                    TimerPixelModeSwitch(selection: $store.mode)
+                                } else {
+                                    TimerModeSwitch(selection: $store.mode, tint: palette.navTint)
+                                }
+                            }
                                 .frame(maxWidth: 480)
                                 .padding(.horizontal, 16)
                             pageContent(palette: palette, pageColor: pageColor, dark: dark)
@@ -145,21 +161,20 @@ struct TimerRootView: View {
             .bottomSearchBar(isPresented: $searchPresented, text: $searchText)
             .chromeSuppressed(.timer, "timer-search", searchPresented)
             .navigationTitle(screenTitle)
-            .navigationBarTitleDisplayMode(.large)
+            .appUtilityNavigation()
+            .navigationBarTitleDisplayMode(pixelOn ? .inline : .large)
             .toolbar {
-                // Android timer pill: Full Screen, Skin, More, Search.
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button {
-                        isFullscreen = true
-                    } label: {
-                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                if pixelOn {
+                    ToolbarItem(placement: .principal) {
+                        PixelChromeText(screenTitle, rows: 13, cell: 2.75, fit: true)
+                            .frame(maxWidth: 240)
                     }
-                    .accessibilityLabel("Enter Full Screen")
-                    .disabled(store.mode == .interval && !store.interval.active)
+                }
+                ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
                         openUtility(.timerSkin)
                     } label: {
-                        Image(systemName: "paintpalette")
+                        TimerPixelToolbarIcon(systemName: "paintpalette", grid: PixelIconGrids.palette)
                     }
                     .accessibilityLabel("Skin")
                     Menu {
@@ -173,6 +188,20 @@ struct TimerRootView: View {
                         Image(systemName: "magnifyingglass")
                     }
                     .accessibilityLabel(Text("Search"))
+                }
+                #if compiler(>=6.2)
+                if #available(iOS 26.0, *) {
+                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                }
+                #endif
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        isFullscreen = true
+                    } label: {
+                        TimerPixelToolbarIcon(systemName: "arrow.up.left.and.arrow.down.right", grid: PixelIconGrids.enterFullscreen)
+                    }
+                    .accessibilityLabel("Enter Full Screen")
+                    .disabled(store.mode == .interval && !store.interval.active)
                 }
             }
             .navigationDestination(for: String.self) { id in
@@ -288,6 +317,9 @@ struct TimerRootView: View {
             guard phase == .running, store.activePreset?.autoFullscreen == true else { return }
             isFullscreen = true
         }
+        // Pixel: the whole page, its sheets and covers follow the palette and the effective skin (a shortcut may force one).
+        .environment(\.pixelPalette, palette)
+        .environment(\.appSkin, store.pixelSkin(base: skin))
     }
 }
 
@@ -338,6 +370,7 @@ private struct TimerFullscreenView: View {
     @EnvironmentObject private var calendarStore: CalendarStore
     @EnvironmentObject private var countdownStore: CountdownStore
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isPixel) private var isPixel
     let onDismiss: () -> Void
 
     var body: some View {
@@ -357,21 +390,29 @@ private struct TimerFullscreenView: View {
                 }
             }
             .padding(.top, 24)
-            Button(action: onDismiss) {
-                Image(systemName: "arrow.down.right.and.arrow.up.left")
-                    .font(.headline.weight(.semibold))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Circle())
+            Group {
+                if isPixel {
+                    PixelIconButton(grid: PixelIconGrids.exitFullscreen, size: CGSize(width: 48, height: 46),
+                                    label: "Exit Full Screen", action: onDismiss)
+                } else {
+                    Button(action: onDismiss) {
+                        Image(systemName: "arrow.down.right.and.arrow.up.left")
+                            .font(.headline.weight(.semibold))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.primary)
+                    .reminderGlass(cornerRadius: 22)
+                    .accessibilityLabel("Exit Full Screen")
+                }
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(.primary)
-            .reminderGlass(cornerRadius: 22)
             .padding(.top, 18)
             .padding(.trailing, 20)
-            .accessibilityLabel("Exit Full Screen")
         }
         .ignoresSafeArea()
         .persistentSystemOverlays(.hidden)
+        .statusBarHidden(true)
     }
 }
 
@@ -530,6 +571,7 @@ private struct TimerShortcutGrid: View {
     let onEdit: (TimerPreset) -> Void
     @State private var page = 0
     @State private var pendingDelete: TimerPreset?
+    @Environment(\.isPixel) private var isPixel
 
     private static let rowHeight: CGFloat = 44
 
@@ -563,9 +605,7 @@ private struct TimerShortcutGrid: View {
             if pages.count > 1 {
                 HStack(spacing: 4) {
                     ForEach(0..<pages.count, id: \.self) { i in
-                        Capsule()
-                            .fill(Color.secondary.opacity(i == page ? 0.9 : 0.35))
-                            .frame(width: i == page ? 8 : 4, height: 4)
+                        TimerPageDot(selected: i == page)
                     }
                 }
                 .animation(.easeOut(duration: 0.2), value: page)
@@ -585,11 +625,10 @@ private struct TimerShortcutGrid: View {
         }
     }
 
-    private func tile(_ item: TimerPreset) -> some View {
-        Button {
-            onOpen(item)
-            TimerHaptics.tap()
-        } label: {
+    @ViewBuilder private func tileLabel(_ item: TimerPreset) -> some View {
+        if isPixel {
+            TimerPixelShortcutLabel(title: item.displayTitle(String(localized: "Timer")), duration: TimerFormat.clock(item.seconds))
+        } else {
             HStack(spacing: 5) {
                 Text(item.displayTitle(String(localized: "Timer")))
                     .font(.system(size: 14))
@@ -604,11 +643,19 @@ private struct TimerShortcutGrid: View {
                     .frame(maxWidth: 110, alignment: .trailing)
                     .fixedSize()
             }
+        }
+    }
+
+    private func tile(_ item: TimerPreset) -> some View {
+        Button {
+            onOpen(item)
+            TimerHaptics.tap()
+        } label: {
+            tileLabel(item)
             .padding(.horizontal, 16)
             .frame(maxWidth: .infinity)
             .frame(height: Self.rowHeight)
-            .background(Color(uiColor: .secondarySystemGroupedBackground),
-                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .modifier(TimerTileBackground())
             .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(TimerPressStyle())
@@ -617,7 +664,7 @@ private struct TimerShortcutGrid: View {
                 Button { store.movePresetToFront(item) } label: { Label("Move to Front", systemImage: "pin") }
             }
             Button { onEdit(item) } label: { Label("Edit", systemImage: "info.circle") }
-            Button(role: .destructive) { pendingDelete = item } label: { Label("Delete", systemImage: "trash") }
+            Button(role: .destructive) { pendingDelete = item } label: { Label("Delete", systemImage: "trash").foregroundStyle(.red) }
         }
         .draggable(item.id)
         .dropDestination(for: String.self) { ids, _ in
@@ -920,6 +967,7 @@ struct TimerPresetEditor: View {
                     }
                 }
             }
+            .timerPixelSurface()
             .navigationTitle(isNew ? LocalizedStringKey("New Timer Shortcut") : LocalizedStringKey("Edit Timer Shortcut"))
             .navigationBarTitleDisplayMode(.inline)
             .interactiveDismissDisabled(hasChanges)
@@ -931,10 +979,7 @@ struct TimerPresetEditor: View {
                         Image(systemName: "xmark")
                     }
                     .accessibilityLabel(Text("Cancel"))
-                    .confirmationDialog("Discard Changes?", isPresented: $confirmDiscard, titleVisibility: .visible) {
-                        Button("Discard Changes", role: .destructive) { dismiss() }
-                        Button("Keep Editing", role: .cancel) {}
-                    }
+                    .discardChangesPopover(isPresented: $confirmDiscard) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button {
@@ -1057,6 +1102,7 @@ private struct TimerPresetSkinPicker: View {
                 }
             }
         }
+        .timerPixelSurface()
         .navigationTitle("Timer Skin")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -1111,6 +1157,7 @@ struct TimerButtons<Leading: View, Trailing: View>: View {
     let label: String
     var primaryWidth: CGFloat = 236
     var roundButtons: Int = 1
+    @Environment(\.isPixel) private var isPixel
     let onPrimary: () -> Void
     @ViewBuilder var leading: () -> Leading
     @ViewBuilder var trailing: () -> Trailing
@@ -1134,12 +1181,16 @@ struct TimerButtons<Leading: View, Trailing: View>: View {
             let width = max(110, min(primaryWidth, geo.size.width - 32 - 60 * CGFloat(roundButtons)))
             HStack(spacing: 10) {
                 leading()
-                TimerPrimaryButton(accent: accent, icon: icon, label: label, width: width, action: onPrimary)
+                if isPixel {
+                    TimerPixelPrimaryButton(icon: icon, label: label, width: width, action: onPrimary)
+                } else {
+                    TimerPrimaryButton(accent: accent, icon: icon, label: label, width: width, action: onPrimary)
+                }
                 trailing()
             }
             .frame(maxWidth: .infinity)
         }
-        .frame(height: 50)
+        .frame(height: isPixel ? 56 : 50)
     }
 }
 
@@ -1180,20 +1231,25 @@ struct TimerIconButton: View {
     var tint: Color = .primary
     var enabled: Bool = true
     let action: () -> Void
+    @Environment(\.isPixel) private var isPixel
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(tint)
-                .frame(width: 50, height: 50)
-                .contentShape(Circle())
+        if isPixel {
+            TimerPixelSquareButton(icon: icon, label: label, enabled: enabled, action: action)
+        } else {
+            Button(action: action) {
+                Image(systemName: icon)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 50, height: 50)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(TimerPressStyle())
+            .reminderGlass(cornerRadius: 25)
+            .disabled(!enabled)
+            .opacity(enabled ? 1 : 0.4)
+            .accessibilityLabel(label)
         }
-        .buttonStyle(TimerPressStyle())
-        .reminderGlass(cornerRadius: 25)
-        .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.4)
-        .accessibilityLabel(label)
     }
 }
 
@@ -1210,8 +1266,17 @@ struct TimerPressStyle: ButtonStyle {
 struct TimerPageBackground: View {
     let palette: TimerPalette
     let dark: Bool
+    @Environment(\.isPixel) private var isPixel
 
     var body: some View {
+        if isPixel {
+            TimerPixelPageBackground(palette: palette, dark: dark)
+        } else {
+            glassBody
+        }
+    }
+
+    @ViewBuilder private var glassBody: some View {
         let page = TimerChrome.pageColor(dark: dark)
         let bloomL = dark ? Color.lerp(palette.bloomL, .black, 0.55) : palette.bloomL
         let bloomR = dark ? Color.lerp(palette.bloomR, .black, 0.55) : palette.bloomR

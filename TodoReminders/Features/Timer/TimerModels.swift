@@ -292,6 +292,62 @@ struct IntervalSequence: Identifiable, Codable, Equatable, Hashable {
     }
 }
 
+// Android uses short wire keys for stage durations; retain support for earlier iOS files too.
+extension IntervalStage {
+    private enum CodingKeys: String, CodingKey {
+        case id, name, warmup, focus, rest, rounds, cooldown, skipLastRest
+        case warmupSeconds, focusSeconds, restSeconds, cooldownSeconds
+        case beforeLoop, loopItems, afterLoop, loops
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        warmupSeconds = try c.decodeIfPresent(Int.self, forKey: .warmup) ?? c.decodeIfPresent(Int.self, forKey: .warmupSeconds) ?? 300
+        focusSeconds = try c.decodeIfPresent(Int.self, forKey: .focus) ?? c.decodeIfPresent(Int.self, forKey: .focusSeconds) ?? 1500
+        restSeconds = try c.decodeIfPresent(Int.self, forKey: .rest) ?? c.decodeIfPresent(Int.self, forKey: .restSeconds) ?? 300
+        rounds = try c.decodeIfPresent(Int.self, forKey: .rounds) ?? 4
+        cooldownSeconds = try c.decodeIfPresent(Int.self, forKey: .cooldown) ?? c.decodeIfPresent(Int.self, forKey: .cooldownSeconds) ?? 300
+        skipLastRest = try c.decodeIfPresent(Bool.self, forKey: .skipLastRest) ?? true
+        beforeLoop = try c.decodeIfPresent([IntervalStep].self, forKey: .beforeLoop)
+        loopItems = try c.decodeIfPresent([IntervalStep].self, forKey: .loopItems)
+        afterLoop = try c.decodeIfPresent([IntervalStep].self, forKey: .afterLoop)
+        loops = try c.decodeIfPresent([IntervalLoop].self, forKey: .loops)
+    }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id); try c.encode(name, forKey: .name)
+        try c.encode(warmupSeconds, forKey: .warmup); try c.encode(focusSeconds, forKey: .focus)
+        try c.encode(restSeconds, forKey: .rest); try c.encode(rounds, forKey: .rounds)
+        try c.encode(cooldownSeconds, forKey: .cooldown); try c.encode(skipLastRest, forKey: .skipLastRest)
+        try c.encodeIfPresent(beforeLoop, forKey: .beforeLoop); try c.encodeIfPresent(loopItems, forKey: .loopItems)
+        try c.encodeIfPresent(afterLoop, forKey: .afterLoop); try c.encodeIfPresent(loops, forKey: .loops)
+    }
+}
+
+extension IntervalSequence {
+    private enum CodingKeys: String, CodingKey { case id, title, description, icon, color, imagePath, stages, autoAdvance }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
+        icon = try c.decodeIfPresent(String.self, forKey: .icon) ?? "timer"
+        color = try c.decodeIfPresent(Int64.self, forKey: .color).map { UInt32(truncatingIfNeeded: $0) }
+        imagePath = try c.decodeIfPresent(String.self, forKey: .imagePath)
+        stages = try c.decodeIfPresent([IntervalStage].self, forKey: .stages) ?? []
+        autoAdvance = try c.decodeIfPresent(Bool.self, forKey: .autoAdvance) ?? true
+    }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id); try c.encode(title, forKey: .title)
+        try c.encode(description, forKey: .description); try c.encode(icon, forKey: .icon)
+        try c.encodeIfPresent(color.map { Int32(bitPattern: $0) }, forKey: .color)
+        try c.encodeIfPresent(imagePath, forKey: .imagePath)
+        try c.encode(stages, forKey: .stages); try c.encode(autoAdvance, forKey: .autoAdvance)
+    }
+}
+
 /// One concrete stretch of the run after the rounds are unrolled. round/rounds are 0 for warm-up and cool-down.
 struct IntervalSegment: Codable, Equatable, Hashable {
     var kind: IntervalKind
@@ -507,7 +563,7 @@ struct TimerPreset: Identifiable, Codable, Equatable, Hashable {
 
     private enum CodingKeys: String, CodingKey {
         case id, title, seconds, icon, startsImmediately, autoFullscreen, keepScreenOn
-        case paletteId, dialStyleId, glowAnimated, links, theme
+        case paletteId, dialStyleId, palette, dialStyle, glowAnimated, links, theme
     }
 
     init() {}
@@ -531,11 +587,13 @@ struct TimerPreset: Identifiable, Codable, Equatable, Hashable {
         startsImmediately = (try? c.decode(Bool.self, forKey: .startsImmediately)) ?? true
         autoFullscreen = try? c.decodeIfPresent(Bool.self, forKey: .autoFullscreen)
         keepScreenOn = (try? c.decode(Bool.self, forKey: .keepScreenOn)) ?? false
-        paletteId = try? c.decodeIfPresent(String.self, forKey: .paletteId)
-        dialStyleId = try? c.decodeIfPresent(String.self, forKey: .dialStyleId)
+        paletteId = (try? c.decodeIfPresent(String.self, forKey: .palette))
+            ?? (try? c.decodeIfPresent(String.self, forKey: .paletteId))
+        dialStyleId = (try? c.decodeIfPresent(String.self, forKey: .dialStyle))
+            ?? (try? c.decodeIfPresent(String.self, forKey: .dialStyleId))
         glowAnimated = try? c.decodeIfPresent(Bool.self, forKey: .glowAnimated)
         links = (try? c.decode([TimerLink].self, forKey: .links)) ?? []
-        theme = (try? c.decode(TimerShortcutTheme.self, forKey: .theme)) ?? .system
+        theme = TimerShortcutTheme(rawValue: ((try? c.decode(String.self, forKey: .theme)) ?? "system").lowercased()) ?? .system
     }
 
     func encode(to encoder: Encoder) throws {
@@ -545,10 +603,10 @@ struct TimerPreset: Identifiable, Codable, Equatable, Hashable {
         try c.encode(startsImmediately, forKey: .startsImmediately)
         try c.encodeIfPresent(autoFullscreen, forKey: .autoFullscreen)
         try c.encode(keepScreenOn, forKey: .keepScreenOn)
-        try c.encodeIfPresent(paletteId, forKey: .paletteId)
-        try c.encodeIfPresent(dialStyleId, forKey: .dialStyleId)
+        try c.encodeIfPresent(paletteId, forKey: .palette)
+        try c.encodeIfPresent(dialStyleId, forKey: .dialStyle)
         try c.encodeIfPresent(glowAnimated, forKey: .glowAnimated)
-        try c.encode(links, forKey: .links); try c.encode(theme, forKey: .theme)
+        try c.encode(links, forKey: .links); try c.encode(theme.rawValue.capitalized, forKey: .theme)
     }
 
     static let icons: [String] = [

@@ -57,6 +57,7 @@ struct CourseRescheduleView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { confirmDiscard = true } label: { Image(systemName: "xmark") }
                         .accessibilityLabel(Text("Cancel"))
+                        .discardChangesPopover(isPresented: $confirmDiscard) { dismiss() }
                 }
             }
             ToolbarItem(placement: .confirmationAction) {
@@ -64,10 +65,6 @@ struct CourseRescheduleView: View {
                     .accessibilityLabel(Text("Save"))
                     .disabled(event == nil)
             }
-        }
-        .confirmationDialog("Discard changes?", isPresented: $confirmDiscard, titleVisibility: .visible) {
-            Button("Discard Changes", role: .destructive) { dismiss() }
-            Button("Keep Editing", role: .cancel) {}
         }
         .onAppear(perform: load)
     }

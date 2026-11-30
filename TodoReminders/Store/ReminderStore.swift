@@ -458,9 +458,9 @@ final class ReminderStore: ObservableObject {
         guard let list = list(id: id), !list.isGroup else { return }
         let ids = Set(list.reminders.map(\.id))
         recentlyDeleted.removeAll { ids.contains($0.id) }
-        recentlyDeleted.append(contentsOf: list.reminders.map {
+        recentlyDeleted.insert(contentsOf: list.reminders.map {
             DeletedReminder(reminder: $0, deletedAt: Date(), originalListId: id)
-        })
+        }, at: 0)
         lists.removeAll { $0.id == id }
         pinnedListIds.removeAll { $0 == id }
         smartListPreferences.removeAll { $0.id == "pinned:" + id }
@@ -639,7 +639,7 @@ final class ReminderStore: ObservableObject {
         guard let ref = reminder(id: reminderId),
               let index = lists.firstIndex(where: { $0.id == ref.listId }) else { return }
         recentlyDeleted.removeAll { $0.id == reminderId }
-        recentlyDeleted.append(DeletedReminder(reminder: ref.reminder, deletedAt: Date(), originalListId: ref.listId))
+        recentlyDeleted.insert(DeletedReminder(reminder: ref.reminder, deletedAt: Date(), originalListId: ref.listId), at: 0)
         lists[index].reminders.removeAll { $0.id == reminderId }
         persist()
         NotificationScheduler.shared.cancel([reminderId])
@@ -650,9 +650,9 @@ final class ReminderStore: ObservableObject {
         let removed = lists[index].reminders.filter(\.completed)
         let ids = Set(removed.map(\.id))
         recentlyDeleted.removeAll { ids.contains($0.id) }
-        recentlyDeleted.append(contentsOf: removed.map {
+        recentlyDeleted.insert(contentsOf: removed.map {
             DeletedReminder(reminder: $0, deletedAt: Date(), originalListId: listId)
-        })
+        }, at: 0)
         lists[index].reminders.removeAll(where: \.completed)
         persist()
         NotificationScheduler.shared.cancel(Array(ids))
@@ -663,7 +663,7 @@ final class ReminderStore: ObservableObject {
         let wanted = Set(ids)
         var restoredIds: [String] = []
         for item in recentlyDeleted where wanted.contains(item.id) && reminder(id: item.id) == nil {
-            let destinationId = listId ?? item.originalListId ?? "reminders"
+            let destinationId = listId ?? "reminders"
             let destination: Int
             if let existing = lists.firstIndex(where: { $0.id == destinationId && !$0.isGroup && !$0.isSmartList }) {
                 destination = existing
@@ -674,7 +674,7 @@ final class ReminderStore: ObservableObject {
                 destination = lists.indices.last!
             }
             var restored = item.reminder
-            if !lists[destination].sections.contains(where: { $0.id == restored.sectionId }) { restored.sectionId = nil }
+            restored.sectionId = nil
             lists[destination].reminders.append(restored)
             restoredIds.append(restored.id)
         }

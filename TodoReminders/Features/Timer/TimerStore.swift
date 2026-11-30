@@ -526,6 +526,14 @@ final class TimerStore: ObservableObject {
         persistSequences()
     }
 
+    /// Refresh saved items without interrupting a currently running timer or interval.
+    func restoreLibrary(presets: [TimerPreset], sequences: [IntervalSequence]) {
+        self.presets = presets
+        self.sequences = sequences
+        persistPresets()
+        persistSequences()
+    }
+
     func moveSequences(from: IndexSet, to: Int) {
         sequences.move(fromOffsets: from, toOffset: to)
         persistSequences()

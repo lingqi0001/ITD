@@ -23,9 +23,9 @@ enum CloudSyncStatus: Equatable {
 /// use base/local/remote change detection. Deletion wins only when the other side is unchanged.
 enum CloudSnapshotMerger {
     static func merge(base: TodoBackupData?, local: TodoBackupData, remote: TodoBackupData, remoteIsNewer: Bool) throws -> TodoBackupData {
-        let baseJSON = try BackupJSONCodec.object(base ?? local)
-        let localJSON = try BackupJSONCodec.object(local)
-        let remoteJSON = try BackupJSONCodec.object(remote)
+        let baseJSON = try base.map { try BackupJSONCodec.object($0) } ?? .object([:])
+        let localJSON = try BackupJSONCodec.object(TodoBackupCodec.withoutMedia(local))
+        let remoteJSON = try BackupJSONCodec.object(TodoBackupCodec.withoutMedia(remote))
         let merged = try value(base: .object(baseJSON.object ?? [:]), local: localJSON, remote: remoteJSON,
                                path: "data", remoteIsNewer: remoteIsNewer)
         let mergedData = try BackupJSONCodec.decode(merged, as: TodoBackupData.self)
@@ -71,6 +71,9 @@ enum CloudSnapshotMerger {
     }
 
     private static func array(base: [BackupJSON], local: [BackupJSON], remote: [BackupJSON], path: String, remoteIsNewer: Bool) throws -> BackupJSON {
+        // On a first sync neither device is the common ancestor. Keep additions from either side.
+        if base.isEmpty && local.isEmpty { return .array(remote) }
+        if base.isEmpty && remote.isEmpty { return .array(local) }
         let entityId: (BackupJSON) -> String? = { item in
             if let id = item["id"]?.string { return id }
             if let reminder = item["reminder"], let id = reminder["id"]?.string { return id }
@@ -111,7 +114,15 @@ enum CloudSnapshotMerger {
 
     static func preserveLocalMedia(_ remote: TodoBackupData, local: TodoBackupData) -> TodoBackupData {
         var result = remote
-        let localReminders = Dictionary(local.lists.flatMap { $0.list.reminders }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var localReminders: [String: Reminder] = [:]
+        func collect(_ reminder: Reminder) {
+            localReminders[reminder.id] = reminder
+            for subtask in reminder.subtasks { if let details = subtask.details { collect(details) } }
+        }
+        for reminder in local.lists.flatMap({ $0.list.reminders }) { collect(reminder) }
+        for reminder in local.templates.flatMap(\.reminders) { collect(reminder) }
+        for item in local.recentlyDeleted { collect(item.reminder) }
+        for item in local.countdowns { collect(item.reminder) }
         func attach(_ r: Reminder) -> Reminder {
             var r = r
             if r.imageUris.isEmpty, let mine = localReminders[r.id] { r.imageUris = mine.imageUris }
@@ -119,10 +130,14 @@ enum CloudSnapshotMerger {
             return r
         }
         result.lists = result.lists.map { w in var w = w; w.list.reminders = w.list.reminders.map(attach); return w }
+        result.templates = result.templates.map { template in var template = template; template.reminders = template.reminders.map(attach); return template }
+        result.recentlyDeleted = result.recentlyDeleted.map { item in var item = item; item.reminder = attach(item.reminder); return item }
         let localEvents = Dictionary(local.events.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         result.events = result.events.map { e in var e = e; if e.imageUris.isEmpty { e.imageUris = localEvents[e.id]?.imageUris ?? [] }; return e }
         let localCountdowns = Dictionary(local.countdowns.map { ($0.reminder.id, $0) }, uniquingKeysWith: { a, _ in a })
         result.countdowns = result.countdowns.map { c in var c = c; if c.imagePath == nil { c.imagePath = localCountdowns[c.reminder.id]?.imagePath }; c.reminder = attach(c.reminder); return c }
+        let localIntervals = Dictionary(local.intervals.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        result.intervals = result.intervals.map { item in var item = item; if item.imagePath == nil { item.imagePath = localIntervals[item.id]?.imagePath }; return item }
         return result
     }
 }
@@ -152,12 +167,16 @@ final class CloudSyncService: ObservableObject {
     private var debounce: Task<Void, Never>?
     private var poll: Task<Void, Never>?
     private var syncing = false
+    private var applyingRemote = false
+    private var changesDuringSync = false
+    private var resyncRequested = false
     private let defaults = UserDefaults.standard
 
     init(backup: TodoBackupService) {
         self.backup = backup
         session = KeychainSessionStore.load()
-        mode = CloudSyncMode(rawValue: defaults.string(forKey: "cloud.sync.mode") ?? "") ?? .bidirectional
+        let storedMode = defaults.string(forKey: "cloud.sync.mode") ?? ""
+        mode = CloudSyncMode.allCases.first { $0.storageKey == storedMode || $0.rawValue == storedMode } ?? .bidirectional
         enabled = defaults.bool(forKey: "cloud.sync.enabled")
         remoteRecordId = defaults.string(forKey: "cloud.sync.remoteRecordId")
         lastSyncedAt = defaults.object(forKey: "cloud.sync.lastSyncedAt") as? Date
@@ -178,74 +197,127 @@ final class CloudSyncService: ObservableObject {
         session = nil; client = nil; enabled = false; remoteRecordId = nil; lastSyncedAt = nil
         defaults.removeObject(forKey: "cloud.sync.remoteRecordId")
         defaults.removeObject(forKey: "cloud.sync.lastSyncedAt")
+        status = .idle
         try? FileManager.default.removeItem(at: baselineURL)
     }
 
     func setEnabled(_ value: Bool) {
         enabled = value
         debounce?.cancel(); poll?.cancel()
-        if value, session != nil { startPolling() }
+        if value, session != nil {
+            startPolling()
+            if syncing { resyncRequested = true }
+            else { Task { await syncNow() } }
+        } else {
+            status = .idle
+        }
     }
 
     func setMode(_ value: CloudSyncMode) {
         mode = value
         if value == .downloadOnly { debounce?.cancel() }
+        if syncing { resyncRequested = true }
+        else if enabled, session != nil { Task { await syncNow() } }
     }
 
     func localChanged() {
         guard enabled, session != nil, mode != .downloadOnly else { return }
+        guard !applyingRemote else { return }
+        if syncing { changesDuringSync = true; return }
         debounce?.cancel(); status = .pending
         debounce = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 10_000_000_000)
-            guard !Task.isCancelled else { return }
-            await self?.syncNow()
+            guard !Task.isCancelled, let self else { return }
+            self.debounce = nil
+            await self.syncNow()
         }
     }
 
     func syncNow() async {
-        guard enabled, session != nil, !syncing, let client else { return }
+        guard enabled, let startingSession = session, let client else { return }
+        if syncing { return }
+        let syncMode = mode
         syncing = true; debounce?.cancel(); status = .syncing; errorMessage = nil
-        let takenRevision = backup.reminders.revision
-        defer { syncing = false }
+        changesDuringSync = false
+        defer {
+            syncing = false
+            if resyncRequested {
+                resyncRequested = false
+                changesDuringSync = false
+                if enabled, session != nil { Task { await syncNow() } }
+            } else if changesDuringSync { changesDuringSync = false; localChanged() }
+        }
         do {
             let local = backup.capture()
+            var expectedLocal = local.data
             let records = try await client.list("todo_snapshots")
+            guard enabled, mode == syncMode, session?.accountKey == startingSession.accountKey else { return }
             var latest: (id: String, date: Date, envelope: TodoBackupEnvelope)?
             for record in records {
-                guard let raw = record.snapshot, let data = raw.data(using: .utf8) else { continue }
+                guard let raw = record.snapshot, let data = raw.data(using: .utf8) else {
+                    throw BackupError("A cloud snapshot is missing its data; sync stopped to protect your data.")
+                }
                 guard let decoded = try? TodoBackupCodec.decode(data), decoded.envelope.mediaIncluded == false,
-                      let date = BackupJSONCodec.parseISO(decoded.envelope.exportedAt) else { continue }
+                      let date = BackupJSONCodec.parseISO(decoded.envelope.exportedAt) else {
+                    throw BackupError("A cloud snapshot could not be read; sync stopped to protect your data.")
+                }
                 if latest == nil || date > latest!.date { latest = (record.id, date, decoded.envelope) }
             }
             var target = local
             var shouldUpload = false
-            var activeSession = session!
+            var activeSession = startingSession
             if PocketBaseClient.expiresSoon(activeSession.token) || activeSession.userId.isEmpty {
-                activeSession = try await client.refresh(); session = activeSession; await client.update(activeSession); _ = KeychainSessionStore.save(activeSession)
+                activeSession = try await client.refresh()
+                guard enabled, mode == syncMode, session?.accountKey == startingSession.accountKey else { return }
+                session = activeSession; await client.update(activeSession); _ = KeychainSessionStore.save(activeSession)
             }
-            if mode == .uploadOnly {
+            if syncMode == .uploadOnly {
+                if let latest {
+                    let remote = preserveMissingSections(latest.envelope, local: local.data)
+                    target.data.deletedEvents = remote.deletedEvents
+                    target.data.deletedCountdowns = remote.deletedCountdowns
+                    target.data.preferences = remote.preferences
+                }
                 shouldUpload = true
             } else if let latest {
                 let baseline = try? readBaseline()
-                if mode == .bidirectional {
-                    let compatibleRemote = preserveMissingSections(latest.envelope.data, local: local.data)
-                    let compatibleBase = baseline.map { preserveMissingSections($0, local: local.data) }
+                if syncMode == .bidirectional {
+                    let compatibleRemote = preserveMissingSections(latest.envelope, local: local.data)
+                    let compatibleBase = baseline.map { base in
+                        var envelope = latest.envelope
+                        envelope.data = base
+                        return preserveMissingSections(envelope, local: local.data)
+                    }
                     target.data = try CloudSnapshotMerger.merge(base: compatibleBase, local: local.data,
                         remote: compatibleRemote, remoteIsNewer: latest.date >= (lastSyncedAt ?? .distantPast))
+                    // iOS cannot edit these Android sections; carry the server copy verbatim.
+                    target.data.deletedEvents = compatibleRemote.deletedEvents
+                    target.data.deletedCountdowns = compatibleRemote.deletedCountdowns
+                    target.data.preferences = compatibleRemote.preferences
                     target.mergeMap = local.mergeMap
-                    shouldUpload = !CloudSnapshotMerger.equivalent(target.data, latest.envelope.data)
+                    shouldUpload = !CloudSnapshotMerger.equivalent(TodoBackupCodec.withoutMedia(target.data), latest.envelope.data)
                 } else {
-                    target.data = preserveMissingSections(latest.envelope.data, local: local.data)
+                    target.data = preserveMissingSections(latest.envelope, local: local.data)
                     target.data = CloudSnapshotMerger.preserveLocalMedia(target.data, local: local.data)
                     target.mergeMap = local.mergeMap
                 }
                 if !CloudSnapshotMerger.equivalent(target.data, local.data) {
-                    guard backup.reminders.revision == takenRevision else { throw BackupError("Local data changed during sync") }
-                    try backup.apply(target)
+                    guard CloudSnapshotMerger.equivalent(backup.capture().data, local.data) else {
+                        changesDuringSync = true
+                        throw BackupError("Local data changed during sync; trying again.")
+                    }
+                    applyingRemote = true
+                    defer { applyingRemote = false }
+                    try backup.commit(ImportPlan(mode: .replace, result: target, counts: ImportCounts(), warnings: [], newMappings: []))
+                    expectedLocal = backup.capture().data
                 }
-            } else if mode != .downloadOnly { shouldUpload = true }
+            } else if syncMode != .downloadOnly { shouldUpload = true }
 
             if shouldUpload {
+                guard CloudSnapshotMerger.equivalent(backup.capture().data, expectedLocal) else {
+                    changesDuringSync = true
+                    throw BackupError("Local data changed during sync; trying again.")
+                }
                 let snapshot = try TodoBackupCodec.encode(target.data, sourceId: backup.sourceId, includeMedia: false)
                 let body: BackupJSON = .object(["user": .string(activeSession.userId), "sourceId": .string(backup.sourceId),
                                                 "snapshot": .string(String(decoding: snapshot, as: UTF8.self))])
@@ -254,9 +326,11 @@ final class CloudSyncService: ObservableObject {
                     do { record = try await client.update("todo_snapshots", id: id, body) }
                     catch PocketBaseError.http(404, _) { record = try await client.create("todo_snapshots", body) }
                 } else { record = try await client.create("todo_snapshots", body) }
+                guard enabled, mode == syncMode, session?.accountKey == startingSession.accountKey else { return }
                 remoteRecordId = record.id
                 defaults.set(record.id, forKey: "cloud.sync.remoteRecordId")
             }
+            if syncMode == .uploadOnly, latest != nil { try backup.preserveOpaqueSections(target.data) }
             try writeBaseline(target)
             lastSyncedAt = Date(); defaults.set(lastSyncedAt, forKey: "cloud.sync.lastSyncedAt")
             defaults.set(activeSession.accountKey, forKey: "cloud.sync.accountKey")
@@ -291,8 +365,27 @@ final class CloudSyncService: ObservableObject {
         }
     }
 
-    private func preserveMissingSections(_ data: TodoBackupData, local: TodoBackupData) -> TodoBackupData {
-        // Version 1 encodes all fields. Legacy decoding supplies empty sections, matching Android's reader.
-        data
+    private func preserveMissingSections(_ envelope: TodoBackupEnvelope, local: TodoBackupData) -> TodoBackupData {
+        guard let fields = envelope.presentDataFields else { return envelope.data }
+        var data = envelope.data
+        if !fields.contains("lists") { data.lists = local.lists }
+        if !fields.contains("pinnedListIds") { data.pinnedListIds = local.pinnedListIds }
+        if !fields.contains("smartListPreferences") { data.smartListPreferences = local.smartListPreferences }
+        if !fields.contains("templates") { data.templates = local.templates }
+        if !fields.contains("recentlyDeleted") { data.recentlyDeleted = local.recentlyDeleted }
+        if !fields.contains("tagCatalog") { data.tagCatalog = local.tagCatalog }
+        if !fields.contains("todaySectionOrder") { data.todaySectionOrder = local.todaySectionOrder }
+        if !fields.contains("groceryPreferences") { data.groceryPreferences = local.groceryPreferences }
+        if !fields.contains("calendars") { data.calendars = local.calendars }
+        if !fields.contains("events") { data.events = local.events }
+        if !fields.contains("countdowns") { data.countdowns = local.countdowns }
+        if !fields.contains("timeLogs") { data.timeLogs = local.timeLogs }
+        if !fields.contains("deletedEvents") { data.deletedEvents = local.deletedEvents }
+        if !fields.contains("courses") { data.courses = local.courses }
+        if !fields.contains("intervals") { data.intervals = local.intervals }
+        if !fields.contains("timerShortcuts") { data.timerShortcuts = local.timerShortcuts }
+        if !fields.contains("deletedCountdowns") { data.deletedCountdowns = local.deletedCountdowns }
+        if !fields.contains("preferences") { data.preferences = local.preferences }
+        return data
     }
 }

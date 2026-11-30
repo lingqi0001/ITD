@@ -260,6 +260,13 @@ final class CalendarStore: ObservableObject {
         persist()
     }
 
+    /// Restore as a unit so imported event calendar IDs remain valid.
+    func restoreSnapshot(calendars: [EventCalendar], events: [CalendarEvent]) {
+        self.calendars = calendars.isEmpty ? EventCalendar.defaults : calendars
+        self.events = events
+        persist()
+    }
+
     func setVisible(_ visible: Bool, calendarId: String) {
         guard let i = calendars.firstIndex(where: { $0.id == calendarId }) else { return }
         calendars[i].isVisible = visible

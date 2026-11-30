@@ -32,6 +32,8 @@ private struct TimerLinkHeaderContent: View {
     @State private var logLink: TimerLink?
     @State private var dropTargeted = false
     @State private var pendingDrop: TimerLink?
+    @Environment(\.isPixel) private var isPixel
+    @PixelTheme private var px
 
     /// Android toast lifetime and the age after which a logged entry is no longer announced.
     private static let toastSeconds: UInt64 = 5
@@ -110,7 +112,84 @@ private struct TimerLinkHeaderContent: View {
 
     private var links: [TimerLink] { store.links(for: mode) }
 
-    private var chip: some View {
+    @ViewBuilder private var chip: some View {
+        if isPixel { pixelChip } else { glassChip }
+    }
+
+    /// Android TimerLinkChip, pixel branch: a raised bevelled panel with bitmap type and a square "+N" chip.
+    private var pixelChip: some View {
+        let link = store.link(for: mode)
+        return HStack(spacing: 0) {
+            if link == nil {
+                Button { picker = TimerLinkPickerRequest() } label: { pixelChipLabel(link) }
+                    .buttonStyle(.plain)
+            } else {
+                Menu { linkMenu } label: { pixelChipLabel(link) }
+                    .buttonStyle(.plain)
+            }
+            if let link {
+                Button { store.removeLink(mode, target: link) } label: {
+                    PixelSymbol("xmark", color: px.inkDim, rows: 7)
+                        .frame(width: 34, height: 34)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Unlink")
+            }
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, link != nil ? 2 : 14)
+        .frame(height: 40)
+        .frame(maxWidth: 300)
+        .background(PixelPanelBackground(style: .raised, fill: dropTargeted ? px.panelHi : nil, shadow: true))
+        .animation(.snappy, value: dropTargeted)
+        .dropDestination(for: String.self) { values, _ in
+            guard let link = values.first.flatMap(TimerDropLink.read) else { return false }
+            handleDrop(link)
+            return true
+        } isTargeted: { dropTargeted = $0 }
+    }
+
+    private func pixelChipLabel(_ link: TimerLink?) -> some View {
+        let title = link.map { $0.titleSnapshot.isEmpty ? String(localized: "Untitled") : $0.titleSnapshot }
+            ?? (dropTargeted ? String(localized: "Drop to Link") : String(localized: "Link Item"))
+        return HStack(spacing: 8) {
+            PixelSymbol(link?.kind.icon ?? "link", color: link?.color ?? px.inkDim, rows: 8)
+            PixelChromeText(title, color: link == nil ? px.inkDim : px.ink, rows: 10, cell: 2, fit: true)
+            if let link { pixelDetail(link) }
+            if links.count > 1 {
+                PixelChromeText("+\(links.count - 1)", rows: 8, cell: 1.5)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 2)
+                    .pixelChip(fill: px.panelShade)
+            }
+        }
+        .contentShape(Rectangle())
+        .frame(height: 40)
+    }
+
+    @ViewBuilder
+    private func pixelDetail(_ link: TimerLink) -> some View {
+        let canRunOver = mode == .stopwatch && store.stopwatch.running && !link.allDay && link.endDate != nil
+        if canRunOver {
+            TimelineView(.periodic(from: .now, by: 15)) { context in
+                pixelDetailLabel(link, now: context.date)
+            }
+        } else {
+            pixelDetailLabel(link, now: nil)
+        }
+    }
+
+    @ViewBuilder
+    private func pixelDetailLabel(_ link: TimerLink, now: Date?) -> some View {
+        let detail = timerLinkDetailString(link, overtimeAt: now)
+        if !detail.isEmpty {
+            PixelChromeText(detail, color: px.inkDim, rows: 8, cell: 1.5)
+                .fixedSize()
+        }
+    }
+
+    private var glassChip: some View {
         let link = store.link(for: mode)
         return HStack(spacing: 0) {
             if link == nil {
@@ -280,6 +359,36 @@ private struct TimerLinkHeaderContent: View {
 
     @ViewBuilder
     private func toastView(_ toast: Toast) -> some View {
+        if isPixel { pixelToastView(toast) } else { glassToastView(toast) }
+    }
+
+    /// Android pixel toasts: the same messages on a raised bevelled panel, actions in the accent colour.
+    @ViewBuilder
+    private func pixelToastView(_ toast: Toast) -> some View {
+        switch toast {
+        case .short:
+            TimerPixelToast(lines: [String(localized: "Not logged: under 30 s")], action: String(localized: "Log"),
+                            onAction: { store.logShortRun() }, onDismiss: { store.dismissShortNotice() })
+        case .restored:
+            TimerPixelToast(lines: [String(localized: "Previous timer restored")], onDismiss: { store.dismissRestoredNotice() })
+        case .completion(let notice):
+            let title = notice.link.titleSnapshot
+            TimerPixelToast(
+                lines: [notice.completed ? String(localized: "Completed “\(title)”") : String(localized: "Complete “\(title)”?")],
+                action: notice.completed ? String(localized: "Undo") : String(localized: "Complete"),
+                onAction: { notice.completed ? store.undoReminderCompletion() : store.completePendingReminder() },
+                onDismiss: { store.dismissReminderCompletion() })
+        case .record(let entries):
+            let lines: [String] = entries.count > 1
+                ? [String(localized: "Time logged to \(entries.count) items")]
+                : [String(localized: "Logged \(timerLogWords(entries.first?.activeMs ?? 0)) to “\(entries.first?.link.titleSnapshot ?? "")”")]
+            TimerPixelToast(lines: lines, action: String(localized: "Undo"),
+                            onAction: { store.undoLastRecord() }, onDismiss: { store.dismissLogToast() })
+        }
+    }
+
+    @ViewBuilder
+    private func glassToastView(_ toast: Toast) -> some View {
         switch toast {
         case .short:
             toastCapsule(message: Text("Not logged: under 30 s"), action: Text("Log"),
@@ -472,6 +581,7 @@ struct TimerLinkPickerSheet: View {
                 .padding(.vertical, 6)
                 .background(Color(.systemGroupedBackground))
             }
+            .timerPixelSurface()
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Search items"))
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)

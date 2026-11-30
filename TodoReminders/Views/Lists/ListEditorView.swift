@@ -99,12 +99,7 @@ struct ListEditorView: View {
             }
             .safeAreaInset(edge: .top, spacing: 0) {
                 if !isEditing {
-                    Picker("", selection: $tab) {
-                        Text("New List").tag(Tab.newList)
-                        Text("Templates").tag(Tab.templates)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
+                    MenusSegmentedPicker(segments: [(Tab.newList, "New List"), (Tab.templates, "Templates")], selection: $tab)
                     .padding(.horizontal, 20)
                     .padding(.top, 4)
                     .padding(.bottom, 10)
@@ -112,6 +107,7 @@ struct ListEditorView: View {
                 }
             }
             .navigationTitle(isEditing ? Text("List Info") : Text("New List"))
+            .menusPixelPage()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -119,6 +115,7 @@ struct ListEditorView: View {
                         Image(systemName: "xmark")
                     }
                     .accessibilityLabel("Close")
+                    .discardChangesPopover(isPresented: $showDiscard) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button { save() } label: { Image(systemName: "checkmark") }
@@ -128,11 +125,6 @@ struct ListEditorView: View {
             }
             .onAppear(perform: loadIfNeeded)
             .interactiveDismissDisabled(isDirty)
-            .confirmationDialog(isEditing ? Text("Discard Changes?") : Text("Are you sure you want to discard this new list?"),
-                                isPresented: $showDiscard, titleVisibility: .visible) {
-                Button("Discard Changes", role: .destructive) { dismiss() }
-                Button("Keep Editing", role: .cancel) {}
-            }
             .sheet(isPresented: $showFilters) {
                 SmartListFiltersView(initial: smartFilters) { smartFilters = $0 }
             }

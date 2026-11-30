@@ -7,6 +7,7 @@ struct CalendarDayView: View {
     @EnvironmentObject private var calendarStore: CalendarStore
     @EnvironmentObject private var reminderStore: ReminderStore
     @EnvironmentObject private var countdownStore: CountdownStore
+    @Environment(\.isPixel) private var isPixel
 
     @State private var day: Date
     @State private var sheet: CalendarSheet?
@@ -35,22 +36,21 @@ struct CalendarDayView: View {
             // Embedded in the calendar tab, which already shows the title and the week strip.
             if !embedded {
                 CalendarWeekStrip(day: $day)
-                    .background(.bar)
-                Divider()
+                    .background(isPixel ? AnyShapeStyle(Color.clear) : AnyShapeStyle(Material.bar))
+                CalendarDivider()
             }
             // Android always shows the column title strip above the timeline.
             CalendarAllDayRow(day: day, occurrences: allDayOccurrences, reminders: allDayReminders,
                               countdowns: allDayCountdowns, sheet: $sheet)
-            Divider()
+            CalendarDivider()
             CalendarTimeline(
-                day: day,
-                occurrences: timedOccurrences,
-                reminders: timedReminders,
-                countdowns: timedCountdowns,
+                days: [.init(date: day, occurrences: timedOccurrences, reminders: timedReminders,
+                             countdowns: timedCountdowns)],
                 sheet: $sheet
             )
             .id(day)
         }
+        .calendarPixelBackground()
         .navigationTitle(embedded ? "" : day.formatted(.dateTime.month(.wide).year()))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -109,6 +109,7 @@ struct CalendarDayView: View {
 /// Seven days of the selected week; swipe to change week, tap to pick a day.
 struct CalendarWeekStrip: View {
     @Binding var day: Date
+    @Environment(\.isPixel) private var isPixel
 
     var body: some View {
         let week = CalendarDateMath.week(containing: day)
@@ -121,6 +122,14 @@ struct CalendarWeekStrip: View {
                     Button {
                         withAnimation(.snappy) { day = date }
                     } label: {
+                        if isPixel {
+                            CalendarPixelDayCanvas(progress: isSelected ? 1 : 0,
+                                                   number: String(Calendar.current.component(.day, from: date)),
+                                                   isToday: isToday, hasItems: false)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: CalendarMetrics.cellHeight)
+                                .contentShape(Rectangle())
+                        } else {
                         Text(date.formatted(.dateTime.day()))
                             .font(.system(size: 19, weight: isSelected || isToday ? .semibold : .regular))
                             .foregroundStyle(isSelected ? Color(uiColor: .systemBackground) : (isToday ? CalendarColors.todayRed : Color.primary))
@@ -130,6 +139,7 @@ struct CalendarWeekStrip: View {
                             }
                             .frame(maxWidth: .infinity)
                             .contentShape(Rectangle())
+                        }
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(Text(date.formatted(date: .complete, time: .omitted)))
@@ -137,10 +147,18 @@ struct CalendarWeekStrip: View {
                 }
             }
             .padding(.horizontal, 4)
-            Text(day.formatted(.dateTime.weekday(.wide).month(.wide).day().year()))
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .padding(.bottom, 6)
+            Group {
+                if isPixel {
+                    CalendarPixelLabel(day.formatted(.dateTime.weekday(.wide).month(.wide).day().year()),
+                                       color: .secondary, fontSize: 15, fit: true)
+                        .padding(.horizontal, 12)
+                } else {
+                    Text(day.formatted(.dateTime.weekday(.wide).month(.wide).day().year()))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.bottom, 6)
         }
         .padding(.top, 4)
         .contentShape(Rectangle())
@@ -166,6 +184,7 @@ struct CalendarAllDayRow: View {
     var countdowns: [CountdownItem] = []
     @Binding var sheet: CalendarSheet?
     var leading: CGFloat = CalendarTimeline.gutter
+    @Environment(\.isPixel) private var isPixel
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
@@ -173,10 +192,17 @@ struct CalendarAllDayRow: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 4) {
                     // Android: the column title ("Sat, Nov 29") over the all-day chips.
-                    Text(day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .padding(.vertical, 5)
+                    Group {
+                        if isPixel {
+                            CalendarPixelLabel(day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()),
+                                               color: .secondary, fontSize: 13)
+                        } else {
+                            Text(day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.vertical, 5)
                     ForEach(countdowns) { item in
                         NavigationLink(value: CalendarRoute.countdown(id: item.id)) {
                             CountdownItemRow(item: item, now: Date(), height: 52)
@@ -187,14 +213,20 @@ struct CalendarAllDayRow: View {
                     ForEach(occurrences) { occ in
                         let color = calendarStore.color(for: occ.event)
                         Button { sheet = .viewEvent(id: occ.event.id) } label: {
-                            Text(occ.event.title)
-                                .font(.system(size: 15))
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 5)
-                                .background(color.opacity(0.2), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            Group {
+                                if isPixel {
+                                    CalendarPixelLabel(occ.event.title, color: .primary, fontSize: 15, fit: true)
+                                } else {
+                                    Text(occ.event.title)
+                                        .font(.system(size: 15))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, isPixel ? 6 : 5)
+                            .calendarChipBackground(color: color, opacity: 0.2)
                         }
                         .buttonStyle(.plain)
                     }
@@ -217,6 +249,7 @@ struct CalendarReminderChip: View {
     let ref: ReminderRef
     @Binding var sheet: CalendarSheet?
     var showsTime = false
+    @Environment(\.isPixel) private var isPixel
 
     var body: some View {
         let color = reminderStore.calendarColor(for: ref)
@@ -224,26 +257,41 @@ struct CalendarReminderChip: View {
             Button {
                 reminderStore.toggleCompleted(ref.reminder.id)
             } label: {
-                Image(systemName: ref.reminder.completed ? "largecircle.fill.circle" : "circle")
-                    .foregroundStyle(color)
+                if isPixel {
+                    PixelCheckBox(isOn: ref.reminder.completed,
+                                  ring: ref.reminder.completed ? color : Color.secondary.opacity(0.65),
+                                  fill: color, cell: 1.25)
+                } else {
+                    Image(systemName: ref.reminder.completed ? "largecircle.fill.circle" : "circle")
+                        .foregroundStyle(color)
+                }
             }
             .buttonStyle(.plain)
             .accessibilityLabel(ref.reminder.completed ? Text("Mark as incomplete") : Text("Mark as completed"))
-            Text(ref.reminder.title)
-                .font(.footnote.weight(.medium))
-                .strikethrough(ref.reminder.completed)
-                .foregroundStyle(ref.reminder.completed ? .secondary : .primary)
-                .lineLimit(1)
+            if isPixel {
+                CalendarPixelLabel(ref.reminder.title,
+                                   color: ref.reminder.completed ? .secondary : .primary, fontSize: 15, fit: true)
+            } else {
+                Text(ref.reminder.title)
+                    .font(.footnote.weight(.medium))
+                    .strikethrough(ref.reminder.completed)
+                    .foregroundStyle(ref.reminder.completed ? .secondary : .primary)
+                    .lineLimit(1)
+            }
             if showsTime, let due = ref.reminder.dueAt {
-                Text(EventLabels.time(due))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                if isPixel {
+                    CalendarPixelLabel(EventLabels.time(due), color: .secondary, fontSize: 11)
+                } else {
+                    Text(EventLabels.time(due))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .background(color.opacity(0.15), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .padding(.vertical, isPixel ? 6 : 5)
+        .calendarChipBackground(color: color, opacity: 0.15)
         .contentShape(Rectangle())
         .onTapGesture { sheet = .viewReminder(id: ref.reminder.id) }
     }
@@ -304,128 +352,85 @@ struct CalendarTimedBlock: Identifiable {
     }
 }
 
-struct CalendarTimeline: View {
-    enum DragMode: Equatable { case move, resizeStart, resizeEnd }
+private struct CalendarTimeline: View {
+    struct Day {
+        let date: Date
+        let occurrences: [EventOccurrence]
+        let reminders: [ReminderRef]
+        let countdowns: [CountdownItem]
+    }
 
-    static let hourHeight: CGFloat = 60
+    private enum DragMode { case move, resizeStart, resizeEnd }
+
+    private struct BlockID: Hashable {
+        let column: Int
+        let item: String
+    }
+
+    private struct PositionedBlock: Identifiable {
+        let column: Int
+        let block: CalendarTimedBlock
+
+        var id: BlockID { BlockID(column: column, item: block.id) }
+    }
+
+    private struct DragPreview {
+        let id: BlockID
+        let mode: DragMode
+        let translation: CGSize
+    }
+
     static let gutter: CGFloat = 54
+    private static let hourHeight: CGFloat = 60
+    private static let perMinute = hourHeight / 60
+    private static let snapMinutes = 15
+    private static let dayMinutes = 1440
 
     @EnvironmentObject private var calendarStore: CalendarStore
     @EnvironmentObject private var reminderStore: ReminderStore
 
-    let day: Date
-    let occurrences: [EventOccurrence]
-    let reminders: [ReminderRef]
-    var countdowns: [CountdownItem] = []
+    let days: [Day]
     @Binding var sheet: CalendarSheet?
-    /// False when a parent scroll view holds several day columns (Day mode "Multi List").
-    var scrolls = true
-    /// False for the second column of "Multi List": the first column shows the hour labels.
-    var showsHours = true
+    @Environment(\.isPixel) private var isPixel
 
-    @State private var draggingId: String?
-    @State private var dragMode: DragMode = .move
-    @State private var dragTranslation: CGFloat = 0
-    @State private var dragHorizontal: CGFloat = 0
-    @State private var timelineWidth: CGFloat = 300
-
-    private var perMinute: CGFloat { Self.hourHeight / 60 }
-    private var dragMinutes: Int { Int((dragTranslation / perMinute / 15).rounded()) * 15 }
-    private var dragDays: Int {
-        guard timelineWidth > 0 else { return 0 }
-        return max(-1, min(1, Int((dragHorizontal / timelineWidth).rounded())))
-    }
+    @Namespace private var timelineSpace
+    @State private var selected: BlockID?
+    @GestureState private var drag: DragPreview?
 
     var body: some View {
-        if scrolls {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    timelineContent
-                }
-                .onAppear {
-                    // Android DayTimeline scrolls to 7:00 when it opens.
-                    proxy.scrollTo(7, anchor: .top)
-                }
-            }
-        } else {
-            timelineContent
+        let blocks = days.enumerated().flatMap { index, day in
+            CalendarTimedBlock.layout(day: day.date, occurrences: day.occurrences,
+                                      reminders: day.reminders, countdowns: day.countdowns)
+                .map { PositionedBlock(column: index, block: $0) }
         }
-    }
-
-    private var leading: CGFloat { showsHours ? Self.gutter : 0 }
-
-    private var timelineContent: some View {
-        let originalBlocks = CalendarTimedBlock.layout(day: day, occurrences: occurrences, reminders: reminders, countdowns: countdowns)
-        let blocks = originalBlocks.map { adjusted($0) }
-        return ZStack(alignment: .topLeading) {
-                    hourGrid
-                    GeometryReader { geo in
-                        let width = max(0, geo.size.width - leading - 6)
-                        ZStack(alignment: .topLeading) {
-                            Color.clear
-                                .contentShape(Rectangle())
-                                .onTapGesture(count: 2) { location in
-                                    createEvent(atY: location.y)
-                                }
-                                // Android DayTimeline: long-pressing an empty slot creates an event there.
-                                .gesture(
-                                    LongPressGesture(minimumDuration: 0.45)
-                                        .sequenced(before: DragGesture(minimumDistance: 0))
-                                        .onEnded { value in
-                                            guard case .second(true, let drag) = value, let drag else { return }
-                                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                                            createEvent(atY: drag.location.y)
-                                        }
-                                )
-                            ForEach(blocks) { block in
-                                let laneX = width / CGFloat(block.lanes) * CGFloat(block.lane)
-                                let moveX = block.id == draggingId && dragMode == .move ? dragHorizontal : 0
-                                blockView(block, original: originalBlocks.first { $0.id == block.id } ?? block)
-                                    .frame(
-                                        width: max(0, width / CGFloat(block.lanes) - 2),
-                                        height: max(CGFloat(block.end - block.start) * perMinute - 1, 22)
-                                    )
-                                    .offset(x: laneX + moveX,
-                                            y: CGFloat(block.start) * perMinute)
-                            }
-                            if Calendar.current.isDateInToday(day) {
-                                TimelineView(.everyMinute) { context in
-                                    nowLine(context.date)
-                                }
-                            }
+        ScrollViewReader { proxy in
+            ScrollView {
+                hourGrid
+                    .overlay(alignment: .topLeading) {
+                        GeometryReader { geometry in
+                            let width = max(0, geometry.size.width - Self.gutter) / CGFloat(max(1, days.count))
+                            timelineLayer(blocks, columnWidth: width)
                         }
-                        .frame(width: width, height: Self.hourHeight * 24, alignment: .topLeading)
-                        .offset(x: leading + 2)
-                        .onAppear { timelineWidth = geo.size.width }
-                        .onChange(of: geo.size.width) { _, width in timelineWidth = width }
                     }
-                    .frame(height: Self.hourHeight * 24)
-                }
-                .padding(.vertical, 10)
-    }
-
-    private func adjusted(_ block: CalendarTimedBlock) -> CalendarTimedBlock {
-        guard block.id == draggingId else { return block }
-        var result = block
-        switch dragMode {
-        case .move:
-            let delta = min(max(dragMinutes, -block.start), 1440 - block.end)
-            result.start = block.start + delta
-            result.end = block.end + delta
-        case .resizeStart:
-            result.start = min(max(block.start + dragMinutes, 0), max(0, block.end - 15))
-        case .resizeEnd:
-            result.end = max(min(block.end + dragMinutes, 1440), min(block.start + 15, 1440))
+                    .coordinateSpace(name: timelineSpace)
+                    .padding(.vertical, 10)
+            }
+            .onAppear { proxy.scrollTo(7, anchor: .top) }
         }
-        return result
     }
 
     private var hourGrid: some View {
         VStack(spacing: 0) {
             ForEach(0..<24, id: \.self) { hour in
                 HStack(alignment: .top, spacing: 0) {
-                    if showsHours {
-                        Text(hourLabel(hour))
+                    if isPixel {
+                        CalendarPixelLabel(minuteTime(hour * 60), color: .secondary, fontSize: 11)
+                            .padding(.leading, 4)
+                            .padding(.top, 2)
+                            .frame(width: Self.gutter, alignment: .leading)
+                        PixelDottedRule(color: Color.secondary.opacity(0.35))
+                    } else {
+                        Text(minuteTime(hour * 60))
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -433,242 +438,325 @@ struct CalendarTimeline: View {
                             .padding(.leading, 4)
                             .padding(.top, 2)
                             .frame(width: Self.gutter, alignment: .leading)
-                    }
-                    VStack(spacing: 0) {
                         Rectangle().fill(Color.secondary.opacity(0.22)).frame(height: 0.5)
-                        Spacer(minLength: 0)
                     }
                 }
-                .frame(height: Self.hourHeight)
+                .frame(height: Self.hourHeight, alignment: .top)
                 .id(hour)
             }
         }
     }
 
-    private func hourLabel(_ hour: Int) -> String {
-        let date = Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: day) ?? day
-        return date.formatted(.dateTime.hour())
-    }
+    private func timelineLayer(_ blocks: [PositionedBlock], columnWidth: CGFloat) -> some View {
+        let height = Self.hourHeight * 24
+        return ZStack(alignment: .topLeading) {
+            ForEach(days.indices, id: \.self) { index in
+                let day = days[index].date
+                Color.clear
+                    .frame(width: columnWidth, height: height)
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2) { location in createEvent(on: day, atY: location.y) }
+                    .onTapGesture { selected = nil }
+                    .gesture(
+                        LongPressGesture(minimumDuration: 0.45)
+                            .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named(timelineSpace)))
+                            .onEnded { value in
+                                guard case .second(true, let touch?) = value else { return }
+                                createEvent(on: day, atY: touch.startLocation.y)
+                            }
+                    )
+                    .overlay(alignment: .leading) {
+                        if index > 0 {
+                            Rectangle().fill(Color.secondary.opacity(0.22)).frame(width: 0.5)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .offset(x: Self.gutter + CGFloat(index) * columnWidth)
+            }
 
-    private func minuteTime(_ minute: Int) -> String {
-        let date = Calendar.current.date(byAdding: .minute, value: minute, to: day) ?? day
-        return EventLabels.time(date)
-    }
+            ForEach(blocks) { item in
+                let preview = drag?.id == item.id ? drag : nil
+                let target = adjusted(item, for: preview, columnWidth: columnWidth)
+                let laneWidth = columnWidth / CGFloat(target.block.lanes)
+                blockView(item, displayed: target.block, preview: preview, columnWidth: columnWidth)
+                    .frame(width: max(0, laneWidth - 4),
+                           height: max(CGFloat(target.block.end - target.block.start) * Self.perMinute, 24))
+                    .offset(x: Self.gutter + CGFloat(target.column) * columnWidth + CGFloat(target.block.lane) * laneWidth + 2,
+                            y: CGFloat(target.block.start) * Self.perMinute)
+                    .zIndex(selected == item.id ? 2 : 1)
+            }
 
-    private func nowLine(_ now: Date) -> some View {
-        let minutes = CGFloat(now.timeIntervalSince(day) / 60)
-        return HStack(spacing: 0) {
-            Circle().fill(CalendarColors.todayRed).frame(width: 8, height: 8)
-            Rectangle().fill(CalendarColors.todayRed).frame(height: 1.5)
+            if days.contains(where: { Calendar.current.isDateInToday($0.date) }) {
+                TimelineView(.everyMinute) { context in
+                    let parts = Calendar.current.dateComponents([.hour, .minute], from: context.date)
+                    let minutes = CGFloat((parts.hour ?? 0) * 60 + (parts.minute ?? 0))
+                    HStack(spacing: 0) {
+                        Circle().fill(CalendarColors.todayRed).frame(width: 8, height: 8)
+                        Rectangle().fill(CalendarColors.todayRed).frame(height: 1.5)
+                    }
+                    .frame(width: columnWidth * CGFloat(days.count) + 4)
+                    .offset(x: Self.gutter - 4, y: minutes * Self.perMinute - 4)
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                .zIndex(3)
+            }
         }
-        .offset(x: -4, y: minutes * perMinute - 4)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 
     @ViewBuilder
-    private func blockView(_ block: CalendarTimedBlock, original: CalendarTimedBlock) -> some View {
-        if let occ = block.occurrence {
-            let color = calendarStore.color(for: occ.event)
-            let tall = CGFloat(block.end - block.start) * perMinute >= 44
-            let editable = !calendarStore.isReadOnly(occ.event)
-            Button { sheet = .viewEvent(id: occ.event.id) } label: {
-                eventLabel(occ, block: block, color: color, tall: tall)
-                    .background(color.opacity((draggingId == block.id ? 0.42 : 0.20)))
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay {
-                        if draggingId == block.id {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(color, lineWidth: 2)
-                        }
-                    }
+    private func blockView(_ item: PositionedBlock, displayed block: CalendarTimedBlock,
+                           preview: DragPreview?, columnWidth: CGFloat) -> some View {
+        let day = days[item.column].date
+        if let occurrence = block.occurrence {
+            let event = occurrence.event
+            let color = calendarStore.color(for: event)
+            let editable = !calendarStore.isReadOnly(event)
+            let isSelected = selected == item.id
+            let span = EventRecurrence.spanDays(event)
+            movable(item, enabled: editable, columnWidth: columnWidth) {
+                Button {
+                    selected = nil
+                    sheet = .viewEvent(id: event.id)
+                } label: {
+                    eventLabel(occurrence, displayed: block, on: day, mode: preview?.mode)
+                        .calendarBlockBackground(color: color, selected: isSelected)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("\(event.title), \(EventLabels.timeRange(occurrence, on: day))"))
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text("\(occ.event.title), \(EventLabels.timeRange(occ, on: day))"))
-            .gesture(
-                LongPressGesture(minimumDuration: 0.45)
-                    .sequenced(before: DragGesture(minimumDistance: 0))
-                    .onChanged { value in
-                        guard editable, case .second(true, let drag) = value else { return }
-                        if draggingId != block.id { beginDrag(block, mode: .move) }
-                        dragTranslation = drag?.translation.height ?? 0
-                        dragHorizontal = drag?.translation.width ?? 0
-                    }
-                    .onEnded { value in
-                        guard editable, case .second(true, _) = value else { return }
-                        commitDrag(original)
-                        resetDrag()
-                    }
-            )
-            .overlay(alignment: .top) {
-                if editable {
-                    resizeHandle(color: color) {
-                        if draggingId != block.id { beginDrag(block, mode: .resizeStart) }
-                    } changed: { dragTranslation = $0 } ended: {
-                        commitDrag(original)
-                        resetDrag()
-                    }
+            .overlay(alignment: .topTrailing) {
+                if isSelected && editable && (event.isRepeating || day == span.start) {
+                    resizeHandle(item, mode: .resizeStart, color: color, columnWidth: columnWidth)
+                        .offset(x: 4, y: -5)
                 }
             }
-            .overlay(alignment: .bottom) {
-                if editable {
-                    resizeHandle(color: color) {
-                        if draggingId != block.id { beginDrag(block, mode: .resizeEnd) }
-                    } changed: { dragTranslation = $0 } ended: {
-                        commitDrag(original)
-                        resetDrag()
-                    }
+            .overlay(alignment: .bottomLeading) {
+                if isSelected && editable && (event.isRepeating || day == span.end) {
+                    resizeHandle(item, mode: .resizeEnd, color: color, columnWidth: columnWidth)
+                        .offset(x: -4, y: 5)
                 }
-            }
-            if draggingId == block.id {
-                Text(momentLabel(block))
-                    .font(.caption2.weight(.semibold))
-                    .padding(4)
-                    .background(.bar, in: Capsule())
-                    .offset(y: dragMode == .resizeEnd ? -24 : 4)
-                    .allowsHitTesting(false)
-                    .zIndex(3)
             }
         } else if let ref = block.reminder {
-            CalendarReminderChip(ref: ref, sheet: $sheet, showsTime: true)
-                .frame(maxHeight: .infinity, alignment: .top)
-                .gesture(
-                    LongPressGesture(minimumDuration: 0.45)
-                        .sequenced(before: DragGesture(minimumDistance: 0))
-                        .onChanged { value in
-                            guard case .second(true, let drag) = value else { return }
-                            if draggingId != block.id { beginDrag(block, mode: .move) }
-                            dragTranslation = drag?.translation.height ?? 0
-                            dragHorizontal = drag?.translation.width ?? 0
+            movable(item, enabled: true, columnWidth: columnWidth) {
+                CalendarReminderChip(ref: ref, sheet: $sheet, showsTime: preview == nil)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .overlay(alignment: .topTrailing) {
+                        if preview != nil {
+                            Group {
+                                if isPixel {
+                                    CalendarPixelLabel(minuteTime(block.start), color: .primary, fontSize: 12)
+                                } else {
+                                    Text(minuteTime(block.start)).font(.caption2.weight(.semibold))
+                                }
+                            }
+                            .padding(4)
+                            .background(.bar, in: isPixel ? AnyShape(Rectangle()) : AnyShape(Capsule()))
+                            .allowsHitTesting(false)
                         }
-                        .onEnded { value in
-                            guard case .second(true, _) = value else { return }
-                            commitDrag(original)
-                            resetDrag()
-                        }
-                )
-        } else if let item = block.countdown {
-            NavigationLink(value: CalendarRoute.countdown(id: item.id)) {
+                    }
+            }
+        } else if let countdown = block.countdown {
+            NavigationLink(value: CalendarRoute.countdown(id: countdown.id)) {
                 HStack(spacing: 5) {
-                    Image(systemName: item.icon).foregroundStyle(item.badgeColor)
+                    Image(systemName: countdown.icon).foregroundStyle(countdown.badgeColor)
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(item.title).font(.caption.weight(.semibold)).lineLimit(1)
-                        Text(minuteTime(block.start)).font(.caption2).foregroundStyle(.secondary)
+                        if isPixel {
+                            CalendarPixelLabel(countdown.title, color: .primary, fontSize: 13, fit: true)
+                            CalendarPixelLabel(minuteTime(block.start), color: .secondary, fontSize: 11)
+                        } else {
+                            Text(countdown.title).font(.caption.weight(.semibold)).lineLimit(1)
+                            Text(minuteTime(block.start)).font(.caption2).foregroundStyle(.secondary)
+                        }
                     }
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 5)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background(item.badgeColor.opacity(0.20), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .calendarChipBackground(color: countdown.badgeColor, opacity: 0.20)
             }
             .buttonStyle(.plain)
         }
     }
 
-    /// Android block text: tall blocks show a 13pt title over an 11pt time range, short ones
-    /// "9:00  Title" on one line.
-    private func eventLabel(_ occ: EventOccurrence, block: CalendarTimedBlock, color: Color, tall: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            if tall {
-                Text(occ.event.title)
-                    .font(.system(size: 13, weight: .medium))
-                    .lineLimit(1)
-                Text(draggingId == block.id ? momentLabel(block) : EventLabels.timeRange(occ, on: day))
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                if !occ.event.location.isEmpty {
-                    Text(occ.event.location).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+    private func eventLabel(_ occurrence: EventOccurrence, displayed block: CalendarTimedBlock,
+                            on day: Date, mode: DragMode?) -> some View {
+        let title = occurrence.event.title
+        let tall = block.end - block.start >= 44
+        return ZStack(alignment: mode == .resizeEnd ? .bottomTrailing : .topLeading) {
+            if let mode {
+                if tall {
+                    blockText(title, size: 13, weight: .medium)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                }
+                blockText(editTime(block, mode: mode), size: 12, weight: .semibold)
+            } else if tall {
+                VStack(alignment: .leading, spacing: 1) {
+                    blockText(title, size: 13, weight: .medium)
+                    blockText(EventLabels.timeRange(occurrence, on: day), size: 11, secondary: true)
+                    if !occurrence.event.location.isEmpty {
+                        blockText(occurrence.event.location, size: 11, secondary: true)
+                    }
                 }
             } else {
-                Text("\(draggingId == block.id ? minuteTime(block.start) : EventLabels.time(occ.start))  \(occ.event.title)")
-                    .font(.system(size: 13, weight: .medium))
-                    .lineLimit(1)
+                blockText("\(minuteTime(block.start))  \(title)", size: 13, weight: .medium)
             }
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 2)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: tall ? .topLeading : .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity,
+               alignment: mode == .resizeEnd ? .bottomTrailing : (tall || mode != nil ? .topLeading : .leading))
         .foregroundStyle(.primary)
     }
 
-    private func resizeHandle(color: Color, onStart: @escaping () -> Void,
-                              changed: @escaping (CGFloat) -> Void, ended: @escaping () -> Void) -> some View {
-        Capsule()
-            .fill(.white)
-            .overlay(Capsule().strokeBorder(color, lineWidth: 2))
-            .frame(width: 20, height: 6)
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle().inset(by: -8))
-            .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { onStart(); changed($0.translation.height) }
-                .onEnded { _ in ended() })
-            .accessibilityLabel(Text("Resize Event"))
-    }
-
-    private func momentLabel(_ block: CalendarTimedBlock) -> String {
-        switch dragMode {
-        case .resizeStart: return minuteTime(block.start)
-        case .resizeEnd: return minuteTime(block.end)
-        case .move: return "\(minuteTime(block.start)) – \(minuteTime(block.end))"
+    /// One line of block text: system text normally, bitmap text in the pixel skin (Android `CalendarPixelLabel`).
+    @ViewBuilder
+    private func blockText(_ string: String, size: CGFloat, weight: Font.Weight = .regular,
+                           secondary: Bool = false) -> some View {
+        if isPixel {
+            CalendarPixelLabel(string, color: secondary ? .secondary : .primary, fontSize: size, fit: true)
+        } else if secondary {
+            Text(string).font(.system(size: size, weight: weight)).foregroundStyle(.secondary).lineLimit(1)
+        } else {
+            Text(string).font(.system(size: size, weight: weight)).lineLimit(1)
         }
     }
 
-    private func beginDrag(_ block: CalendarTimedBlock, mode: DragMode) {
-        draggingId = block.id
-        dragMode = mode
-        dragTranslation = 0
-        dragHorizontal = 0
+    @ViewBuilder
+    private func movable<Content: View>(_ item: PositionedBlock, enabled: Bool, columnWidth: CGFloat,
+                                        @ViewBuilder content: () -> Content) -> some View {
+        if enabled {
+            content()
+                .gesture(
+                    LongPressGesture(minimumDuration: 0.45)
+                        .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named(timelineSpace)))
+                        .updating($drag) { value, state, _ in
+                            guard case .second(true, let motion) = value else { return }
+                            state = DragPreview(id: item.id, mode: .move, translation: motion?.translation ?? .zero)
+                        }
+                        .onChanged { value in
+                            guard case .second(true, _) = value else { return }
+                            select(item.id)
+                        }
+                        .onEnded { value in
+                            switch value {
+                            case .first(true):
+                                select(item.id)
+                            case .second(true, let motion):
+                                select(item.id)
+                                finish(item, mode: .move, translation: motion?.translation ?? .zero, columnWidth: columnWidth)
+                            default:
+                                break
+                            }
+                        }
+                )
+        } else {
+            content()
+        }
+    }
+
+    private func resizeHandle(_ item: PositionedBlock, mode: DragMode, color: Color, columnWidth: CGFloat) -> some View {
+        Circle()
+            .fill(.white)
+            .overlay(Circle().strokeBorder(color, lineWidth: 2))
+            .frame(width: 11, height: 11)
+            .frame(width: 28, height: 28)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 2, coordinateSpace: .named(timelineSpace))
+                    .updating($drag) { motion, state, _ in
+                        state = DragPreview(id: item.id, mode: mode, translation: motion.translation)
+                    }
+                    .onEnded { motion in
+                        finish(item, mode: mode, translation: motion.translation, columnWidth: columnWidth)
+                    }
+            )
+            .accessibilityLabel(mode == .resizeStart ? Text("Resize Start") : Text("Resize End"))
+    }
+
+    private func select(_ id: BlockID) {
+        guard selected != id else { return }
+        selected = id
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
     }
 
-    private func resetDrag() {
-        draggingId = nil
-        dragTranslation = 0
-        dragHorizontal = 0
+    private func adjusted(_ item: PositionedBlock, for preview: DragPreview?, columnWidth: CGFloat) -> PositionedBlock {
+        guard let preview else { return item }
+        var block = item.block
+        var column = item.column
+        let delta = Int((preview.translation.height / Self.perMinute / CGFloat(Self.snapMinutes)).rounded()) * Self.snapMinutes
+        switch preview.mode {
+        case .move:
+            let minutes = min(max(delta, -block.start), Self.dayMinutes - block.end)
+            block.start += minutes
+            block.end += minutes
+            let isRepeating = block.occurrence?.event.isRepeating == true || block.reminder?.reminder.repeatRule?.isActive == true
+            if !isRepeating && columnWidth > 0 {
+                let shift = Int((preview.translation.width / columnWidth).rounded())
+                column = min(max(item.column + shift, 0), days.count - 1)
+            }
+        case .resizeStart:
+            if delta != 0 {
+                block.start = min(max(block.start + delta, 0), max(0, block.end - Self.snapMinutes))
+            }
+        case .resizeEnd:
+            if delta != 0 {
+                block.end = max(min(block.end + delta, Self.dayMinutes), min(block.start + Self.snapMinutes, Self.dayMinutes))
+            }
+        }
+        return PositionedBlock(column: column, block: block)
     }
 
-    /// Applies a completed long-press move/resize with the same 15-minute snapping as Android.
-    private func commitDrag(_ block: CalendarTimedBlock) {
-        let delta = dragMinutes
-        let dayDelta = dragMode == .move ? dragDays : 0
-        guard delta != 0 || dayDelta != 0 else { return }
-        if let occ = block.occurrence {
-            guard !calendarStore.isReadOnly(occ.event) else { return }
-            var event = occ.event
-            switch dragMode {
-            case .move:
-                let clamped = min(max(delta, -block.start), 1440 - block.end)
-                event.startAt = event.startAt.addingTimeInterval(TimeInterval(clamped * 60))
-                event.endAt = event.endAt.addingTimeInterval(TimeInterval(clamped * 60))
-                if !event.isRepeating, dayDelta != 0 {
-                    event.startAt = CalendarDateMath.addDays(dayDelta, to: event.startAt)
-                    event.endAt = CalendarDateMath.addDays(dayDelta, to: event.endAt)
-                }
-            case .resizeStart:
-                let target = min(max(block.start + delta, 0), max(0, block.end - 15))
-                event.startAt = event.startAt.addingTimeInterval(TimeInterval((target - block.start) * 60))
-            case .resizeEnd:
-                let target = max(min(block.end + delta, 1440), min(block.start + 15, 1440))
-                event.endAt = event.endAt.addingTimeInterval(TimeInterval((target - block.end) * 60))
-            }
-            event.endAt = max(event.endAt, event.startAt)
+    private func finish(_ item: PositionedBlock, mode: DragMode, translation: CGSize, columnWidth: CGFloat) {
+        let preview = DragPreview(id: item.id, mode: mode, translation: translation)
+        let target = adjusted(item, for: preview, columnWidth: columnWidth)
+        let startDelta = target.block.start - item.block.start
+        let endDelta = target.block.end - item.block.end
+        let dayDelta = target.column - item.column
+        guard startDelta != 0 || endDelta != 0 || dayDelta != 0 else { return }
+
+        func shift(_ date: Date, minutes: Int) -> Date {
+            let adjustedTime = date.addingTimeInterval(TimeInterval(minutes * 60))
+            return dayDelta == 0 ? adjustedTime : CalendarDateMath.addDays(dayDelta, to: adjustedTime)
+        }
+
+        if let occurrence = item.block.occurrence {
+            guard var event = calendarStore.event(id: occurrence.event.id), !calendarStore.isReadOnly(event) else { return }
+            event.startAt = shift(event.startAt, minutes: startDelta)
+            event.endAt = max(event.startAt, shift(event.endAt, minutes: endDelta))
+            let edited = EventOccurrence(event: event, start: shift(occurrence.start, minutes: startDelta),
+                                         end: shift(occurrence.end, minutes: endDelta))
+            selected = BlockID(column: target.column, item: "e:" + edited.id)
             calendarStore.saveEvent(event)
-        } else if let ref = block.reminder {
+        } else if let id = item.block.reminder?.reminder.id,
+                  let ref = reminderStore.reminder(id: id), let due = ref.reminder.dueAt {
             var reminder = ref.reminder
-            guard let due = reminder.dueAt else { return }
-            let clamped = min(max(delta, -block.start), 1440 - block.end)
-            reminder.dueAt = due.addingTimeInterval(TimeInterval(clamped * 60))
-            if reminder.repeatRule?.isActive != true, dayDelta != 0 {
-                reminder.dueAt = CalendarDateMath.addDays(dayDelta, to: reminder.dueAt ?? due)
-            }
+            reminder.dueAt = shift(due, minutes: startDelta)
+            selected = BlockID(column: target.column, item: item.block.id)
             reminderStore.updateReminder(reminder, in: ref.listId)
         }
     }
 
-    /// Double-tap on an empty slot creates an event there, snapped to 15 minutes.
-    private func createEvent(atY y: CGFloat) {
-        let minute = Int(y / perMinute) / 15 * 15
-        let clamped = min(max(minute, 0), 1440 - 60)
+    private func editTime(_ block: CalendarTimedBlock, mode: DragMode) -> String {
+        switch mode {
+        case .move: "\(minuteTime(block.start)) – \(minuteTime(block.end))"
+        case .resizeStart: minuteTime(block.start)
+        case .resizeEnd: minuteTime(block.end)
+        }
+    }
+
+    private func minuteTime(_ minute: Int) -> String {
+        let calendar = Calendar(identifier: .gregorian)
+        // Use a reference day so the label does not depend on the date being edited.
+        let components = DateComponents(year: 2001, month: 1, day: 15, hour: (minute / 60) % 24, minute: minute % 60)
+        let date = calendar.date(from: components) ?? .now
+        return EventLabels.time(date)
+    }
+
+    private func createEvent(on day: Date, atY y: CGFloat) {
+        selected = nil
+        let minute = Int(y / Self.perMinute) / Self.snapMinutes * Self.snapMinutes
+        let clamped = min(max(minute, 0), Self.dayMinutes - 60)
         let start = Calendar.current.date(byAdding: .minute, value: clamped, to: day) ?? day
         sheet = .newEvent(start: start)
     }
@@ -740,25 +828,11 @@ struct CalendarMultiDayView: View {
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
-                Divider()
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        HStack(alignment: .top, spacing: 0) {
-                            ForEach(Array(columns.enumerated()), id: \.offset) { index, col in
-                                CalendarTimeline(day: col.day, occurrences: col.timed, reminders: col.timedReminders,
-                                                 countdowns: col.timedCountdowns, sheet: $sheet,
-                                                 scrolls: false, showsHours: index == 0)
-                                    .frame(width: index == 0 ? width + CalendarTimeline.gutter : width)
-                                    .overlay(alignment: .leading) {
-                                        if index > 0 {
-                                            Rectangle().fill(Color.secondary.opacity(0.22)).frame(width: 0.5)
-                                        }
-                                    }
-                            }
-                        }
-                    }
-                    .onAppear { proxy.scrollTo(7, anchor: .top) }
-                }
+                CalendarDivider()
+                CalendarTimeline(days: columns.map { column in
+                    .init(date: column.day, occurrences: column.timed, reminders: column.timedReminders,
+                          countdowns: column.timedCountdowns)
+                }, sheet: $sheet)
             }
         }
         .calendarSheets($sheet)

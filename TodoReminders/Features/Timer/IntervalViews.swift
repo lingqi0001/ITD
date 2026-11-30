@@ -36,9 +36,12 @@ private struct IntervalSequenceList: View {
     @EnvironmentObject private var store: TimerStore
     @Environment(\.zoomNamespace) private var zoom
     let onEdit: (IntervalSequence) -> Void
+    @Environment(\.isPixel) private var isPixel
 
     var body: some View {
-        if store.sequences.isEmpty {
+        if isPixel {
+            IntervalPixelList(onEdit: onEdit)
+        } else if store.sequences.isEmpty {
             ContentUnavailableView {
                 Label("No activities yet", systemImage: "arrow.triangle.2.circlepath")
             } description: {
@@ -65,7 +68,7 @@ private struct IntervalSequenceList: View {
                             Button { store.startInterval(seq) } label: { Label("Start", systemImage: "play.fill") }
                                 .disabled(seq.timeline().isEmpty)
                             Button { onEdit(seq) } label: { Label("Edit", systemImage: "pencil") }
-                            Button(role: .destructive) { store.deleteSequence(seq) } label: { Label("Delete", systemImage: "trash") }
+                            Button(role: .destructive) { store.deleteSequence(seq) } label: { Label("Delete", systemImage: "trash").foregroundStyle(.red) }
                         }
                     }
                     .onMove { store.moveSequences(from: $0, to: $1) }
@@ -302,6 +305,11 @@ struct IntervalDetailView: View {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
             }
+            #if compiler(>=6.2)
+            if #available(iOS 26.0, *) {
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            }
+            #endif
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Edit") { onEdit(seq) }
             }
@@ -384,10 +392,13 @@ private struct IntervalRunPage: View {
     let dark: Bool
     /// The faces only read the model while setting a time, which never happens here.
     @State private var faceModel = TimerDialModel(initialSeconds: 60)
+    @Environment(\.isPixel) private var isPixel
 
     var body: some View {
         let run = store.interval
-        let tints = IntervalTints(palette: palette, dark: dark, pageColor: pageColor, content: dark ? .white : .black)
+        let tints = isPixel
+            ? IntervalTints(pixel: PixelColors.resolve(palette: palette, dark: dark), palette: palette, dark: dark, pageColor: pageColor)
+            : IntervalTints(palette: palette, dark: dark, pageColor: pageColor, content: dark ? .white : .black)
         let seg = run.current
         let kind = seg?.kind ?? .focus
         let finished = run.status == .finished
@@ -397,7 +408,9 @@ private struct IntervalRunPage: View {
         let segMs = Int64(max(seg?.seconds ?? 1, 1)) * 1000
         let progress = facePhase == .done ? 0 : min(max(Double(run.remainingMs) / Double(segMs), 0), 1)
         VStack(spacing: 10) {
-            if let seq = run.sequence {
+            if let seq = run.sequence, isPixel {
+                IntervalPixelRunHeader(seq: seq)
+            } else if let seq = run.sequence {
                 Text(seq.title.isEmpty ? String(localized: "Untitled") : seq.title)
                     .font(.title3.weight(.bold))
                     .foregroundStyle(.white)
@@ -418,12 +431,17 @@ private struct IntervalRunPage: View {
                     .padding(.horizontal, 24)
                     .padding(.top, 6)
             }
-            Text(finished ? String(localized: "Complete") : kind.title)
-                .font(.system(size: 32, weight: .bold))
-                .foregroundStyle(finished ? Color.primary : tints.ink(kind))
-                .lineLimit(1)
-                .contentTransition(.opacity)
-                .animation(.easeInOut(duration: 0.3), value: finished ? "done" : kind.rawValue)
+            if isPixel {
+                IntervalPixelPhaseTitle(text: finished ? String(localized: "Complete") : kind.title,
+                                        color: finished ? PixelColors.resolve(palette: palette, dark: dark).ink : tints.ink(kind))
+            } else {
+                Text(finished ? String(localized: "Complete") : kind.title)
+                    .font(.system(size: 32, weight: .bold))
+                    .foregroundStyle(finished ? Color.primary : tints.ink(kind))
+                    .lineLimit(1)
+                    .contentTransition(.opacity)
+                    .animation(.easeInOut(duration: 0.3), value: finished ? "done" : kind.rawValue)
+            }
             GeometryReader { geo in
                 let dial = TimerChrome.fitDial(width: geo.size.width, height: geo.size.height, minSize: 140)
                 let ctx = TimerFaceContext(
@@ -438,8 +456,14 @@ private struct IntervalRunPage: View {
                     .frame(width: geo.size.width, height: geo.size.height)
             }
             VStack(spacing: 10) {
-                IntervalTimelineBar(segments: run.segments, height: 8, playedMs: run.elapsedMs, colorOf: tints.of)
-                meta(run, tints: tints)
+                if isPixel {
+                    IntervalPixelTimeline(segments: run.segments, playedMs: run.elapsedMs, remainingMs: run.remainingMs,
+                                          running: run.status == .running, tints: tints)
+                    IntervalPixelMeta(run: run, tints: tints)
+                } else {
+                    IntervalTimelineBar(segments: run.segments, height: 8, playedMs: run.elapsedMs, colorOf: tints.of)
+                    meta(run, tints: tints)
+                }
             }
             .frame(maxWidth: 640)
             .padding(.horizontal, 24)

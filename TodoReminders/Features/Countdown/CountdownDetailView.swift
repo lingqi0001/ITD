@@ -68,7 +68,7 @@ struct CountdownItemDetailView: View {
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbarColorScheme(pageDark ? .dark : .light, for: .navigationBar)
         .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
+            ToolbarItem(placement: .topBarTrailing) {
                 // Android shares the rendered card directly (text only until the image is ready).
                 if let shareImage {
                     let image = Image(uiImage: shareImage)
@@ -80,6 +80,13 @@ struct CountdownItemDetailView: View {
                         Label("Share", systemImage: "square.and.arrow.up")
                     }
                 }
+            }
+            #if compiler(>=6.2)
+            if #available(iOS 26.0, *) {
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            }
+            #endif
+            ToolbarItem(placement: .topBarTrailing) {
                 Button("Details") { showInfo = true }
             }
         }

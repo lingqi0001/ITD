@@ -24,6 +24,7 @@ struct CountdownRootView: View {
     @State private var searchText = ""
     @State private var searchPresented = false
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isPixel) private var isPixel
     @Namespace private var zoom
 
     /// Columns follow the width the page actually gets (Android CountdownMinColumnWidth = 340).
@@ -56,6 +57,9 @@ struct CountdownRootView: View {
                     }
                 }
                 .navigationTitle("Countdown")
+                .appUtilityNavigation()
+                // Let the navigation transition restore the system bar as the root reappears.
+                .toolbar(.visible, for: .tabBar)
                 // Android: search opens a bar at the bottom of the screen, not under the title.
                 .bottomSearchBar(isPresented: $searchPresented, text: $searchText)
                 .toolbar { toolbarContent }
@@ -139,7 +143,9 @@ struct CountdownRootView: View {
     private var page: some View {
         let s = sections(now: now)
         Group {
-            if columns > 1 {
+            if isPixel {
+                pixelPage(s)
+            } else if columns > 1 {
                 grid(s)
             } else {
                 list(s)
@@ -212,6 +218,7 @@ struct CountdownRootView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .safeAreaPadding(.bottom, searchPresented ? 72 : 0)
         .environment(\.editMode, $editMode)
         .animation(.default, value: store.items)
     }
@@ -295,7 +302,7 @@ struct CountdownRootView: View {
         }
         Divider()
         Button(role: .destructive) { pendingDelete = item } label: {
-            Label("Delete", systemImage: "trash")
+            Label("Delete", systemImage: "trash").foregroundStyle(.red)
         }
     }
 
@@ -310,6 +317,36 @@ struct CountdownRootView: View {
         Button { store.toggleHidden(id: imp.id) } label: {
             Label(hidden ? "Unhide" : "Hide", systemImage: hidden ? "eye" : "eye.slash")
         }
+    }
+
+    // MARK: Pixel skin
+
+    private func pixelEntry(_ item: CountdownItem, route: CountdownRoute, menu: AnyView) -> PixelCountdownEntry {
+        PixelCountdownEntry(id: item.id, item: item, ended: item.isEnded(now: now), hidden: store.isHidden(item.id),
+                            open: { navigate(route) }, menu: menu)
+    }
+
+    private func pixelPage(_ s: Sections) -> some View {
+        func own(_ items: [CountdownItem]) -> [PixelCountdownEntry] {
+            items.map { item in
+                pixelEntry(item, route: .own(item.id), menu: AnyView(ownMenu(item, hidden: store.isHidden(item.id))))
+            }
+        }
+        func imp(_ items: [CountdownImportedItem]) -> [PixelCountdownEntry] {
+            items.map { i in
+                pixelEntry(i.item, route: .imported(i.item.id), menu: AnyView(importedMenu(i, hidden: store.isHidden(i.item.id))))
+            }
+        }
+        return PixelCountdownList(
+            sections: [
+                PixelCountdownSection(id: "pinned", title: String(localized: "Pinned"), entries: own(s.pinned) + imp(s.pinnedImported)),
+                PixelCountdownSection(id: "upcoming", title: String(localized: "Upcoming"), entries: own(s.upcoming)),
+                PixelCountdownSection(id: "imported", title: String(localized: "From Calendar & Reminders"), entries: imp(s.imported)),
+                PixelCountdownSection(id: "ended", title: String(localized: "Days Since"), entries: own(s.ended)),
+            ],
+            columns: columns, now: now
+        )
+        .safeAreaPadding(.bottom, searchPresented ? 72 : 0)
     }
 
     // MARK: Grid (two or three columns)
@@ -344,6 +381,7 @@ struct CountdownRootView: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
         }
+        .safeAreaPadding(.bottom, searchPresented ? 72 : 0)
         .background(Color(uiColor: .systemGroupedBackground))
     }
 
@@ -438,7 +476,7 @@ struct CountdownRootView: View {
         } label: {
             Label("Reorder", systemImage: "arrow.up.arrow.down")
         }
-        .disabled(columns > 1 || store.items.isEmpty)
+        .disabled(columns > 1 || isPixel || store.items.isEmpty)
 
         Button {
             store.showHidden.toggle()

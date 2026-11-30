@@ -371,6 +371,7 @@ struct CourseEditView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { confirmDiscard = true } label: { Image(systemName: "xmark") }
                         .accessibilityLabel(Text("Cancel"))
+                        .discardChangesPopover(isPresented: $confirmDiscard) { dismiss() }
                 }
             }
             ToolbarItem(placement: .confirmationAction) {
@@ -378,10 +379,6 @@ struct CourseEditView: View {
                     .accessibilityLabel(Text("Save"))
                     .disabled(!canSave)
             }
-        }
-        .confirmationDialog("Discard changes?", isPresented: $confirmDiscard, titleVisibility: .visible) {
-            Button("Discard Changes", role: .destructive) { dismiss() }
-            Button("Keep Editing", role: .cancel) {}
         }
         .alert("Delete this course?", isPresented: $confirmDelete) {
             Button("Cancel", role: .cancel) {}
