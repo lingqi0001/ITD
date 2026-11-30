@@ -12,6 +12,10 @@ SwiftUI 原生 iOS 版，从 Android `todo` 模块移植。底部 TabView 分为
 
 > 代码是在 Windows 上写的，**尚未经过编译**。第一次构建预计会有少量类型 / API 报错需要修。
 
+## 唯一开发源
+
+`Glasmio/ios/TodoReminders/` 是 iOS 代码的唯一开发源。所有 iOS 功能修改先在这里完成并推送 `Todo`；确认后，再将整个 `TodoReminders/` 目录同步到根目录的 `ITD/TodoReminders/`，由 ITD 工程构建 `.ipa`。不要直接在 ITD 中开始新功能，以免两份代码再次分叉。
+
 ## 目录
 
 ```

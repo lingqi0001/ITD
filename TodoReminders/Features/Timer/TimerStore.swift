@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import AVFoundation
 import UserNotifications
 
 /// Everything the timer tab keeps alive while its pages come and go (Android TimerHostState + RunTimerHost):
@@ -52,6 +53,26 @@ final class TimerStore: ObservableObject {
     /// Bumped whenever the interval run changes phase by itself (for haptics in the view).
     @Published private(set) var intervalPhaseChange = 0
 
+    // MARK: Links and logs
+
+    @Published private(set) var countdownLinks = TimerModeLinkState()
+    @Published private(set) var stopwatchLinks = TimerModeLinkState()
+    @Published private(set) var completeReminderOnFinish = false
+    @Published private(set) var lastRecordGroup: [TimeLogEntry] = []
+    @Published private(set) var shortTimerNotice: TimerShortNotice?
+    @Published private(set) var reminderCompletionNotice: TimerReminderCompletion?
+    @Published private(set) var pendingReminderCompletions: [TimerLink] = []
+    @Published private(set) var restoredMode: TimerMode?
+    let logs = TimerLogStore()
+    private weak var reminderStore: ReminderStore?
+    private var queuedCompletionNotices: [TimerReminderCompletion] = []
+
+    /// Called by the root, whose environment already owns the shared reminder repository.
+    func attachReminderStore(_ store: ReminderStore) {
+        reminderStore = store
+        processPendingReminderCompletions()
+    }
+
     // MARK: Private
 
     private let defaults = UserDefaults.standard
@@ -77,6 +98,7 @@ final class TimerStore: ObservableObject {
 
     init() {
         let d = UserDefaults.standard
+        isForeground = UIApplication.shared.applicationState == .active
         style = d.string(forKey: Keys.style).flatMap(TimerDialStyle.init(rawValue:)) ?? .classic
         paletteId = d.string(forKey: Keys.palette) ?? TimerPalettes.all[0].id
         customPaletteId = d.string(forKey: Keys.customPalette)
@@ -92,7 +114,9 @@ final class TimerStore: ObservableObject {
         sequences = Self.decode([IntervalSequence].self, d.data(forKey: Keys.sequences)) ?? []
         restoreActive()
         observeLifecycle()
+        configureAudioSession()
         updateTicker()
+        if isForeground == false { scheduleNotifications() }
     }
 
     // MARK: - Countdown control
@@ -119,6 +143,7 @@ final class TimerStore: ObservableObject {
     }
 
     func startCountdown(now: Int64 = TimerClock.nowMs()) {
+        if phase == .done { settleCountdown(now: now) }
         restartedFromDone = phase == .done
         runGeneration += 1
         configuredSeconds = model.totalSeconds
@@ -126,6 +151,12 @@ final class TimerStore: ObservableObject {
         endAtMs = now + remainingMs
         phase = .running
         doneAlertPending = false
+        countdownLinks.settledMs = 0
+        countdownLinks.segmentStartedAt = now
+        countdownLinks.additional = countdownLinks.additional.map { AdditionalTimerLink(link: $0.link, baselineMs: 0, startedAt: now) }
+        reminderCompletionNotice = nil
+        queuedCompletionNotices.removeAll()
+        pendingReminderCompletions.removeAll()
         defaults.set(configuredSeconds, forKey: Keys.lastDuration)
         rememberRecent(configuredSeconds)
         afterChange()
@@ -150,6 +181,7 @@ final class TimerStore: ObservableObject {
         if phase == .setup {
             model.setTotal(TimerLimits.minSeconds)
         } else {
+            settleCountdown()
             phase = .setup
             remainingMs = 0
             doneAlertPending = false
@@ -178,6 +210,225 @@ final class TimerStore: ObservableObject {
         defaults.set(recentDurations, forKey: Keys.recents)
     }
 
+    // MARK: - Links and time logs
+
+    func links(for mode: TimerMode) -> [TimerLink] {
+        switch mode { case .countdown: countdownLinks.links; case .stopwatch: stopwatchLinks.links; case .interval: [] }
+    }
+    func link(for mode: TimerMode) -> TimerLink? {
+        switch mode { case .countdown: countdownLinks.primary; case .stopwatch: stopwatchLinks.primary; case .interval: nil }
+    }
+    private func countdownElapsedMs(now: Int64 = TimerClock.nowMs()) -> Int64 {
+        let left: Int64 = phase == .running ? max(endAtMs - now, 0) : (phase == .done ? 0 : remainingMs)
+        return max(Int64(configuredSeconds) * 1000 - left, 0)
+    }
+
+    private func makeRecord(_ link: TimerLink, mode: TimerMode, startedAt: Int64, activeMs: Int64, now: Int64) -> TimeLogEntry? {
+        guard activeMs > 0 else { return nil }
+        return TimeLogEntry(link: link, mode: mode, startedAt: startedAt, endedAt: now, activeMs: activeMs, createdAt: now)
+    }
+    private func acceptRecords(_ records: [TimeLogEntry], mode: TimerMode, now: Int64) {
+        guard !records.isEmpty else { return }
+        let accepted = records.filter { $0.activeMs >= TimerLogLimits.minimumMs }
+        let short = records.filter { $0.activeMs < TimerLogLimits.minimumMs }
+        if !accepted.isEmpty {
+            logs.append(accepted); lastRecordGroup = accepted; shortTimerNotice = nil
+        } else {
+            lastRecordGroup = []
+            shortTimerNotice = TimerShortNotice(entries: short)
+        }
+    }
+
+    func settleCountdown(now: Int64 = TimerClock.nowMs(), finishing: Bool = false) {
+        let elapsed = finishing ? Int64(configuredSeconds) * 1000 : countdownElapsedMs(now: now)
+        var records: [TimeLogEntry] = []
+        if let link = countdownLinks.primary,
+           let record = makeRecord(link, mode: .countdown, startedAt: countdownLinks.segmentStartedAt,
+                                   activeMs: elapsed - countdownLinks.settledMs, now: now) { records.append(record) }
+        for extra in countdownLinks.additional {
+            if let record = makeRecord(extra.link, mode: .countdown, startedAt: extra.startedAt,
+                                       activeMs: elapsed - extra.baselineMs, now: now) { records.append(record) }
+        }
+        acceptRecords(records, mode: .countdown, now: now)
+        countdownLinks.settledMs = elapsed
+        countdownLinks.segmentStartedAt = now
+        countdownLinks.additional = countdownLinks.additional.map { AdditionalTimerLink(link: $0.link, baselineMs: elapsed, startedAt: now) }
+    }
+
+    func settleStopwatch(now: Int64 = TimerClock.nowMs()) {
+        stopwatch.tick(now: now)
+        let elapsed = stopwatch.elapsedMs
+        var records: [TimeLogEntry] = []
+        if let link = stopwatchLinks.primary,
+           let record = makeRecord(link, mode: .stopwatch, startedAt: stopwatchLinks.segmentStartedAt,
+                                   activeMs: elapsed - stopwatchLinks.settledMs, now: now) { records.append(record) }
+        for extra in stopwatchLinks.additional {
+            if let record = makeRecord(extra.link, mode: .stopwatch, startedAt: extra.startedAt,
+                                       activeMs: elapsed - extra.baselineMs, now: now) { records.append(record) }
+        }
+        acceptRecords(records, mode: .stopwatch, now: now)
+        stopwatchLinks.settledMs = elapsed
+        stopwatchLinks.segmentStartedAt = now
+        stopwatchLinks.additional = stopwatchLinks.additional.map { AdditionalTimerLink(link: $0.link, baselineMs: elapsed, startedAt: now) }
+    }
+
+    func setLink(_ mode: TimerMode, _ link: TimerLink?, resetExtras: Bool = true) {
+        guard mode != .interval else { return }
+        if mode == .countdown {
+            if countdownLinks.primary?.sameTarget(link) == true || (countdownLinks.primary == nil && link == nil) { countdownLinks.primary = link; return }
+            if countdownActive || phase == .done { settleCountdown() }
+            countdownLinks.primary = link
+            countdownLinks.settledMs = 0; countdownLinks.segmentStartedAt = TimerClock.nowMs()
+            if resetExtras { countdownLinks.additional.removeAll() }
+            if phase == .setup, let link, let seconds = timerPrefillSeconds(for: link) { model.setTotal(seconds) }
+        } else {
+            if stopwatchLinks.primary?.sameTarget(link) == true || (stopwatchLinks.primary == nil && link == nil) { stopwatchLinks.primary = link; return }
+            if stopwatch.running || stopwatch.elapsedMs > 0 { settleStopwatch() }
+            stopwatchLinks.primary = link
+            stopwatchLinks.settledMs = 0; stopwatchLinks.segmentStartedAt = TimerClock.nowMs()
+            if resetExtras { stopwatchLinks.additional.removeAll() }
+        }
+        afterChange()
+    }
+
+    func addLink(_ mode: TimerMode, _ link: TimerLink) {
+        guard mode != .interval, !links(for: mode).contains(where: { $0.sameTarget(link) }) else { return }
+        if link(for: mode) == nil { setLink(mode, link); return }
+        let now = TimerClock.nowMs()
+        if mode == .countdown {
+            countdownLinks.additional.append(AdditionalTimerLink(link: link, baselineMs: countdownElapsedMs(now: now), startedAt: now))
+        } else {
+            stopwatch.tick(now: now)
+            stopwatchLinks.additional.append(AdditionalTimerLink(link: link, baselineMs: stopwatch.elapsedMs, startedAt: now))
+        }
+        afterChange()
+    }
+
+    func removeLink(_ mode: TimerMode, target: TimerLink) {
+        guard mode != .interval, links(for: mode).contains(where: { $0.sameTarget(target) }) else { return }
+        let now = TimerClock.nowMs()
+        if mode == .stopwatch { stopwatch.tick(now: now) }
+        let elapsed = mode == .countdown ? countdownElapsedMs(now: now) : stopwatch.elapsedMs
+        let primary = link(for: mode)?.sameTarget(target) == true
+        let extra = mode == .countdown ? countdownLinks.additional.first { $0.link.sameTarget(target) }
+            : stopwatchLinks.additional.first { $0.link.sameTarget(target) }
+        let baseline = primary ? (mode == .countdown ? countdownLinks.settledMs : stopwatchLinks.settledMs) : extra?.baselineMs
+        let started = primary ? (mode == .countdown ? countdownLinks.segmentStartedAt : stopwatchLinks.segmentStartedAt) : extra?.startedAt
+        if let baseline, let started, let record = makeRecord(target, mode: mode, startedAt: started, activeMs: elapsed - baseline, now: now) {
+            acceptRecords([record], mode: mode, now: now)
+        }
+        let remaining = mode == .countdown ? countdownLinks.additional.filter { !$0.link.sameTarget(target) }
+            : stopwatchLinks.additional.filter { !$0.link.sameTarget(target) }
+        let promoted = primary ? remaining.first : nil
+        if mode == .countdown {
+            if primary { countdownLinks.primary = promoted?.link; countdownLinks.settledMs = promoted?.baselineMs ?? elapsed; countdownLinks.segmentStartedAt = promoted?.startedAt ?? now }
+            countdownLinks.additional = promoted == nil ? remaining : Array(remaining.dropFirst())
+        } else {
+            if primary { stopwatchLinks.primary = promoted?.link; stopwatchLinks.settledMs = promoted?.baselineMs ?? elapsed; stopwatchLinks.segmentStartedAt = promoted?.startedAt ?? now }
+            stopwatchLinks.additional = promoted == nil ? remaining : Array(remaining.dropFirst())
+        }
+        afterChange()
+    }
+
+    func replaceLink(_ mode: TimerMode, target: TimerLink, replacement: TimerLink) {
+        guard mode != .interval,
+              links(for: mode).contains(where: { $0.sameTarget(target) }),
+              !links(for: mode).contains(where: { $0.sameTarget(replacement) }) else { return }
+        let now = TimerClock.nowMs()
+        if mode == .countdown {
+            let elapsed = countdownElapsedMs(now: now)
+            if link(for: mode)?.sameTarget(target) == true {
+                let activeMs = elapsed - countdownLinks.settledMs
+                if let record = makeRecord(target, mode: mode, startedAt: countdownLinks.segmentStartedAt,
+                                           activeMs: activeMs, now: now) {
+                    acceptRecords([record], mode: mode, now: now)
+                }
+                countdownLinks.primary = replacement
+                countdownLinks.settledMs = elapsed
+                countdownLinks.segmentStartedAt = now
+            } else if let index = countdownLinks.additional.firstIndex(where: { $0.link.sameTarget(target) }) {
+                let extra = countdownLinks.additional[index]
+                if let record = makeRecord(target, mode: mode, startedAt: extra.startedAt,
+                                           activeMs: elapsed - extra.baselineMs, now: now) {
+                    acceptRecords([record], mode: mode, now: now)
+                }
+                countdownLinks.additional[index] = AdditionalTimerLink(link: replacement, baselineMs: elapsed, startedAt: now)
+            }
+        } else {
+            stopwatch.tick(now: now)
+            let elapsed = stopwatch.elapsedMs
+            if link(for: mode)?.sameTarget(target) == true {
+                if let record = makeRecord(target, mode: mode, startedAt: stopwatchLinks.segmentStartedAt,
+                                           activeMs: elapsed - stopwatchLinks.settledMs, now: now) {
+                    acceptRecords([record], mode: mode, now: now)
+                }
+                stopwatchLinks.primary = replacement
+                stopwatchLinks.settledMs = elapsed
+                stopwatchLinks.segmentStartedAt = now
+            } else if let index = stopwatchLinks.additional.firstIndex(where: { $0.link.sameTarget(target) }) {
+                let extra = stopwatchLinks.additional[index]
+                if let record = makeRecord(target, mode: mode, startedAt: extra.startedAt,
+                                           activeMs: elapsed - extra.baselineMs, now: now) {
+                    acceptRecords([record], mode: mode, now: now)
+                }
+                stopwatchLinks.additional[index] = AdditionalTimerLink(link: replacement, baselineMs: elapsed, startedAt: now)
+            }
+        }
+        afterChange()
+    }
+
+    func unlinkAll(_ mode: TimerMode) {
+        for link in links(for: mode) { removeLink(mode, target: link) }
+    }
+    func setCompleteReminderOnFinish(_ value: Bool) { completeReminderOnFinish = value; afterChange() }
+    func logShortRun() {
+        guard let notice = shortTimerNotice else { return }
+        logs.append(notice.entries); lastRecordGroup = notice.entries; shortTimerNotice = nil
+    }
+    func dismissLogToast() { lastRecordGroup = [] }
+    func undoLastRecord() { logs.undo(Set(lastRecordGroup.map(\.id))); lastRecordGroup = [] }
+
+    private func queueReminderCompletion(_ link: TimerLink) {
+        guard link.kind == .reminder, !pendingReminderCompletions.contains(where: { $0.sameTarget(link) }) else { return }
+        pendingReminderCompletions.append(link)
+        processPendingReminderCompletions()
+    }
+    func processPendingReminderCompletions() {
+        guard let reminderStore else { return }
+        for link in pendingReminderCompletions {
+            guard let ref = reminderStore.reminder(id: link.targetId) else { continue }
+            if completeReminderOnFinish && !ref.reminder.completed {
+                let id = ref.reminder.id
+                reminderStore.toggleCompleted(id)
+                showCompletionNotice(TimerReminderCompletion(link: link, completed: true))
+            } else {
+                showCompletionNotice(TimerReminderCompletion(link: link, completed: false))
+            }
+        }
+        pendingReminderCompletions.removeAll()
+        saveActive()
+    }
+    private func showCompletionNotice(_ notice: TimerReminderCompletion) {
+        if reminderCompletionNotice == nil { reminderCompletionNotice = notice }
+        else { queuedCompletionNotices.append(notice) }
+    }
+    private func advanceCompletionNotice() {
+        reminderCompletionNotice = queuedCompletionNotices.isEmpty ? nil : queuedCompletionNotices.removeFirst()
+    }
+    func undoReminderCompletion() {
+        guard let notice = reminderCompletionNotice, notice.completed, let store = reminderStore,
+              let ref = store.reminder(id: notice.link.targetId), ref.reminder.completed else { return }
+        store.toggleCompleted(ref.reminder.id)
+        advanceCompletionNotice()
+    }
+    func completePendingReminder() {
+        guard let notice = reminderCompletionNotice, !notice.completed, let store = reminderStore,
+              let ref = store.reminder(id: notice.link.targetId), !ref.reminder.completed else { return }
+        store.toggleCompleted(ref.reminder.id)
+        reminderCompletionNotice = TimerReminderCompletion(link: notice.link, completed: true)
+    }
+    func dismissReminderCompletion() { advanceCompletionNotice() }
+
     // MARK: - Presets
 
     func savePreset(_ preset: TimerPreset) {
@@ -198,12 +449,20 @@ final class TimerStore: ObservableObject {
         persistPresets()
     }
 
-    /// Opens a preset: sets its duration and skin, and starts it when it starts immediately.
+    /// Opens a preset: sets its duration, links and skin, and starts it when requested.
     func openPreset(_ preset: TimerPreset) {
-        if countdownActive || phase == .done { phase = .setup; remainingMs = 0; doneAlertPending = false }
+        if countdownActive || phase == .done { settleCountdown(); phase = .setup; remainingMs = 0; doneAlertPending = false }
         activePreset = preset
+        setLink(.countdown, preset.links.first, resetExtras: true)
+        for link in preset.links.dropFirst() { addLink(.countdown, link) }
         model.setTotal(preset.seconds)
         if preset.startsImmediately { startCountdown() } else { afterChange() }
+    }
+
+    func movePresetToFront(_ preset: TimerPreset) {
+        guard let i = presets.firstIndex(where: { $0.id == preset.id }), i > 0 else { return }
+        presets.move(fromOffsets: IndexSet(integer: i), toOffset: 0)
+        persistPresets()
     }
 
     func clearActivePreset() {
@@ -213,8 +472,8 @@ final class TimerStore: ObservableObject {
     }
 
     var keepScreenOn: Bool {
-        let running = phase == .running || stopwatch.running || interval.status == .running
-        return running || (activePreset?.keepScreenOn == true && countdownActive)
+        // Android enables the wake lock only for a running preset that opted in.
+        activePreset?.keepScreenOn == true && phase == .running
     }
 
     private func persistPresets() {
@@ -225,13 +484,21 @@ final class TimerStore: ObservableObject {
     // MARK: - Stopwatch control
 
     func stopwatchToggle() {
+        let wasRunning = stopwatch.running
         stopwatch.toggle()
+        if wasRunning { settleStopwatch() }
+        else if stopwatch.elapsedMs == 0 {
+            let now = TimerClock.nowMs()
+            stopwatchLinks.settledMs = 0; stopwatchLinks.segmentStartedAt = now
+            stopwatchLinks.additional = stopwatchLinks.additional.map { AdditionalTimerLink(link: $0.link, baselineMs: 0, startedAt: now) }
+        }
         afterChange()
     }
 
     /// Lap while running, reset while stopped (Apple Clock's left button).
     func stopwatchLapOrReset() {
-        if stopwatch.running { stopwatch.lap() } else { stopwatch.reset() }
+        if stopwatch.running { stopwatch.lap() }
+        else { settleStopwatch(); stopwatch.reset(); stopwatchLinks.settledMs = 0; stopwatchLinks.segmentStartedAt = TimerClock.nowMs() }
         afterChange()
     }
 
@@ -310,7 +577,10 @@ final class TimerStore: ObservableObject {
             if left == 0 {
                 phase = .done
                 doneAlertPending = isForeground
+                settleCountdown(now: now, finishing: true)
+                for link in links(for: .countdown) where link.kind == .reminder { queueReminderCompletion(link) }
                 saveActive()
+                if !isForeground { scheduleNotifications() }
             }
         }
         if stopwatch.running { stopwatch.tick(now: now) }
@@ -321,6 +591,16 @@ final class TimerStore: ObservableObject {
             if changed { intervalPhaseChange += 1; saveActive() }
         }
         if !needsTicking { updateTicker() }
+    }
+
+    // MARK: - Audio
+
+    private func configureAudioSession() {
+        let session = AVAudioSession.sharedInstance()
+        // Native playback session for the in-app alarm. Lock-screen continuation additionally
+        // needs the app's background-audio capability; local notifications remain the fallback.
+        try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+        try? session.setActive(true)
     }
 
     // MARK: - Notifications
@@ -395,13 +675,20 @@ final class TimerStore: ObservableObject {
         var activePreset: TimerPreset?
         var stopwatch: StopwatchState
         var interval: IntervalRunState
+        var countdownLinks: TimerModeLinkState?
+        var stopwatchLinks: TimerModeLinkState?
+        var completeReminderOnFinish: Bool?
+        var pendingReminderCompletions: [TimerLink]?
     }
 
     private func saveActive() {
         let state = ActiveState(
             phase: Self.phaseName(phase), configuredSeconds: configuredSeconds, remainingMs: remainingMs,
             endAtMs: endAtMs, runGeneration: runGeneration, activePreset: activePreset,
-            stopwatch: stopwatch, interval: interval
+            stopwatch: stopwatch, interval: interval,
+            countdownLinks: countdownLinks, stopwatchLinks: stopwatchLinks,
+            completeReminderOnFinish: completeReminderOnFinish,
+            pendingReminderCompletions: pendingReminderCompletions
         )
         defaults.set(Self.encode(state), forKey: Keys.active)
     }
@@ -412,8 +699,14 @@ final class TimerStore: ObservableObject {
         configuredSeconds = min(max(s.configuredSeconds, TimerLimits.minSeconds), TimerLimits.maxSeconds)
         runGeneration = s.runGeneration
         activePreset = s.activePreset
+        countdownLinks = s.countdownLinks ?? TimerModeLinkState()
+        stopwatchLinks = s.stopwatchLinks ?? TimerModeLinkState()
+        completeReminderOnFinish = s.completeReminderOnFinish ?? false
+        pendingReminderCompletions = s.pendingReminderCompletions ?? []
         endAtMs = s.endAtMs
         let old = Self.phase(named: s.phase)
+        if old == .running || old == .paused { restoredMode = .countdown }
+        else if s.stopwatch.running || s.stopwatch.elapsedMs > 0 { restoredMode = .stopwatch }
         switch old {
         case .running:
             remainingMs = max(s.endAtMs - now, 0)
@@ -428,12 +721,21 @@ final class TimerStore: ObservableObject {
             remainingMs = 0
             phase = .setup
         }
+        if old == .running, remainingMs == 0 {
+            settleCountdown(now: now, finishing: true)
+            for link in links(for: .countdown) where link.kind == .reminder { pendingReminderCompletions.append(link) }
+        }
         if phase != .setup { model.setTotal(configuredSeconds) }
         stopwatch = s.stopwatch
         stopwatch.tick(now: now)
         var run = s.interval
         _ = run.tick(now: now)
         interval = run
+    }
+
+    deinit {
+        ticker?.invalidate()
+        for observer in observers { NotificationCenter.default.removeObserver(observer) }
     }
 
     private static func phaseName(_ p: TimerPhase) -> String {

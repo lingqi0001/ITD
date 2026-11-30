@@ -3,13 +3,14 @@ import SwiftUI
 struct ReminderNavigationDrawer: View {
     @EnvironmentObject private var store: ReminderStore
     @Environment(\.dismiss) private var dismiss
+    @State private var showSmartSettings = false
     let onSelect: (HomeRoute) -> Void
 
     var body: some View {
         NavigationStack {
             List {
-                Section("Smart Lists") {
-                    ForEach(SmartListKind.allCases) { kind in
+                Section {
+                    ForEach(store.orderedSmartLists.filter { store.isSmartListVisible($0) }) { kind in
                         Button { choose(.smart(kind)) } label: {
                             HStack(spacing: 12) {
                                 SmartListIcon(kind: kind)
@@ -37,7 +38,11 @@ struct ReminderNavigationDrawer: View {
             }
             .navigationTitle("Lists")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button { showSmartSettings = true } label: { Image(systemName: "slider.horizontal.3") }.accessibilityLabel("Smart List Settings") }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+            .sheet(isPresented: $showSmartSettings) { SmartListSettingsView().environmentObject(store) }
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
@@ -45,6 +50,14 @@ struct ReminderNavigationDrawer: View {
 
     private func listButton(_ list: ReminderList) -> some View {
         Button { choose(.list(list.id)) } label: { HomeListRow(list: list) }
+            .contextMenu {
+                if !list.isSmartList {
+                    Button { store.togglePinned(list.id) } label: {
+                        Label(store.pinnedListIds.contains(list.id) ? "Unpin List" : "Pin List",
+                              systemImage: store.pinnedListIds.contains(list.id) ? "pin.slash.fill" : "pin.fill")
+                    }
+                }
+            }
     }
 
     private func choose(_ route: HomeRoute) {

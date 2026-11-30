@@ -19,6 +19,7 @@ struct HomeView: View {
         case listInfo(String)
         case recentlyDeleted
         case templates
+        case tags
         case smartListEditor(String?)
         case navigation
 
@@ -30,6 +31,7 @@ struct HomeView: View {
             case .listInfo(let id): "list-info-\(id)"
             case .recentlyDeleted: "recently-deleted"
             case .templates: "templates"
+            case .tags: "tags"
             case .smartListEditor(let id): "smart-editor-\(id ?? "new")"
             case .navigation: "navigation"
             }
@@ -93,7 +95,7 @@ struct HomeView: View {
         List {
             Section {
                 LazyVGrid(columns: gridColumns, spacing: 12) {
-                    ForEach(SmartListKind.allCases) { kind in
+                    ForEach(store.orderedSmartLists.filter { store.isSmartListVisible($0) }) { kind in
                         SmartListCard(kind: kind, count: store.count(for: kind)) {
                             path.append(.smart(kind))
                         }
@@ -191,6 +193,9 @@ struct HomeView: View {
                     Button { sheet = .templates } label: {
                         Label("Templates", systemImage: "doc.on.doc")
                     }
+                    Button { sheet = .tags } label: {
+                        Label("Tags", systemImage: "number")
+                    }
                     Button { sheet = .smartListEditor(nil) } label: {
                         Label("New Smart List", systemImage: "line.3.horizontal.decrease.circle")
                     }
@@ -236,6 +241,8 @@ struct HomeView: View {
             RecentlyDeletedView()
         case .templates:
             ListTemplatesView()
+        case .tags:
+            TagBrowserView()
         case .smartListEditor(let id):
             CustomSmartListEditor(listId: id)
         case .navigation:
@@ -272,8 +279,16 @@ struct HomeView: View {
                 }.tint(.gray)
             }
             .contextMenu {
-                Button { sheet = list.isSmartList ? .smartListEditor(list.id) : .listInfo(list.id) } label: {
+                Button {
+                    sheet = list.isSmartList ? .smartListEditor(list.id) : .listInfo(list.id)
+                } label: {
                     Label("Show List Info", systemImage: "info.circle")
+                }
+                if !list.isSmartList {
+                    Button { store.togglePinned(list.id) } label: {
+                        Label(store.pinnedListIds.contains(list.id) ? "Unpin List" : "Pin List",
+                              systemImage: store.pinnedListIds.contains(list.id) ? "pin.slash.fill" : "pin.fill")
+                    }
                 }
                 if !groups.isEmpty {
                     Menu("Move to Group") {

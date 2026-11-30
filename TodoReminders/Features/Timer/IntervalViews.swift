@@ -85,7 +85,8 @@ struct IntervalRow: View {
     let seq: IntervalSequence
 
     var body: some View {
-        HStack(spacing: 10) {
+        let cover = CountdownCoverStore.image(for: seq.imagePath, maxPixel: 500)
+        return HStack(spacing: 10) {
             IntervalBadge(color: seq.badgeColor, icon: seq.icon, size: 34)
             VStack(alignment: .leading, spacing: 1) {
                 Text(seq.title.isEmpty ? String(localized: "Untitled") : seq.title)
@@ -113,7 +114,16 @@ struct IntervalRow: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(.vertical, 4)
+        .foregroundStyle(cover == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(.white))
+        .background {
+            if let cover {
+                GeometryReader { geo in
+                    Image(uiImage: cover).resizable().scaledToFill().frame(width: geo.size.width, height: geo.size.height).clipped()
+                    Color.black.opacity(0.4).frame(width: geo.size.width, height: geo.size.height)
+                }
+            }
+        }
+        .padding(.vertical, 10)
     }
 }
 
@@ -200,7 +210,12 @@ struct IntervalDetailView: View {
         return ScrollView {
             VStack(spacing: 16) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 28, style: .continuous).fill(seq.badgeColor.gradient)
+                    if let cover = CountdownCoverStore.image(for: seq.imagePath, maxPixel: 800) {
+                        Image(uiImage: cover).resizable().scaledToFill()
+                        Color.black.opacity(0.4)
+                    } else {
+                        RoundedRectangle(cornerRadius: 28, style: .continuous).fill(seq.badgeColor.gradient)
+                    }
                     VStack(spacing: 10) {
                         Image(systemName: seq.icon)
                             .font(.system(size: 40, weight: .semibold))
@@ -213,6 +228,7 @@ struct IntervalDetailView: View {
                     .foregroundStyle(.white)
                 }
                 .frame(height: 190)
+                .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
 
                 Button {
                     store.startInterval(seq)

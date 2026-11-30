@@ -164,9 +164,10 @@ final class CountdownStore: ObservableObject {
         let startDay = calendar.startOfDay(for: from)
         let endDay = calendar.startOfDay(for: to)
         var dayCal = calendar
-        if !r.timeEnabled { dayCal.timeZone = r.timeZone }
+        // Date-only countdowns retain their target zone; timed countdowns are placed on the
+        // local display date, matching Android countdownOccurrenceDates().
+        dayCal.timeZone = r.timeEnabled ? calendar.timeZone : r.timeZone
         func dayOf(_ d: Date) -> Date {
-            // Date-only items keep their own calendar day; timed ones use the display zone.
             let comps = dayCal.dateComponents([.year, .month, .day], from: d)
             return calendar.date(from: comps).map { calendar.startOfDay(for: $0) } ?? calendar.startOfDay(for: d)
         }
@@ -175,23 +176,59 @@ final class CountdownStore: ObservableObject {
             return (d >= startDay && d <= endDay) ? [d] : []
         }
         var result = Set<Date>()
-        var cursor = due
+        let lowerBound = startDay.addingTimeInterval(-86_400)
+        guard var cursor = due > lowerBound ? due : RepeatEngine.nextOccurrence(for: r, from: due, now: lowerBound) else {
+            return []
+        }
         var guardCount = 0
         while guardCount < 1500 {
             guardCount += 1
             let d = dayOf(cursor)
             if d > endDay { break }
             if d >= startDay { result.insert(d) }
-            guard let next = RepeatEngine.nextOccurrence(for: r, from: cursor, now: cursor), next > cursor else { break }
+            guard let next = RepeatEngine.nextOccurrence(for: r, from: due, now: cursor), next > cursor else { break }
             cursor = next
         }
         return result
     }
 
+    /// The occurrence instant on a local display day, including its repeated wall-clock time.
+    /// Android countdownMinuteOnDate() uses this for timed countdown blocks.
+    nonisolated static func occurrence(on day: Date, of item: CountdownItem, calendar: Calendar = .current) -> Date? {
+        let r = item.reminder
+        guard r.dateEnabled, let due = r.dueAt else { return nil }
+        let displayDay = calendar.startOfDay(for: day)
+        let endDay = calendar.date(byAdding: .day, value: 1, to: displayDay) ?? displayDay
+        func displayDate(_ date: Date) -> Date? {
+            var source = calendar
+            if !r.timeEnabled { source.timeZone = r.timeZone }
+            let components = source.dateComponents([.year, .month, .day], from: date)
+            return calendar.date(from: components).map(calendar.startOfDay(for:))
+        }
+        guard let dueDay = displayDate(due) else { return nil }
+        guard let rule = r.repeatRule, rule.isActive else {
+            return dueDay == displayDay ? due : nil
+        }
+        let lowerBound = displayDay.addingTimeInterval(-86_400)
+        guard var cursor = due > lowerBound ? due : RepeatEngine.nextOccurrence(for: r, from: due, now: lowerBound) else {
+            return nil
+        }
+        var count = 0
+        while count < 1500 {
+            count += 1
+            guard let cursorDay = displayDate(cursor) else { return nil }
+            if cursorDay == displayDay { return cursor }
+            if cursorDay >= endDay { return nil }
+            guard let next = RepeatEngine.nextOccurrence(for: r, from: due, now: cursor), next > cursor else { return nil }
+            cursor = next
+        }
+        return nil
+    }
+
     /// Local day -> countdowns landing on it, for a calendar overlay.
     func countdownsByDay(from: Date, to: Date, calendar: Calendar = .current) -> [Date: [CountdownItem]] {
         var map: [Date: [CountdownItem]] = [:]
-        for item in items {
+        for item in visibleItems {
             for d in Self.occurrenceDays(of: item, from: from, to: to, calendar: calendar) {
                 map[d, default: []].append(item)
             }
@@ -200,6 +237,30 @@ final class CountdownStore: ObservableObject {
     }
 
     // MARK: - Mutations
+
+    /// Android's BirthdayImportFlow creates yearly, date-only countdowns (not calendar events).
+    /// Its duplicate guard is the localized birthday title; retaining that rule also makes a
+    /// second import after renaming a contact match Android's resulting data behavior.
+    @discardableResult
+    func importContactBirthdays(_ birthdays: [ContactBirthday]) -> Int {
+        var existingTitles = Set(items.map { $0.reminder.title.trimmingCharacters(in: .whitespacesAndNewlines) })
+        var additions: [CountdownItem] = []
+        for birthday in birthdays where !existingTitles.contains(birthday.title) {
+            var reminder = Reminder(title: birthday.title)
+            reminder.dateEnabled = true
+            reminder.timeEnabled = false
+            reminder.timeZoneId = TimeZone.current.identifier
+            let day = birthday.nextDate()
+            reminder.dueAt = Calendar.current.date(bySettingHour: 23, minute: 59, second: 0, of: day) ?? day
+            var rule = ReminderRepeatRule()
+            rule.preset = .yearly
+            reminder.repeatRule = rule
+            additions.append(CountdownItem(reminder: reminder, icon: "birthday.cake"))
+            existingTitles.insert(birthday.title)
+        }
+        for item in additions { save(item) }
+        return additions.count
+    }
 
     /// Adds or replaces a countdown. New ones land in date order among the unpinned ones.
     func save(_ item: CountdownItem) {

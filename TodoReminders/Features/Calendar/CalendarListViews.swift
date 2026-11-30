@@ -6,6 +6,7 @@ import SwiftUI
 /// title, location and time, with swipe actions and a context menu.
 struct CalendarEventRow: View {
     @EnvironmentObject private var calendarStore: CalendarStore
+    @EnvironmentObject private var timerStore: TimerStore
     @Environment(\.openURL) private var openURL
 
     let occurrence: EventOccurrence
@@ -13,6 +14,7 @@ struct CalendarEventRow: View {
     var day: Date? = nil
     var showsDate = false
     let onDelete: (EventOccurrence) -> Void
+    @State private var showingTimer = false
 
     var body: some View {
         let event = occurrence.event
@@ -63,6 +65,10 @@ struct CalendarEventRow: View {
             }
         }
         .contextMenu {
+            ShareLink(item: CalendarICSInterchange.document(name: event.title, events: [event])) {
+                Label("Share (.ics)", systemImage: "square.and.arrow.up")
+            }
+            eventTimerMenu
             if !readOnly {
                 Button { calendarStore.toggleFlag(eventId: event.id) } label: {
                     Label(event.flagged ? "Unflag" : "Flag", systemImage: event.flagged ? "flag.slash" : "flag")
@@ -77,6 +83,27 @@ struct CalendarEventRow: View {
             }
         }
         .accessibilityElement(children: .combine)
+        .linkedTimerScreen(isPresented: $showingTimer)
+    }
+
+    private var eventTimerMenu: some View {
+        let link = FeatureTimerLinks.event(occurrence, colorArgb: calendarStore.calendar(id: occurrence.event.calendarId)?.colorArgb ?? EventCalendar.personalArgb)
+        return Menu {
+            Button {
+                FeatureTimerLinks.open(link, mode: .countdown, in: timerStore)
+                showingTimer = true
+            } label: {
+                Label("Timer", systemImage: "timer")
+            }
+            Button {
+                FeatureTimerLinks.open(link, mode: .stopwatch, in: timerStore)
+                showingTimer = true
+            } label: {
+                Label("Stopwatch", systemImage: "stopwatch")
+            }
+        } label: {
+            Label("Start Timer", systemImage: "timer")
+        }
     }
 
     @ViewBuilder
@@ -151,6 +178,23 @@ struct CalendarReminderRow: View {
     }
 }
 
+/// User-created countdown occurrence shown alongside calendar events and reminders.
+struct CalendarCountdownRow: View {
+    let item: CountdownItem
+
+    var body: some View {
+        NavigationLink(value: CalendarRoute.countdown(id: item.id)) {
+            CountdownItemRow(item: item, now: Date(), height: 64)
+                .background(item.badgeColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(Color.clear)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 // MARK: - Delete confirmation
 
 /// Delete dialog for an occurrence: repeating events offer this / future / all (Android
@@ -205,6 +249,7 @@ extension View {
 struct CalendarAgendaList: View {
     @EnvironmentObject private var calendarStore: CalendarStore
     @EnvironmentObject private var reminderStore: ReminderStore
+    @EnvironmentObject private var countdownStore: CountdownStore
 
     let startDate: Date
     @Binding var sheet: CalendarSheet?
@@ -214,6 +259,7 @@ struct CalendarAgendaList: View {
         let day: Date
         var occurrences: [EventOccurrence] = []
         var reminders: [ReminderRef] = []
+        var countdowns: [CountdownItem] = []
         var id: Date { day }
     }
 
@@ -224,7 +270,7 @@ struct CalendarAgendaList: View {
                 ContentUnavailableView(
                     "No Events or Reminders",
                     systemImage: "calendar",
-                    description: Text("Events and dated reminders in the next year appear here.")
+                    description: Text("Events, dated reminders and countdowns in the next year appear here.")
                 )
                 .listRowBackground(Color.clear)
             }
@@ -232,6 +278,9 @@ struct CalendarAgendaList: View {
                 Section {
                     ForEach(section.occurrences) { occ in
                         CalendarEventRow(occurrence: occ, day: section.day) { pendingDelete = $0 }
+                    }
+                    ForEach(section.countdowns) { item in
+                        CalendarCountdownRow(item: item)
                     }
                     ForEach(section.reminders) { ref in
                         CalendarReminderRow(ref: ref, sheet: $sheet)
@@ -267,6 +316,9 @@ struct CalendarAgendaList: View {
             let day = cal.startOfDay(for: due)
             byDay[day, default: DaySection(day: day)].reminders.append(ref)
         }
+        for (day, items) in countdownStore.countdownsByDay(from: start, to: end) {
+            byDay[day, default: DaySection(day: day)].countdowns.append(contentsOf: items)
+        }
         return byDay.values.sorted { $0.day < $1.day }
     }
 }
@@ -278,7 +330,7 @@ struct CalendarSearchView: View {
     @EnvironmentObject private var calendarStore: CalendarStore
     @EnvironmentObject private var reminderStore: ReminderStore
 
-    @State private var query = ""
+    @SceneStorage("calendar.searchQuery") private var query = ""
     @State private var isPresented = true
     @State private var sheet: CalendarSheet?
     @State private var pendingDelete: EventOccurrence?
@@ -334,6 +386,8 @@ struct CalendarSearchView: View {
     }
     .environmentObject(CalendarStore(preview: true))
     .environmentObject(ReminderStore())
+    .environmentObject(CountdownStore())
+    .environmentObject(TimerStore())
 }
 
 #Preview("Search") {
@@ -342,4 +396,6 @@ struct CalendarSearchView: View {
     }
     .environmentObject(CalendarStore(preview: true))
     .environmentObject(ReminderStore())
+    .environmentObject(CountdownStore())
+    .environmentObject(TimerStore())
 }

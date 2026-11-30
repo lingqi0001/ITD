@@ -1,0 +1,316 @@
+import Foundation
+
+/// Android's todo-backup format version 1. iOS-only wrappers are deliberately absent at the wire boundary.
+struct TodoBackupEnvelope: Codable, Equatable {
+    var sourceId: String
+    var exportedAt: String
+    var data: TodoBackupData
+    var mediaIncluded: Bool = false
+    var repairedIds: Int = 0
+
+    init(sourceId: String, exportedAt: Date = Date(), data: TodoBackupData, mediaIncluded: Bool = false) {
+        self.sourceId = sourceId
+        self.exportedAt = BackupJSONCodec.iso(exportedAt)
+        self.data = data
+        self.mediaIncluded = mediaIncluded
+    }
+
+    enum CodingKeys: String, CodingKey { case format, formatVersion, sourceId, exportedAt, mediaIncluded, data }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        guard try c.decode(String.self, forKey: .format) == "todo-backup" else { throw BackupError("Unsupported backup format") }
+        guard try c.decode(Int.self, forKey: .formatVersion) == 1 else { throw BackupError("Unsupported backup version") }
+        sourceId = try c.decode(String.self, forKey: .sourceId)
+        exportedAt = try c.decode(String.self, forKey: .exportedAt)
+        guard !sourceId.isEmpty, sourceId.count <= 200, BackupJSONCodec.parseISO(exportedAt) != nil else { throw BackupError("Invalid backup metadata") }
+        mediaIncluded = try c.decode(Bool.self, forKey: .mediaIncluded)
+        data = try c.decode(TodoBackupData.self, forKey: .data)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode("todo-backup", forKey: .format)
+        try c.encode(1, forKey: .formatVersion)
+        try c.encode(sourceId, forKey: .sourceId)
+        try c.encode(exportedAt, forKey: .exportedAt)
+        try c.encode(mediaIncluded, forKey: .mediaIncluded)
+        try c.encode(data, forKey: .data)
+    }
+}
+
+struct BackupPreferenceEntry: Codable, Equatable {
+    var key: String
+    var type: String
+    var value: String
+}
+
+struct BackupPreferenceGroup: Codable, Equatable {
+    var name: String
+    var entries: [BackupPreferenceEntry]
+}
+
+struct BackupCountdown: Codable, Equatable {
+    var reminder: Reminder
+    var description: String
+    var pinned: Bool
+    var icon: String
+    var color: Int32?
+    var imagePath: String?
+
+    init(_ item: CountdownItem) {
+        reminder = item.reminder
+        description = item.descriptionText
+        pinned = item.pinned
+        icon = item.icon
+        color = item.colorArgb.map { Int32(bitPattern: $0) }
+        imagePath = item.imagePath
+    }
+
+    var item: CountdownItem {
+        CountdownItem(reminder: reminder, descriptionText: description, pinned: pinned, icon: icon,
+                      colorArgb: color.map { UInt32(bitPattern: $0) }, imagePath: imagePath)
+    }
+}
+
+/// Flattened Android ListTemplate schema.
+struct AndroidBackupTemplate: Codable, Equatable {
+    var id: String
+    var name: String
+    var color: Int32
+    var icon: String
+    var reminders: [Reminder]
+    var sections: [ListSection]
+
+    init(_ template: ListTemplate) {
+        id = template.id
+        name = template.snapshot.name
+        color = Int32(bitPattern: template.snapshot.colorArgb)
+        icon = template.snapshot.icon
+        reminders = template.snapshot.reminders
+        sections = template.snapshot.sections
+    }
+
+    var template: ListTemplate {
+        var list = ReminderList(id: UUID().uuidString, name: name, colorArgb: UInt32(bitPattern: color), icon: icon)
+        list.reminders = reminders
+        list.sections = sections
+        list.listType = "standard"
+        return ListTemplate(id: id, snapshot: list)
+    }
+}
+
+/// Lists in a backup use colorArgb and count; the live iOS store uses color and a computed count.
+struct AndroidBackupList: Codable, Equatable {
+    var list: ReminderList
+    var colorArgb: Int32
+    var count: Int
+
+    init(_ list: ReminderList) {
+        self.list = list
+        colorArgb = Int32(bitPattern: list.colorArgb)
+        count = list.reminders.filter { !$0.completed }.count
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, colorArgb, icon, count, reminders, sections, columns, showCompleted,
+             othersCollapsed, sort, ascending, isGroup, parentGroupId, templateId, listType, smartFilters
+    }
+
+    static let allCases: [CodingKeys] = [.id, .name, .colorArgb, .icon, .count, .reminders, .sections, .columns,
+        .showCompleted, .othersCollapsed, .sort, .ascending, .isGroup, .parentGroupId, .templateId, .listType, .smartFilters]
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        var map: [String: BackupJSON] = [:]
+        for key in CodingKeys.allCases {
+            if key == .colorArgb { map["colorArgb"] = .int(Int64(try c.decode(Int32.self, forKey: key))) }
+            else if key == .count { _ = try c.decode(Int.self, forKey: key) }
+            else { map[key.rawValue] = try c.decode(BackupJSON.self, forKey: key) }
+        }
+        list = try BackupJSONCodec.decode(.object(map), as: ReminderList.self)
+        colorArgb = try c.decode(Int32.self, forKey: .colorArgb)
+        count = try c.decode(Int.self, forKey: .count)
+        if count < 0 { throw BackupError("Invalid list count") }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        let json = try BackupJSONCodec.object(list).object ?? [:]
+        var map = json
+        map["color"] = nil
+        map["colorArgb"] = .int(Int64(colorArgb))
+        map["count"] = .int(Int64(count))
+        try BackupJSON.object(map).encode(to: encoder)
+    }
+}
+
+struct TodoBackupData: Codable, Equatable {
+    var lists: [AndroidBackupList]
+    var pinnedListIds: [String]
+    var smartListPreferences: [SmartListPreference]
+    var templates: [AndroidBackupTemplate]
+    var recentlyDeleted: [DeletedReminder]
+    var tagCatalog: [String]
+    var todaySectionOrder: [String]
+    var groceryPreferences: [GroceryPreference]
+    var calendars: [EventCalendar]
+    var events: [CalendarEvent]
+    var countdowns: [BackupCountdown]
+    var timeLogs: [TimeLogEntry]
+    var deletedEvents: [BackupJSON]
+    var courses: BackupJSON
+    var intervals: [IntervalSequence]
+    var timerShortcuts: [TimerPreset]
+    var deletedCountdowns: [BackupJSON]
+    var preferences: [BackupPreferenceGroup]
+
+    init(reminders: TodoDataSnapshot, calendars: [EventCalendar] = [], events: [CalendarEvent] = [],
+         countdowns: [CountdownItem] = [], timeLogs: [TimeLogEntry] = [], intervals: [IntervalSequence] = [],
+         timerShortcuts: [TimerPreset] = [], deletedEvents: [BackupJSON] = [], courses: BackupJSON = .object([:]),
+         deletedCountdowns: [BackupJSON] = [], preferences: [BackupPreferenceGroup] = []) {
+        lists = reminders.lists.map(AndroidBackupList.init)
+        pinnedListIds = reminders.pinnedListIds
+        smartListPreferences = reminders.smartListPreferences
+        templates = reminders.templates.map(AndroidBackupTemplate.init)
+        recentlyDeleted = reminders.recentlyDeleted
+        tagCatalog = reminders.tagCatalog
+        todaySectionOrder = reminders.todaySectionOrder.isEmpty ? ["Morning", "Afternoon", "Tonight"] : reminders.todaySectionOrder
+        groceryPreferences = reminders.groceryPreferences
+        self.calendars = calendars
+        self.events = events
+        self.countdowns = countdowns.map(BackupCountdown.init)
+        self.timeLogs = timeLogs
+        self.deletedEvents = .array(deletedEvents)
+        self.courses = courses
+        self.intervals = intervals
+        self.timerShortcuts = timerShortcuts
+        self.deletedCountdowns = .array(deletedCountdowns)
+        self.preferences = preferences
+    }
+
+    var reminderSnapshot: TodoDataSnapshot {
+        TodoDataSnapshot(lists: lists.map(\.list), recentlyDeleted: recentlyDeleted,
+                         templates: templates.map(\.template), groceryPreferences: groceryPreferences,
+                         pinnedListIds: pinnedListIds, smartListPreferences: smartListPreferences,
+                         tagCatalog: tagCatalog, todaySectionOrder: todaySectionOrder, mergeMap: [])
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case lists, pinnedListIds, smartListPreferences, templates, recentlyDeleted, tagCatalog,
+             todaySectionOrder, groceryPreferences, calendars, events, countdowns, timeLogs,
+             deletedEvents, courses, intervals, timerShortcuts, deletedCountdowns, preferences
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        lists = try c.decodeIfPresent([AndroidBackupList].self, forKey: .lists) ?? []
+        pinnedListIds = try c.decodeIfPresent([String].self, forKey: .pinnedListIds) ?? []
+        smartListPreferences = try c.decodeIfPresent([SmartListPreference].self, forKey: .smartListPreferences) ?? []
+        templates = try c.decodeIfPresent([AndroidBackupTemplate].self, forKey: .templates) ?? []
+        recentlyDeleted = try c.decodeIfPresent([DeletedReminder].self, forKey: .recentlyDeleted) ?? []
+        tagCatalog = try c.decodeIfPresent([String].self, forKey: .tagCatalog) ?? []
+        todaySectionOrder = try c.decodeIfPresent([String].self, forKey: .todaySectionOrder) ?? ["Morning", "Afternoon", "Tonight"]
+        groceryPreferences = try c.decodeIfPresent([GroceryPreference].self, forKey: .groceryPreferences) ?? []
+        calendars = try c.decodeIfPresent([EventCalendar].self, forKey: .calendars) ?? []
+        events = try c.decodeIfPresent([CalendarEvent].self, forKey: .events) ?? []
+        countdowns = try c.decodeIfPresent([BackupCountdown].self, forKey: .countdowns) ?? []
+        timeLogs = try c.decodeIfPresent([TimeLogEntry].self, forKey: .timeLogs) ?? []
+        deletedEvents = try c.decodeIfPresent(BackupJSON.self, forKey: .deletedEvents) ?? .array([])
+        courses = try c.decodeIfPresent(BackupJSON.self, forKey: .courses) ?? .object([:])
+        intervals = try c.decodeIfPresent([IntervalSequence].self, forKey: .intervals) ?? []
+        timerShortcuts = try c.decodeIfPresent([TimerPreset].self, forKey: .timerShortcuts) ?? []
+        deletedCountdowns = try c.decodeIfPresent(BackupJSON.self, forKey: .deletedCountdowns) ?? .array([])
+        preferences = try c.decodeIfPresent([BackupPreferenceGroup].self, forKey: .preferences) ?? []
+    }
+}
+
+enum TodoBackupCodec {
+    static let maxBytes = 10 * 1024 * 1024
+
+    static func encode(_ data: TodoBackupData, sourceId: String, includeMedia: Bool = false) throws -> Data {
+        var clean = data
+        if !includeMedia {
+            clean.lists = clean.lists.map { item in var v = item; v.list = stripMedia(v.list); return v }
+            clean.templates = clean.templates.map { item in var v = item; v.reminders = v.reminders.map(stripMedia); return v }
+            clean.recentlyDeleted = clean.recentlyDeleted.map { item in var v = item; v.reminder = stripMedia(v.reminder); return v }
+            clean.events = clean.events.map { v in var e = v; e.imageUris = []; return e }
+            clean.countdowns = clean.countdowns.map { v in var c = v; c.reminder = stripMedia(c.reminder); c.imagePath = nil; return c }
+        }
+        let envelope = TodoBackupEnvelope(sourceId: sourceId, data: clean, mediaIncluded: includeMedia)
+        let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .millisecondsSince1970; encoder.outputFormatting = [.sortedKeys]
+        let data = try encoder.encode(envelope)
+        guard data.count <= maxBytes else { throw BackupError("Backup exceeds the 10 MB limit") }
+        return data
+    }
+
+    static func decode(_ data: Data) throws -> (envelope: TodoBackupEnvelope, text: String) {
+        guard data.count <= maxBytes else { throw BackupError("Backup exceeds the 10 MB limit") }
+        let decoder = BackupJSONCodec.decoder()
+        let envelope = try decoder.decode(TodoBackupEnvelope.self, from: data)
+        try validate(envelope.data)
+        return (envelope, String(decoding: data, as: UTF8.self))
+    }
+
+    static func stripMedia(_ reminder: Reminder) -> Reminder {
+        var r = reminder
+        r.imageUris = []
+        r.subtasks = r.subtasks.map { s in var copy = s; copy.details = copy.details.map(stripMedia); return copy }
+        return r
+    }
+
+    static func validate(_ data: TodoBackupData) throws {
+        guard data.lists.count <= 500, data.templates.count <= 500, data.recentlyDeleted.count <= 5_000,
+              data.tagCatalog.count <= 2_000, data.groceryPreferences.count <= 20_000,
+              data.calendars.count <= 200, data.events.count <= 20_000, data.countdowns.count <= 2_000,
+              data.timeLogs.count <= 20_000, data.intervals.count <= 2_000, data.timerShortcuts.count <= 1_000,
+              data.preferences.count <= 32 else { throw BackupError("Backup contains too many items") }
+        let listIds = Set(data.lists.map { $0.list.id })
+        let templateIds = Set(data.templates.map(\.id))
+        guard listIds.count == data.lists.count, templateIds.count == data.templates.count else { throw BackupError("Duplicate list or template identifier") }
+        guard Set(data.pinnedListIds).count == data.pinnedListIds.count else { throw BackupError("Duplicate pinned list identifier") }
+        guard Set(data.tagCatalog).count == data.tagCatalog.count else { throw BackupError("Duplicate tag") }
+        guard data.todaySectionOrder.count == 3, Set(data.todaySectionOrder) == Set(["Morning", "Afternoon", "Tonight"]) else { throw BackupError("Invalid Today section order") }
+        var activeReminderIds = Set<String>()
+        var subtaskIds = Set<String>()
+        var reminderCount = 0
+        for wrapper in data.lists {
+            let list = wrapper.list
+            guard !list.id.isEmpty, !list.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  !list.icon.isEmpty, list.sections.count <= 500 else { throw BackupError("Invalid list") }
+            guard Set(list.sections.map(\.id)).count == list.sections.count else { throw BackupError("Duplicate section identifier") }
+            if let parent = list.parentGroupId, let p = data.lists.first(where: { $0.list.id == parent })?.list {
+                guard p.isGroup, !list.isGroup else { throw BackupError("Invalid list group") }
+            } else if list.parentGroupId != nil { throw BackupError("Unknown parent group") }
+            if let template = list.templateId, !templateIds.contains(template) { throw BackupError("Unknown template") }
+            reminderCount += list.reminders.count
+            for reminder in list.reminders { try validateReminder(reminder, active: &activeReminderIds, subtasks: &subtaskIds, depth: 0) }
+        }
+        guard reminderCount <= 20_000 else { throw BackupError("Backup contains too many reminders") }
+        for template in data.templates {
+            guard !template.id.isEmpty, !template.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  template.reminders.count <= 20_000 else { throw BackupError("Invalid template") }
+            for reminder in template.reminders { try validateReminder(reminder, active: &activeReminderIds, subtasks: &subtaskIds, depth: 0) }
+        }
+        for deleted in data.recentlyDeleted { try validateReminder(deleted.reminder, active: &activeReminderIds, subtasks: &subtaskIds, depth: 0) }
+        for countdown in data.countdowns { try validateReminder(countdown.reminder, active: &activeReminderIds, subtasks: &subtaskIds, depth: 0) }
+        let calendarIds = Set(data.calendars.map(\.id))
+        guard calendarIds.count == data.calendars.count else { throw BackupError("Duplicate calendar identifier") }
+        guard data.events.allSatisfy({ calendarIds.contains($0.calendarId) }) else { throw BackupError("Event references an unknown calendar") }
+        guard Set(data.timeLogs.map(\.id)).count == data.timeLogs.count, data.timeLogs.allSatisfy({ $0.activeMs >= 0 }) else { throw BackupError("Invalid time logs") }
+    }
+
+    private static func validateReminder(_ r: Reminder, active: inout Set<String>, subtasks: inout Set<String>, depth: Int) throws {
+        guard depth <= 6, !r.id.isEmpty, r.title.count <= 2_000, r.notes.count <= 20_000,
+              r.url.count <= 8_192, (0...3).contains(r.priority), r.tags.count <= 100,
+              Set(r.tags).count == r.tags.count, r.subtasks.count <= 200 else { throw BackupError("Invalid reminder") }
+        if let zone = r.timeZoneId, TimeZone(identifier: zone) == nil { throw BackupError("Unknown time zone") }
+        if depth == 0 {
+            guard active.insert(r.id).inserted else { throw BackupError("Duplicate reminder identifier") }
+        }
+        for subtask in r.subtasks {
+            guard !subtask.id.isEmpty, !subtask.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  subtaskIds.insert(subtask.id).inserted else { throw BackupError("Invalid or duplicate subtask") }
+            if let detail = subtask.details { try validateReminder(detail, active: &active, subtasks: &subtaskIds, depth: depth + 1) }
+        }
+    }
+}

@@ -1,9 +1,10 @@
 import SwiftUI
 
 /// Navigation destinations inside the calendar tab.
-enum CalendarRoute: Hashable {
+enum CalendarRoute: Codable, Hashable {
     case day(Date)
     case event(id: String, occurrenceStart: Date)
+    case countdown(id: String)
     case search
 }
 
@@ -14,6 +15,7 @@ enum CalendarSheet: Identifiable {
     case editReminder(id: String)
     case newReminder
     case calendars
+    case importBirthdays
 
     var id: String {
         switch self {
@@ -22,6 +24,7 @@ enum CalendarSheet: Identifiable {
         case .editReminder(let id): "reminder-\(id)"
         case .newReminder: "new-reminder"
         case .calendars: "calendars"
+        case .importBirthdays: "import-birthdays"
         }
     }
 }
@@ -43,6 +46,8 @@ struct CalendarSheetHost: ViewModifier {
                 ReminderEditorView(mode: .new(listId: nil, preset: nil))
             case .calendars:
                 CalendarManagerSheet()
+            case .importBirthdays:
+                CalendarBirthdayImportView()
             }
         }
     }

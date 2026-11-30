@@ -12,6 +12,13 @@ struct CalendarManagerSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var adding: AddKind?
     @State private var editingId: String?
+    @State private var importingFile = false
+    @State private var exportingFile = false
+    @State private var importMessage: String?
+
+    private var exportDocumentValue: CalendarICSDocument {
+        CalendarICSInterchange.document(name: String(localized: "Calendar"), events: calendarStore.events)
+    }
 
     var body: some View {
         let local = calendarStore.calendars.filter { !$0.isSubscription }
@@ -45,13 +52,49 @@ struct CalendarManagerSheet: View {
                 }
                 ToolbarItem(placement: .bottomBar) {
                     Menu {
+                        Button { importingFile = true } label: { Label("Import .ics File", systemImage: "square.and.arrow.down") }
+                        ShareLink(item: exportDocumentValue) {
+                            Label("Share Calendar (.ics)", systemImage: "square.and.arrow.up")
+                        }
+                        Button {
+                            exportingFile = true
+                        } label: {
+                            Label("Export Calendar (.ics)", systemImage: "square.and.arrow.down")
+                        }
+                        Divider()
                         Button { adding = .calendar } label: { Label("Add Calendar", systemImage: "calendar.badge.plus") }
                         Button { adding = .subscription } label: { Label("Add Subscription Calendar", systemImage: "link") }
                         Button { adding = .holiday } label: { Label("Add Holiday Calendar", systemImage: "globe") }
                     } label: {
-                        Text("Add Calendar")
+                        Text("Import, Export & Add")
                     }
                 }
+            }
+            .fileImporter(isPresented: $importingFile, allowedContentTypes: [CalendarICSInterchange.fileType, .plainText, .data]) { result in
+                switch result {
+                case .success(let url):
+                    let access = url.startAccessingSecurityScopedResource()
+                    defer { if access { url.stopAccessingSecurityScopedResource() } }
+                    do {
+                        let data = try Data(contentsOf: url)
+                        let imported = calendarStore.importICS(data)
+                        importMessage = imported.added == 0 && imported.updated == 0
+                            ? String(localized: "No events found in this file")
+                            : String(localized: "Imported \(imported.added) new, updated \(imported.updated)")
+                    } catch {
+                        importMessage = error.localizedDescription
+                    }
+                case .failure(let error):
+                    importMessage = error.localizedDescription
+                }
+            }
+            .fileExporter(isPresented: $exportingFile, document: exportDocumentValue,
+                          contentType: CalendarICSInterchange.fileType,
+                          defaultFilename: "calendar.ics", onCompletion: { _ in })
+            .alert("Import Calendar", isPresented: Binding(get: { importMessage != nil }, set: { if !$0 { importMessage = nil } })) {
+                Button("OK", role: .cancel) { importMessage = nil }
+            } message: {
+                Text(importMessage ?? "")
             }
             .sheet(item: $adding) { kind in
                 switch kind {

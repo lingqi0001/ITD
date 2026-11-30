@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 
 // Interval activity editor (Android IntervalEditorSheet / StageCard / IntervalStepGroup), built on a native Form.
 // Each stage: an optional name, steps before the loop, one or more loops (rounds + skip last rest + items) and
@@ -24,6 +25,8 @@ struct IntervalEditorView: View {
     @State private var expandedStep: String?
     @State private var confirmDiscard = false
     @State private var confirmDelete = false
+    @State private var photoItem: PhotosPickerItem?
+    @State private var loadingPhoto = false
 
     init(original: IntervalSequence, isNew: Bool, onSave: @escaping (IntervalSequence) -> Void, onDelete: @escaping () -> Void) {
         var seq = original
@@ -37,7 +40,7 @@ struct IntervalEditorView: View {
     }
 
     private var canSave: Bool {
-        !draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !draft.timeline().isEmpty
+        !draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !draft.timeline().isEmpty && !loadingPhoto
     }
 
     private var hasChanges: Bool { draft != initial }
@@ -50,6 +53,7 @@ struct IntervalEditorView: View {
                     TextField("Description", text: $draft.description, axis: .vertical)
                         .lineLimit(1...4)
                 }
+                coverSection
                 ForEach(Array(draft.stages.enumerated()), id: \.element.id) { index, stage in
                     stageSection(index: index, stage: stage)
                 }
@@ -109,6 +113,37 @@ struct IntervalEditorView: View {
             }
         }
         .interactiveDismissDisabled(hasChanges)
+        .onChange(of: photoItem) { _, item in
+            guard let item else { return }
+            Task { await loadPhoto(item) }
+        }
+    }
+
+    private var coverSection: some View {
+        Section("Cover Photo") {
+            PhotosPicker(selection: $photoItem, matching: .images) {
+                HStack(spacing: 12) {
+                    if let image = CountdownCoverStore.image(for: draft.imagePath, maxPixel: 200) {
+                        Image(uiImage: image).resizable().scaledToFill()
+                            .frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                    Text(draft.imagePath == nil ? String(localized: "Add Photo") : String(localized: "Change Photo"))
+                    Spacer()
+                    if loadingPhoto { ProgressView() }
+                }
+            }
+            if draft.imagePath != nil {
+                Button("Remove Photo", role: .destructive) { withAnimation { draft.imagePath = nil } }
+            }
+        }
+    }
+
+    private func loadPhoto(_ item: PhotosPickerItem) async {
+        loadingPhoto = true
+        defer { loadingPhoto = false; photoItem = nil }
+        guard let data = try? await item.loadTransferable(type: Data.self),
+              let path = CountdownCoverStore.save(imageData: data) else { return }
+        withAnimation { draft.imagePath = path }
     }
 
     // MARK: - Stage
@@ -250,6 +285,18 @@ struct IntervalEditorView: View {
                     }
                     .disabled(index >= count - 1)
                     Spacer()
+                    Menu("Move To") {
+                        ForEach(Array(draft.stages.enumerated()), id: \.element.id) { stageIndex, destinationStage in
+                            Menu(destinationStage.name.isEmpty ? String(localized: "Stage \(stageIndex + 1)") : destinationStage.name) {
+                                destinationButton(stageId: destinationStage.id, group: .before, label: String(localized: "Before Loops"), sourceStageId: stageId, sourceGroup: group, step: step)
+                                ForEach(Array((destinationStage.loops ?? []).enumerated()), id: \.element.id) { loopIndex, loop in
+                                    destinationButton(stageId: destinationStage.id, group: .loop(loop.id), label: String(localized: "Loop \(loopIndex + 1)"), sourceStageId: stageId, sourceGroup: group, step: step)
+                                }
+                                destinationButton(stageId: destinationStage.id, group: .after, label: String(localized: "After Loops"), sourceStageId: stageId, sourceGroup: group, step: step)
+                            }
+                        }
+                    }
+                    .disabled(draft.stages.count == 1 && availableGroups(in: stageId).count == 1)
                     Button(isLoop ? LocalizedStringKey("Outdent") : LocalizedStringKey("Indent")) {
                         moveGroup(stageId, group, step)
                     }
@@ -272,6 +319,22 @@ struct IntervalEditorView: View {
             }
             .tint(intervalLoopPurple)
         }
+    }
+
+    private func destinationButton(stageId: String, group: IntervalStepGroup, label: String,
+                                   sourceStageId: String, sourceGroup: IntervalStepGroup, step: IntervalStep) -> some View {
+        Button {
+            guard !(stageId == sourceStageId && group == sourceGroup) else { return }
+            updateSteps(sourceStageId, sourceGroup) { $0.removeAll { $0.id == step.id } }
+            updateSteps(stageId, group) { $0.append(step) }
+        } label: {
+            if stageId == sourceStageId && group == sourceGroup { Label(label, systemImage: "checkmark") } else { Text(label) }
+        }
+    }
+
+    private func availableGroups(in stageId: String) -> [IntervalStepGroup] {
+        guard let stage = draft.stages.first(where: { $0.id == stageId }) else { return [] }
+        return [.before] + (stage.loops ?? []).map { .loop($0.id) } + [.after]
     }
 
     private func addStepMenu(stageId: String, group: IntervalStepGroup, nested: Bool) -> some View {

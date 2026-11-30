@@ -9,9 +9,51 @@ struct DeletedReminder: Codable, Identifiable {
     var id: String { reminder.id }
 }
 
+/// Persistent idempotency record used by conservative file-import merge.
+struct ImportMergeMapEntry: Codable, Equatable, Identifiable {
+    var id: String = UUID().uuidString
+    var sourceId: String
+    var kind: String
+    var sourceEntityId: String
+    var digest: String
+    var localId: String
+    var localDigest: String
+    var createdAt: Date
+
+    init(id: String = UUID().uuidString, sourceId: String, kind: String, sourceEntityId: String, digest: String, localId: String, localDigest: String, createdAt: Date = Date()) {
+        self.id = id; self.sourceId = sourceId; self.kind = kind; self.sourceEntityId = sourceEntityId
+        self.digest = digest; self.localId = localId; self.localDigest = localDigest; self.createdAt = createdAt
+    }
+}
+
 struct ListTemplate: Codable, Identifiable {
     var id: String = UUID().uuidString
     var snapshot: ReminderList
+}
+
+/// Per-list manual grocery placement, matching Android's `GroceryPreference` backup data.
+struct GroceryPreference: Codable, Hashable {
+    var listId: String
+    var normalizedItem: String
+    var categoryId: String
+}
+
+/// Complete transactional reminder-domain snapshot used by backup, import and cloud sync.
+struct TodoDataSnapshot: Codable, Equatable {
+    var lists: [ReminderList]
+    var recentlyDeleted: [DeletedReminder]
+    var templates: [ListTemplate]
+    var groceryPreferences: [GroceryPreference]
+    var pinnedListIds: [String]
+    var smartListPreferences: [SmartListPreference]
+    var tagCatalog: [String]
+    var todaySectionOrder: [String]
+    var mergeMap: [ImportMergeMapEntry]
+}
+
+/// Kept in payload order so manual Recently Deleted ordering survives relaunch.
+struct RecentlyDeletedOrder: Codable, Equatable {
+    var ids: [String]
 }
 
 @MainActor
@@ -19,6 +61,13 @@ final class ReminderStore: ObservableObject {
     @Published private(set) var lists: [ReminderList] = []
     @Published private(set) var recentlyDeleted: [DeletedReminder] = []
     @Published private(set) var templates: [ListTemplate] = []
+    @Published private(set) var pinnedListIds: [String] = []
+    @Published private(set) var smartListPreferences: [SmartListPreference] = []
+    @Published private(set) var tagCatalog: [String] = []
+    @Published private(set) var todaySectionOrder: [String] = []
+    @Published private(set) var mergeMap: [ImportMergeMapEntry] = []
+    @Published private(set) var revision: UInt64 = 0
+    private var groceryPreferences: [GroceryPreference] = []
 
     private let fileURL: URL
 
@@ -89,7 +138,140 @@ final class ReminderStore: ObservableObject {
     }
 
     var allTags: [String] {
-        Array(Set(reminderLists.flatMap { $0.reminders.flatMap(\.tags) })).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        var seen: Set<String> = []
+        return (tagCatalog + reminderLists.flatMap { $0.reminders.flatMap(\.tags) }).sorted {
+            $0.localizedCaseInsensitiveCompare($1) == .orderedAscending
+        }.filter { tag in
+            guard !tag.isEmpty else { return false }
+            return seen.insert(tag.lowercased()).inserted
+        }
+    }
+
+    func reminders(tag: String) -> [ReminderRef] {
+        reminderLists.flatMap { list in
+            list.reminders.filter { $0.tags.contains { $0.caseInsensitiveCompare(tag) == .orderedSame } }
+                .map { ReminderRef(listId: list.id, reminder: $0) }
+        }
+    }
+
+    var orderedSmartLists: [SmartListKind] {
+        let preferred = smartListPreferences.compactMap { SmartListKind(rawValue: $0.id) }
+        let order = preferred + SmartListKind.defaultOrder.filter { kind in !preferred.contains(kind) }
+        return order
+    }
+
+    func isSmartListVisible(_ kind: SmartListKind) -> Bool {
+        smartListPreferences.first { $0.id == kind.rawValue }?.isVisible ?? true
+    }
+
+    func setSmartListVisible(_ kind: SmartListKind, visible: Bool) {
+        if let i = smartListPreferences.firstIndex(where: { $0.id == kind.rawValue }) {
+            smartListPreferences[i].isVisible = visible
+        } else {
+            smartListPreferences.append(SmartListPreference(id: kind.rawValue, isVisible: visible))
+        }
+        persist()
+    }
+
+    func reorderSmartLists(_ ids: [String]) {
+        var result: [SmartListPreference] = []
+        for id in ids {
+            result.append(smartListPreferences.first { $0.id == id } ?? SmartListPreference(id: id, isVisible: true))
+        }
+        for id in SmartListKind.defaultOrder.map(\.rawValue) where !ids.contains(id) { result.append(pref(for: id)) }
+        for pref in smartListPreferences where !result.contains(where: { $0.id == pref.id }) { result.append(pref) }
+        smartListPreferences = result
+        persist()
+    }
+
+    private func pref(for id: String) -> SmartListPreference {
+        smartListPreferences.first { $0.id == id } ?? SmartListPreference(id: id, isVisible: true)
+    }
+
+    func togglePinned(_ listId: String) {
+        guard list(id: listId)?.isGroup == false else { return }
+        if pinnedListIds.contains(listId) { pinnedListIds.removeAll { $0 == listId } }
+        else { pinnedListIds.append(listId) }
+        persist()
+    }
+
+    /// Renames one tag everywhere, including nested subtasks, templates, trash and smart filters.
+    func renameTag(_ oldName: String, to newName: String) {
+        let old = oldName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let new = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !old.isEmpty else { return }
+        guard !new.isEmpty else { deleteTag(old); return }
+        lists = lists.map { mutateTags(in: $0, from: old, to: new) }
+        templates = templates.map { template in
+            var copy = template
+            copy.snapshot = mutateTags(in: copy.snapshot, from: old, to: new)
+            return copy
+        }
+        recentlyDeleted = recentlyDeleted.map { item in
+            var copy = item
+            copy.reminder = renameReminderTags(copy.reminder, from: old, to: new)
+            return copy
+        }
+        tagCatalog = tagCatalog.map { $0.caseInsensitiveCompare(old) == .orderedSame ? new : $0 }
+        refreshTagCatalog()
+        persist()
+    }
+
+    /// Deletes a tag from the catalog and every saved entity.
+    func deleteTag(_ name: String) {
+        let target = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !target.isEmpty else { return }
+        lists = lists.map { mutateTags(in: $0, from: target, to: nil) }
+        templates = templates.map { template in
+            var copy = template
+            copy.snapshot = mutateTags(in: copy.snapshot, from: target, to: nil)
+            return copy
+        }
+        recentlyDeleted = recentlyDeleted.map { item in
+            var copy = item
+            copy.reminder = renameReminderTags(copy.reminder, from: target, to: nil)
+            return copy
+        }
+        tagCatalog.removeAll { $0.caseInsensitiveCompare(target) == .orderedSame }
+        refreshTagCatalog()
+        persist()
+    }
+
+    private func mutateTags(in list: ReminderList, from old: String, to new: String?) -> ReminderList {
+        var result = list
+        result.reminders = result.reminders.map { renameReminderTags($0, from: old, to: new) }
+        if var filters = result.smartFilters {
+            filters.includedTags = (filters.includedTags ?? []).compactMap { tag in
+                guard tag.caseInsensitiveCompare(old) != .orderedSame else { return new }
+                return tag
+            }
+            filters.excludedTags = (filters.excludedTags ?? []).compactMap { tag in
+                guard tag.caseInsensitiveCompare(old) != .orderedSame else { return new }
+                return tag
+            }
+            result.smartFilters = filters
+        }
+        return result
+    }
+
+    private func renameReminderTags(_ reminder: Reminder, from old: String, to new: String?) -> Reminder {
+        var result = reminder
+        result.tags = result.tags.compactMap { tag in
+            guard tag.caseInsensitiveCompare(old) == .orderedSame else { return tag }
+            return new
+        }
+        result.subtasks = result.subtasks.map { subtask in
+            var copy = subtask
+            if var detail = copy.details { copy.details = renameReminderTags(detail, from: old, to: new) }
+            return copy
+        }
+        return result
+    }
+
+    private func refreshTagCatalog() {
+        let values = tagCatalog + lists.flatMap { $0.reminders.flatMap(\.tags) }
+        var seen = Set<String>()
+        tagCatalog = values.filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
     }
 
     // MARK: - Lists
@@ -229,7 +411,7 @@ final class ReminderStore: ObservableObject {
         guard let target = list(id: listId), !target.isGroup, !target.isSmartList else { return }
         var saved = reminder
         mutateList(listId) { list in
-            saved = preparedGroceryReminder(saved, replacing: nil, in: &list)
+            saved = preparedGroceryReminder(saved, replacing: nil, listId: listId, in: &list)
             list.reminders.append(saved)
         }
         NotificationScheduler.shared.schedule(saved)
@@ -238,38 +420,50 @@ final class ReminderStore: ObservableObject {
     /// Replaces a reminder; if `listId` differs from its current list it is moved.
     func updateReminder(_ reminder: Reminder, in listId: String) {
         guard let targetIndex = lists.firstIndex(where: { $0.id == listId && !$0.isGroup && !$0.isSmartList }) else { return }
+        var saved = reminder
         let currentListId = self.reminder(id: reminder.id)?.listId
         if let currentListId, currentListId != listId {
             guard let sourceIndex = lists.firstIndex(where: { $0.id == currentListId }) else { return }
             var moved = reminder
             if !lists[targetIndex].sections.contains(where: { $0.id == moved.sectionId }) { moved.sectionId = nil }
-            moved = preparedGroceryReminder(moved, replacing: nil, in: &lists[targetIndex])
+            moved = preparedGroceryReminder(moved, replacing: nil, listId: listId, in: &lists[targetIndex])
             lists[sourceIndex].reminders.removeAll { $0.id == reminder.id }
             lists[targetIndex].reminders.append(moved)
+            saved = moved
             persist()
         } else {
             mutateList(listId) { l in
                 if let i = l.reminders.firstIndex(where: { $0.id == reminder.id }) {
-                    l.reminders[i] = preparedGroceryReminder(reminder, replacing: l.reminders[i], in: &l)
+                    let old = l.reminders[i]
+                    saved = preparedGroceryReminder(reminder, replacing: old, listId: listId, in: &l)
+                    l.reminders[i] = saved
                 } else {
-                    l.reminders.append(preparedGroceryReminder(reminder, replacing: nil, in: &l))
+                    saved = preparedGroceryReminder(reminder, replacing: nil, listId: listId, in: &l)
+                    l.reminders.append(saved)
                 }
             }
         }
-        NotificationScheduler.shared.schedule(reminder)
+        NotificationScheduler.shared.schedule(saved)
     }
 
     /// Adds or selects a grocery section before persisting an item.  A section
     /// selected manually is respected, whereas a fresh item and a renamed
     /// auto-categorized item follow the same classification path as Android.
-    private func preparedGroceryReminder(_ reminder: Reminder, replacing old: Reminder?, in list: inout ReminderList) -> Reminder {
+    private func preparedGroceryReminder(_ reminder: Reminder, replacing old: Reminder?, listId: String, in list: inout ReminderList) -> Reminder {
         guard list.listType == "grocery" else { return reminder }
         var result = reminder
         let sectionChanged = old.map { $0.sectionId != result.sectionId } ?? false
-        if sectionChanged { result.isManualCategory = true; return result }
+        if sectionChanged {
+            recordManualSectionMove(listId: listId, title: result.title, sectionId: result.sectionId, in: list)
+            result.isManualCategory = true
+            return result
+        }
         guard old == nil || (old?.title != result.title && old?.isManualCategory == false) else { return result }
         if result.sectionId != nil && old == nil { result.isManualCategory = true; return result }
-        let category = GroceryCategorizer.category(for: result.title)
+        let category = GroceryCategorizer.category(
+            for: result.title,
+            preferredCategory: groceryPreference(listId: listId, title: result.title)
+        )
         let section: ListSection
         if let existing = list.sections.first(where: { GroceryCategory.from(sectionTitle: $0.title) == category }) {
             section = existing
@@ -283,24 +477,19 @@ final class ReminderStore: ObservableObject {
         return result
     }
 
-    /// Toggles completion. A repeating dated reminder rolls forward to its next occurrence
-    /// instead of completing (same as Android completeReminder()).
-    func toggleCompleted(_ reminderId: String) {
-        guard let ref = reminder(id: reminderId) else { return }
-        var r = ref.reminder
-        if r.completed {
-            r.completed = false
-            r.completedAt = nil
-        } else if let rule = r.repeatRule, rule.isActive, r.dateEnabled, let due = r.dueAt,
-                  let next = RepeatEngine.nextOccurrence(for: r, from: due) {
-            r.dueAt = next
-            r.completed = false
-            r.completedAt = nil
-        } else {
-            r.completed = true
-            r.completedAt = Date()
-        }
-        updateReminder(r, in: ref.listId)
+    private func groceryPreference(listId: String, title: String) -> GroceryCategory? {
+        let normalized = GroceryCategorizer.normalizeForLookup(title)
+        guard !normalized.isEmpty else { return nil }
+        return groceryPreferences.last(where: { $0.listId == listId && $0.normalizedItem == normalized })
+            .map { GroceryCategory.from(id: $0.categoryId) }
+    }
+
+    private func recordManualSectionMove(listId: String, title: String, sectionId: String?, in list: ReminderList) {
+        let normalized = GroceryCategorizer.normalizeForLookup(title)
+        guard !normalized.isEmpty else { return }
+        let category = GroceryCategory.from(sectionTitle: list.sections.first(where: { $0.id == sectionId })?.title) ?? .other
+        groceryPreferences.removeAll { $0.listId == listId && $0.normalizedItem == normalized }
+        groceryPreferences.append(GroceryPreference(listId: listId, normalizedItem: normalized, categoryId: category.rawValue))
     }
 
     func toggleFlag(_ reminderId: String) {
@@ -308,6 +497,37 @@ final class ReminderStore: ObservableObject {
         var r = ref.reminder
         r.flagged.toggle()
         updateReminder(r, in: ref.listId)
+    }
+
+    /// Completes either a top-level reminder or an independently notified subtask.
+    func toggleCompleted(_ reminderId: String) {
+        if let parent = reminder(id: reminderId) {
+            var r = parent.reminder
+            if r.completed {
+                r.completed = false
+                r.completedAt = nil
+            } else if let rule = r.repeatRule, rule.isActive, r.dateEnabled, let due = r.dueAt,
+                      let next = RepeatEngine.nextOccurrence(for: r, from: due) {
+                r.dueAt = next
+                r.completed = false
+                r.completedAt = nil
+            } else {
+                r.completed = true
+                r.completedAt = Date()
+            }
+            updateReminder(r, in: parent.listId)
+            return
+        }
+        for list in lists where !list.isGroup && !list.isSmartList {
+            for parentIndex in list.reminders.indices where list.reminders[parentIndex].subtasks.contains(where: { $0.id == reminderId }) {
+                var parent = list.reminders[parentIndex]
+                if let index = parent.subtasks.firstIndex(where: { $0.id == reminderId }) {
+                    parent.subtasks[index].completed.toggle()
+                    updateReminder(parent, in: list.id)
+                }
+                return
+            }
+        }
     }
 
     func deleteReminder(_ reminderId: String) {
@@ -333,29 +553,38 @@ final class ReminderStore: ObservableObject {
         NotificationScheduler.shared.cancel(Array(ids))
     }
 
-    func restoreDeleted(_ id: String) {
-        guard let deleted = recentlyDeleted.first(where: { $0.id == id }),
-              reminder(id: id) == nil else { return }
-        var destination = deleted.originalListId.flatMap { original in
-            lists.firstIndex(where: { $0.id == original && !$0.isGroup && !$0.isSmartList })
+    @discardableResult
+    func restoreDeleted(_ ids: [String], to listId: String? = nil) -> [String] {
+        let wanted = Set(ids)
+        var restoredIds: [String] = []
+        for item in recentlyDeleted where wanted.contains(item.id) && reminder(id: item.id) == nil {
+            let destinationId = listId ?? item.originalListId ?? "reminders"
+            let destination: Int
+            if let existing = lists.firstIndex(where: { $0.id == destinationId && !$0.isGroup && !$0.isSmartList }) {
+                destination = existing
+            } else if let fallback = lists.firstIndex(where: { !$0.isGroup && !$0.isSmartList }) {
+                destination = fallback
+            } else {
+                lists.append(ReminderList(name: String(localized: "Reminders")))
+                destination = lists.indices.last!
+            }
+            var restored = item.reminder
+            if !lists[destination].sections.contains(where: { $0.id == restored.sectionId }) { restored.sectionId = nil }
+            lists[destination].reminders.append(restored)
+            restoredIds.append(restored.id)
         }
-        if destination == nil {
-            destination = lists.firstIndex(where: { $0.id == "reminders" && !$0.isGroup && !$0.isSmartList })
-                ?? lists.firstIndex(where: { !$0.isGroup && !$0.isSmartList })
+        recentlyDeleted.removeAll { restoredIds.contains($0.id) }
+        if !restoredIds.isEmpty {
+            persist()
+            for id in restoredIds { if let reminder = reminder(id: id)?.reminder { NotificationScheduler.shared.schedule(reminder) } }
         }
-        if destination == nil {
-            lists.append(ReminderList(name: String(localized: "Reminders")))
-            destination = lists.indices.last
-        }
-        guard let destination else { return }
-        var restored = deleted.reminder
-        if !lists[destination].sections.contains(where: { $0.id == restored.sectionId }) {
-            restored.sectionId = nil
-        }
-        lists[destination].reminders.append(restored)
-        recentlyDeleted.removeAll { $0.id == id }
+        return restoredIds
+    }
+
+    func reorderRecentlyDeleted(_ orderedIds: [String]) {
+        let byId = Dictionary(uniqueKeysWithValues: recentlyDeleted.map { ($0.id, $0) })
+        recentlyDeleted = orderedIds.compactMap { byId[$0] } + recentlyDeleted.filter { !orderedIds.contains($0.id) }
         persist()
-        NotificationScheduler.shared.schedule(restored)
     }
 
     func permanentlyDelete(_ id: String) {
@@ -382,8 +611,79 @@ final class ReminderStore: ObservableObject {
 
     func moveReminder(_ reminderId: String, toSection sectionId: String?, in listId: String) {
         mutateList(listId) { l in
-            if let i = l.reminders.firstIndex(where: { $0.id == reminderId }) { l.reminders[i].sectionId = sectionId }
+            if let i = l.reminders.firstIndex(where: { $0.id == reminderId }), l.reminders[i].sectionId != sectionId {
+                l.reminders[i].sectionId = sectionId
+                if l.listType == "grocery" {
+                    recordManualSectionMove(listId: listId, title: l.reminders[i].title, sectionId: sectionId, in: l)
+                    l.reminders[i].isManualCategory = true
+                }
+            }
         }
+    }
+
+    /// Explicit "move to suggested category" action. Clears the learned manual preference.
+    func moveGroceryReminderToSuggested(_ reminderId: String, in listId: String) {
+        mutateList(listId) { list in
+            guard list.isGrocery, let index = list.reminders.firstIndex(where: { $0.id == reminderId }) else { return }
+            let title = list.reminders[index].title
+            let normalized = GroceryCategorizer.normalizeForLookup(title)
+            groceryPreferences.removeAll { $0.listId == listId && $0.normalizedItem == normalized }
+            let category = GroceryCategorizer.category(for: title, preferredCategory: nil)
+            let section: ListSection
+            if let existing = list.sections.first(where: { GroceryCategory.from(sectionTitle: $0.title) == category }) {
+                section = existing
+            } else {
+                section = ListSection(title: category.title)
+                list.sections.append(section)
+            }
+            list.reminders[index].sectionId = section.id
+            list.reminders[index].isManualCategory = false
+        }
+    }
+
+    // MARK: - Transactional persistence
+
+    func snapshot() -> TodoDataSnapshot {
+        TodoDataSnapshot(lists: lists, recentlyDeleted: recentlyDeleted, templates: templates,
+                         groceryPreferences: groceryPreferences, pinnedListIds: pinnedListIds,
+                         smartListPreferences: smartListPreferences, tagCatalog: tagCatalog,
+                         todaySectionOrder: todaySectionOrder, mergeMap: mergeMap)
+    }
+
+    /// Returns an undo token. Import failures restore both the snapshot and scheduled alarms.
+    @discardableResult
+    func apply(_ snapshot: TodoDataSnapshot) -> UInt64 {
+        do { return try applyThrowing(snapshot) }
+        catch { print("Could not apply reminders snapshot: \(error)"); return revision }
+    }
+
+    /// Synchronous, throwing variant used by transactional backup and cloud commits.
+    @discardableResult
+    func applyThrowing(_ snapshot: TodoDataSnapshot) throws -> UInt64 {
+        lists = snapshot.lists
+        recentlyDeleted = snapshot.recentlyDeleted.filter { $0.deletedAt > Date().addingTimeInterval(-30 * 24 * 60 * 60) }
+        templates = snapshot.templates
+        groceryPreferences = snapshot.groceryPreferences
+        pinnedListIds = snapshot.pinnedListIds
+        smartListPreferences = snapshot.smartListPreferences
+        tagCatalog = snapshot.tagCatalog
+        todaySectionOrder = snapshot.todaySectionOrder
+        mergeMap = snapshot.mergeMap
+        try persistThrowing()
+        return revision
+    }
+
+    func rollback(_ snapshot: TodoDataSnapshot, revision: UInt64? = nil) {
+        let oldRevision = self.revision
+        apply(snapshot)
+        self.revision = revision ?? oldRevision
+        rescheduleAll()
+    }
+
+    func rescheduleAll() {
+        let ids = lists.flatMap(\.reminders).map(\.id)
+        NotificationScheduler.shared.cancel(ids)
+        for list in lists { for reminder in list.reminders { NotificationScheduler.shared.schedule(reminder) } }
     }
 
     // MARK: - Persistence
@@ -399,6 +699,12 @@ final class ReminderStore: ObservableObject {
         var lists: [ReminderList]
         var recentlyDeleted: [DeletedReminder]? = nil
         var templates: [ListTemplate]? = nil
+        var groceryPreferences: [GroceryPreference]? = nil
+        var pinnedListIds: [String]? = nil
+        var smartListPreferences: [SmartListPreference]? = nil
+        var tagCatalog: [String]? = nil
+        var todaySectionOrder: [String]? = nil
+        var mergeMap: [ImportMergeMapEntry]? = nil
     }
 
     private func load() {
@@ -409,6 +715,14 @@ final class ReminderStore: ObservableObject {
             let cutoff = Date().addingTimeInterval(-30 * 24 * 60 * 60)
             recentlyDeleted = (payload.recentlyDeleted ?? []).filter { $0.deletedAt > cutoff }
             templates = payload.templates ?? []
+            groceryPreferences = payload.groceryPreferences ?? []
+            pinnedListIds = (payload.pinnedListIds ?? []).filter { id in lists.contains { $0.id == id } }
+            smartListPreferences = payload.smartListPreferences ?? []
+            tagCatalog = payload.tagCatalog ?? []
+            todaySectionOrder = payload.todaySectionOrder ?? []
+            mergeMap = payload.mergeMap ?? []
+            refreshTagCatalog()
+            rescheduleAll()
         } else {
             if FileManager.default.fileExists(atPath: fileURL.path) {
                 // Keep an unreadable payload instead of overwriting the only copy.
@@ -421,11 +735,20 @@ final class ReminderStore: ObservableObject {
     }
 
     private func persist() {
+        do { try persistThrowing() }
+        catch { print("Could not save reminders: \(error)") }
+    }
+
+    private func persistThrowing() throws {
         // Keep writes ordered so an older snapshot cannot overwrite a newer edit.
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .millisecondsSince1970
-        guard let data = try? encoder.encode(Payload(lists: lists, recentlyDeleted: recentlyDeleted, templates: templates)) else { return }
-        do { try data.write(to: fileURL, options: .atomic) }
-        catch { print("Could not save reminders: \(error)") }
+        let payload = Payload(lists: lists, recentlyDeleted: recentlyDeleted, templates: templates,
+                              groceryPreferences: groceryPreferences, pinnedListIds: pinnedListIds,
+                              smartListPreferences: smartListPreferences, tagCatalog: tagCatalog,
+                              todaySectionOrder: todaySectionOrder, mergeMap: mergeMap)
+        let data = try encoder.encode(payload)
+        try data.write(to: fileURL, options: .atomic)
+        revision &+= 1
     }
 }

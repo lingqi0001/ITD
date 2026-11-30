@@ -6,6 +6,8 @@ enum SmartListKind: String, CaseIterable, Identifiable, Hashable {
 
     var id: String { rawValue }
 
+    static let defaultOrder: [SmartListKind] = [.today, .scheduled, .all, .flagged, .urgent, .completed]
+
     var title: String {
         switch self {
         case .today: String(localized: "Today")
@@ -56,6 +58,12 @@ enum SmartListKind: String, CaseIterable, Identifiable, Hashable {
         case .completed: return r.completed
         }
     }
+}
+
+/// Visibility preference stored by Android's smart_lists_prefs.
+struct SmartListPreference: Codable, Equatable, Hashable, Identifiable {
+    var id: String
+    var isVisible: Bool
 }
 
 /// A reminder plus the list it lives in (used by smart lists and search).

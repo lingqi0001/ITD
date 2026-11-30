@@ -192,7 +192,7 @@ struct CountdownImportedItem: Identifiable, Hashable {
 }
 
 /// Where a pushed countdown detail page comes from.
-enum CountdownRoute: Hashable {
+enum CountdownRoute: Codable, Hashable {
     case own(String)
     case imported(String)
 }

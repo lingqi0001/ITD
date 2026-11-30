@@ -30,19 +30,38 @@ struct CalendarRootView: View {
 
     @EnvironmentObject private var calendarStore: CalendarStore
     @EnvironmentObject private var reminderStore: ReminderStore
+    @EnvironmentObject private var countdownStore: CountdownStore
 
     @State private var path: [CalendarRoute] = []
+    @SceneStorage("calendar.pathData") private var pathData = Data()
+    @SceneStorage("calendar.selectedDate") private var selectedDateStorage = Date().timeIntervalSince1970
     @State private var sheet: CalendarSheet?
     @SceneStorage("calendarDisplayMode") private var modeRaw = DisplayMode.month.rawValue
-    @State private var selectedDate = Calendar.current.startOfDay(for: Date())
     /// Month offset (relative to the current month) at the top of the scroll view.
     @State private var visibleMonth: Int? = 0
     @State private var scrollRequest = 0
 
+    private var selectedDate: Date {
+        get { Date(timeIntervalSince1970: selectedDateStorage) }
+        set { selectedDateStorage = newValue.timeIntervalSince1970 }
+    }
+
+    private var pathBinding: Binding<[CalendarRoute]> {
+        Binding(get: {
+            if path.isEmpty, let restored = try? JSONDecoder().decode([CalendarRoute].self, from: pathData) {
+                return restored
+            }
+            return path
+        }, set: {
+            path = $0
+            pathData = (try? JSONEncoder().encode($0)) ?? Data()
+        })
+    }
+
     private var mode: DisplayMode { DisplayMode(rawValue: modeRaw) ?? .month }
 
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack(path: pathBinding) {
             Group {
                 switch mode {
                 case .month:
@@ -52,12 +71,12 @@ struct CalendarRootView: View {
                         scrollRequest: scrollRequest
                     ) { day in
                         selectedDate = day
-                        path.append(.day(day))
+                        navigate(.day(day))
                     }
                 case .week:
                     CalendarWeekOverview(selectedDate: selectedDate) { day in
                         selectedDate = day
-                        path.append(.day(day))
+                        navigate(.day(day))
                     }
                 case .year:
                     CalendarYearOverview(selectedDate: selectedDate) { day in
@@ -78,6 +97,8 @@ struct CalendarRootView: View {
                     CalendarDayView(day: day)
                 case .event(let id, let start):
                     CalendarEventDetailView(eventId: id, occurrenceStart: start)
+                case .countdown(let id):
+                    CountdownItemDetailView(route: .own(id))
                 case .search:
                     CalendarSearchView()
                 }
@@ -88,13 +109,38 @@ struct CalendarRootView: View {
         .task { await calendarStore.refreshStaleSubscriptions() }
     }
 
+    private func navigate(_ route: CalendarRoute) {
+        pathBinding.wrappedValue.append(route)
+    }
+
+    private func movePeriod(by delta: Int) {
+        withAnimation(.snappy) {
+            switch mode {
+            case .week:
+                selectedDate = CalendarDateMath.addDays(delta * 7, to: selectedDate)
+            case .year:
+                selectedDate = CalendarDateMath.addMonths(delta * 12, to: selectedDate)
+            case .month:
+                break
+            case .list:
+                break
+            }
+        }
+    }
+
     private var title: String {
         switch mode {
         case .month:
             let month = CalendarDateMath.addMonths(visibleMonth ?? 0, to: CalendarDateMath.startOfMonth(Date()))
             return month.formatted(.dateTime.year())
         case .week:
-            return String(localized: "Week")
+            let days = CalendarDateMath.week(containing: selectedDate)
+            let start = days.first ?? selectedDate
+            let end = days.last ?? selectedDate
+            if Calendar.current.component(.year, from: start) == Calendar.current.component(.year, from: end) {
+                return "\(start.formatted(.dateTime.month(.abbreviated).day())) – \(end.formatted(.dateTime.month(.abbreviated).day()))"
+            }
+            return "\(start.formatted(.dateTime.month(.abbreviated).day().year())) – \(end.formatted(.dateTime.month(.abbreviated).day().year()))"
         case .year:
             return selectedDate.formatted(.dateTime.year())
         case .list:
@@ -110,8 +156,26 @@ struct CalendarRootView: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .topBarLeading) {
+            if mode == .week || mode == .year {
+                Button { movePeriod(by: -1) } label: {
+                    Image(systemName: "chevron.left")
+                }
+                .accessibilityLabel(Text("Previous"))
+                Button { movePeriod(by: 1) } label: {
+                    Image(systemName: "chevron.right")
+                }
+                .accessibilityLabel(Text("Next"))
+            }
+        }
         ToolbarItemGroup(placement: .topBarTrailing) {
             Menu {
+                Button {
+                    sheet = .importBirthdays
+                } label: {
+                    Label("Import Birthdays", systemImage: "birthday.cake")
+                }
+                Divider()
                 AppUtilityMenuItems()
             } label: {
                 Image(systemName: "ellipsis.circle")
@@ -129,7 +193,7 @@ struct CalendarRootView: View {
             .accessibilityLabel(Text("Calendar View"))
 
             Button {
-                path.append(.search)
+                navigate(.search)
             } label: {
                 Image(systemName: "magnifyingglass")
             }
@@ -175,6 +239,7 @@ struct CalendarRootView: View {
 private struct CalendarWeekOverview: View {
     @EnvironmentObject private var calendarStore: CalendarStore
     @EnvironmentObject private var reminderStore: ReminderStore
+    @EnvironmentObject private var countdownStore: CountdownStore
 
     let selectedDate: Date
     let onSelect: (Date) -> Void
@@ -242,7 +307,8 @@ private struct CalendarWeekOverview: View {
         let end = cal.date(byAdding: .day, value: 1, to: start) ?? start
         let events = calendarStore.occurrences(on: start).count
         let reminders = reminderStore.calendarReminders(from: start, to: end, includeCompleted: false).count
-        return events + reminders
+        let countdowns = countdownStore.visibleItems.filter { CountdownStore.occurrence(on: start, of: $0) != nil }.count
+        return events + reminders + countdowns
     }
 }
 
@@ -378,6 +444,7 @@ struct CalendarWeekdayHeader: View {
 struct CalendarMonthGrid: View {
     @EnvironmentObject private var calendarStore: CalendarStore
     @EnvironmentObject private var reminderStore: ReminderStore
+    @EnvironmentObject private var countdownStore: CountdownStore
 
     let monthStart: Date
     let selectedDate: Date
@@ -443,6 +510,9 @@ struct CalendarMonthGrid: View {
             let day = Calendar.current.startOfDay(for: due)
             result[day, default: []].append(reminderStore.calendarColor(for: ref))
         }
+        for (day, items) in countdownStore.countdownsByDay(from: monthStart, to: end) {
+            result[day, default: []].append(contentsOf: items.map(\.badgeColor))
+        }
         return result
     }
 }
@@ -495,10 +565,14 @@ struct CalendarDayCell: View {
     CalendarRootView()
         .environmentObject(CalendarStore(preview: true))
         .environmentObject(ReminderStore())
+        .environmentObject(CountdownStore())
+        .environmentObject(TimerStore())
 }
 
 #Preview("Month grid") {
     CalendarMonthGrid(monthStart: CalendarDateMath.startOfMonth(Date()), selectedDate: Date()) { _ in }
         .environmentObject(CalendarStore(preview: true))
         .environmentObject(ReminderStore())
+        .environmentObject(CountdownStore())
+        .environmentObject(TimerStore())
 }

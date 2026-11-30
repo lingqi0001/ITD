@@ -138,6 +138,7 @@ enum CalendarICS {
     private struct Moment {
         let date: Date
         let allDay: Bool
+        let timeZone: TimeZone?
     }
 
     private static func gregorian(_ tz: TimeZone) -> Calendar {
@@ -157,7 +158,7 @@ enum CalendarICS {
         guard let y = num(0, 4), let mo = num(4, 2), let d = num(6, 2) else { return nil }
         if dateOnly {
             guard let date = gregorian(zone).date(from: DateComponents(year: y, month: mo, day: d)) else { return nil }
-            return Moment(date: date, allDay: true)
+            return Moment(date: date, allDay: true, timeZone: nil)
         }
         guard digits.count >= 15, digits[8] == "T" || digits[8] == "t",
               let h = num(9, 2), let mi = num(11, 2), let s = num(13, 2) else { return nil }
@@ -169,7 +170,7 @@ enum CalendarICS {
             tz = params["TZID"].flatMap(TimeZone.init(identifier:)) ?? zone
         }
         guard let date = gregorian(tz).date(from: DateComponents(year: y, month: mo, day: d, hour: h, minute: mi, second: s)) else { return nil }
-        return Moment(date: date, allDay: false)
+        return Moment(date: date, allDay: false, timeZone: tz)
     }
 
     private static func buildEvent(_ props: [String: Property], exdates: [Property], alarms: [Int], zone: TimeZone) -> CalendarEvent? {
@@ -200,13 +201,16 @@ enum CalendarICS {
         }
         let uid = props["UID"]?.value.trimmingCharacters(in: .whitespaces) ?? ""
         e.externalUid = uid.isEmpty ? nil : uid
-        e.timeZoneId = start.allDay ? nil : zone.identifier
+        e.timeZoneId = start.timeZone?.identifier
         e.repeatRule = props["RRULE"].flatMap { parseRRule($0.value) }
         if e.isRepeating {
             var skips: Set<Int64> = []
+            let exclusionZone = e.timeZone ?? zone
             for (params, raw) in exdates {
                 for v in raw.split(separator: ",") {
-                    if let m = parseDate(params, String(v), zone: zone) { skips.insert(RepeatEngine.epochDay(for: m.date, in: zone)) }
+                    if let m = parseDate(params, String(v), zone: zone) {
+                        skips.insert(RepeatEngine.epochDay(for: m.date, in: exclusionZone))
+                    }
                 }
             }
             e.skipDates = skips

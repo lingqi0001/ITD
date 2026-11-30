@@ -34,6 +34,11 @@ struct ReminderEditorView: View {
     @State private var pendingPhotos: [Data] = []
     @State private var importingPhotos = false
     @State private var photoError = false
+    @State private var showCamera = false
+    @State private var previewImage: ImagePreview?
+    private static let timeZoneIdentifiers = TimeZone.knownTimeZoneIdentifiers.sorted {
+        ($0 as NSString).lastPathComponent.localizedCaseInsensitiveCompare(($1 as NSString).lastPathComponent) == .orderedAscending
+    }
     @FocusState private var titleFocused: Bool
 
     init(mode: Mode) {
@@ -83,9 +88,9 @@ struct ReminderEditorView: View {
 
                 organizationSection
                 photosSection
+                SubtasksSection(subtasks: $draft.subtasks)
 
                 if !isNew {
-                    SubtasksSection(subtasks: $draft.subtasks)
                     deleteSection
                 }
             }
@@ -118,6 +123,24 @@ struct ReminderEditorView: View {
             }
         }
         .interactiveDismissDisabled(isDirty)
+        .sheet(isPresented: $showCamera) {
+            CameraCaptureView { image in
+                showCamera = false
+                guard let data = image?.jpegData(compressionQuality: 0.9) else { photoError = true; return }
+                pendingPhotos.append(data)
+            }
+            .ignoresSafeArea()
+        }
+        .sheet(item: $previewImage) { preview in
+            ZStack(alignment: .topTrailing) {
+                Color.black.ignoresSafeArea()
+                Image(uiImage: preview.image).resizable().scaledToFit()
+                    .padding(24)
+                Button { previewImage = nil } label: {
+                    Image(systemName: "xmark.circle.fill").font(.largeTitle).foregroundStyle(.white)
+                }.padding(24)
+            }
+        }
         .onAppear(perform: load)
         .onChange(of: listId) { _, newId in
             // Sections belong to a list: drop the section when it is not in the newly chosen list.
@@ -140,6 +163,9 @@ struct ReminderEditorView: View {
         Section("Images") {
             PhotosPicker(selection: $selectedPhotos, maxSelectionCount: 10, matching: .images) {
                 Label("Add Photos", systemImage: "photo.badge.plus")
+            }
+            Button { showCamera = true } label: {
+                Label("Take Photo", systemImage: "camera")
             }
             .disabled(importingPhotos)
             .onChange(of: selectedPhotos) { _, items in
@@ -164,11 +190,15 @@ struct ReminderEditorView: View {
                         ForEach(Array(draft.imageUris.enumerated()), id: \.offset) { entry in
                             photoTile(ReminderAttachments.image(for: entry.element)) {
                                 draft.imageUris.remove(at: entry.offset)
+                            } preview: {
+                                previewImage = ReminderAttachments.image(for: entry.element).map(ImagePreview.init)
                             }
                         }
                         ForEach(pendingPhotos.indices, id: \.self) { index in
                             photoTile(UIImage(data: pendingPhotos[index])) {
                                 pendingPhotos.remove(at: index)
+                            } preview: {
+                                previewImage = UIImage(data: pendingPhotos[index]).map(ImagePreview.init)
                             }
                         }
                     }.padding(.vertical, 4)
@@ -177,7 +207,7 @@ struct ReminderEditorView: View {
         }
     }
 
-    private func photoTile(_ image: UIImage?, remove: @escaping () -> Void) -> some View {
+    private func photoTile(_ image: UIImage?, remove: @escaping () -> Void, preview: @escaping () -> Void) -> some View {
         ZStack(alignment: .topTrailing) {
             Group {
                 if let image {
@@ -190,6 +220,8 @@ struct ReminderEditorView: View {
             }
             .frame(width: 88, height: 88).clipped()
             .clipShape(RoundedRectangle(cornerRadius: 12))
+            .onTapGesture { preview() }
+            .accessibilityLabel("Preview Photo")
             Button(action: remove) {
                 Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette)
                     .foregroundStyle(.white, .black.opacity(0.65))
@@ -220,7 +252,6 @@ struct ReminderEditorView: View {
             NavigationLink {
                 Form {
                     ReminderDetailFields(draft: $draft)
-                    SubtasksSection(subtasks: $draft.subtasks)
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .navigationTitle("Details")
@@ -389,10 +420,18 @@ struct ReminderEditorView: View {
         r.subtasks = r.subtasks.compactMap { sub in
             var s = sub
             s.title = s.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            return s.title.isEmpty ? nil : s
+            guard !s.title.isEmpty else { return nil }
+            if var detail = s.details {
+                detail.id = s.id
+                detail.title = s.title
+                detail.subtasks = []
+                s.details = detail
+            }
+            return s
         }
-        r.timeZoneId = nil // floating time
-        let cal = Calendar.current
+        if r.timeZoneId == nil, r.dateEnabled { r.timeZoneId = Time.current.identifier }
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = r.timeZone
         if !r.dateEnabled || r.dueAt == nil {
             r.dateEnabled = false
             r.timeEnabled = false
@@ -484,6 +523,7 @@ private struct ReminderDetailFields: View {
             if draft.dateEnabled && showDatePicker {
                 DatePicker("Date", selection: dateValue, displayedComponents: .date)
                     .datePickerStyle(.graphical)
+                    .environment(\.timeZone, draft.timeZone)
                     .labelsHidden()
             }
 
@@ -501,9 +541,19 @@ private struct ReminderDetailFields: View {
                     }
                 }
             )
+            if draft.dateEnabled {
+                Picker("Time Zone", selection: $draft.timeZoneId) {
+                    Text("Current Time Zone").tag(String?.none)
+                    ForEach(ReminderEditorView.timeZoneIdentifiers, id: \.self) { id in
+                        Text(id.replacingOccurrences(of: "_", with: " ")).tag(Optional(id))
+                    }
+                }
+                .pickerStyle(.menu)
+            }
             if draft.timeEnabled && showTimePicker {
                 DatePicker("Time", selection: timeValue, displayedComponents: .hourAndMinute)
                     .datePickerStyle(.wheel)
+                    .environment(\.timeZone, draft.timeZone)
                     .labelsHidden()
                     .frame(maxWidth: .infinity)
             }
@@ -514,7 +564,7 @@ private struct ReminderDetailFields: View {
         Section {
             IconToggleRow(title: "Urgent", systemName: "alarm.fill", color: .orange, isOn: urgentOn)
         } footer: {
-            Text("Urgent reminders sound an alarm and stay on screen.")
+            Text("Urgent reminders use iOS Time Sensitive notifications and can break through Focus modes when allowed.")
         }
     }
 
@@ -555,7 +605,9 @@ private struct ReminderDetailFields: View {
                         draft.timeEnabled = false
                         draft.urgent = false
                         draft.earlyReminderMinutes = nil
-                        if let due = draft.dueAt { draft.dueAt = Calendar.current.startOfDay(for: due) }
+                        var cal = Calendar(identifier: .gregorian)
+                        cal.timeZone = draft.timeZone
+                        if let due = draft.dueAt { draft.dueAt = cal.startOfDay(for: due) }
                         showTimePicker = false
                     }
                 }
@@ -588,7 +640,8 @@ private struct ReminderDetailFields: View {
         Binding(
             get: { draft.dueAt ?? Calendar.current.startOfDay(for: Date()) },
             set: { newDate in
-                let cal = Calendar.current
+                let cal = Calendar(identifier: .gregorian)
+                cal.timeZone = draft.timeZone
                 if draft.timeEnabled, let old = draft.dueAt {
                     let t = cal.dateComponents([.hour, .minute], from: old)
                     draft.dueAt = cal.date(bySettingHour: t.hour ?? 9, minute: t.minute ?? 0, second: 0, of: newDate) ?? newDate
@@ -603,7 +656,8 @@ private struct ReminderDetailFields: View {
         Binding(
             get: { draft.dueAt ?? Date() },
             set: { newTime in
-                let cal = Calendar.current
+                let cal = Calendar(identifier: .gregorian)
+                cal.timeZone = draft.timeZone
                 let base = draft.dueAt ?? newTime
                 let t = cal.dateComponents([.hour, .minute], from: newTime)
                 draft.dueAt = cal.date(bySettingHour: t.hour ?? 0, minute: t.minute ?? 0, second: 0, of: base) ?? newTime
@@ -861,21 +915,26 @@ private struct SubtasksSection: View {
     var body: some View {
         Section("Subtasks") {
             ForEach($subtasks) { $subtask in
-                HStack(spacing: 12) {
-                    Button {
-                        $subtask.completed.wrappedValue.toggle()
-                    } label: {
-                        Image(systemName: subtask.completed ? "largecircle.fill.circle" : "circle")
-                            .font(.title3)
-                            .foregroundStyle(subtask.completed ? Color.accentColor : Color.secondary)
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel(subtask.completed ? Text("Mark as Incomplete") : Text("Mark as Completed"))
+                NavigationLink {
+                    SubtaskDetailEditor(subtask: $subtask)
+                } label: {
+                    HStack(spacing: 12) {
+                        Button {
+                            $subtask.completed.wrappedValue.toggle()
+                        } label: {
+                            Image(systemName: subtask.completed ? "largecircle.fill.circle" : "circle")
+                                .font(.title3)
+                                .foregroundStyle(subtask.completed ? Color.accentColor : Color.secondary)
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(subtask.completed ? Text("Mark as Incomplete") : Text("Mark as Completed"))
 
-                    TextField("Subtask", text: $subtask.title, axis: .vertical)
-                        .focused($focusedId, equals: subtask.id)
-                        .foregroundStyle(subtask.completed ? Color.secondary : Color.primary)
+                        TextField("Subtask", text: $subtask.title, axis: .vertical)
+                            .focused($focusedId, equals: subtask.id)
+                            .foregroundStyle(subtask.completed ? Color.secondary : Color.primary)
+                    }
                 }
+                .buttonStyle(.plain)
             }
             .onDelete { offsets in
                 subtasks.remove(atOffsets: offsets)
@@ -892,6 +951,81 @@ private struct SubtasksSection: View {
                 Label("Add Subtask", systemImage: "plus.circle.fill")
             }
         }
+    }
+}
+
+// MARK: - Full subtask detail editor
+
+private struct SubtaskDetailEditor: View {
+    @Binding var subtask: ReminderSubtask
+    @State private var selectedPhotos: [PhotosPickerItem] = []
+    @State private var showCamera = false
+    @State private var previewImage: ImagePreview?
+    @State private var photoError = false
+
+    private var details: Binding<Reminder> {
+        Binding(get: { subtask.details ?? Reminder(title: subtask.title) }, set: { subtask.details = $0 })
+    }
+    private var photos: Binding<[String]> {
+        Binding(get: { subtask.details?.imageUris ?? [] }, set: { uris in
+            var detail = subtask.details ?? Reminder(title: subtask.title)
+            detail.imageUris = uris
+            subtask.details = detail
+        })
+    }
+
+    var body: some View {
+        Form {
+            Section { TextField("Subtask", text: $subtask.title, axis: .vertical) }
+            ReminderDetailFields(draft: details)
+            Section("Images") {
+                PhotosPicker(selection: $selectedPhotos, maxSelectionCount: 10, matching: .images) {
+                    Label("Add Photos", systemImage: "photo.badge.plus")
+                }
+                Button { showCamera = true } label: { Label("Take Photo", systemImage: "camera") }
+                ScrollView(.horizontal) {
+                    HStack {
+                        ForEach(photos.wrappedValue, id: \.self) { uri in
+                            if let image = ReminderAttachments.image(for: uri) {
+                                Image(uiImage: image).resizable().scaledToFill().frame(width: 88, height: 88)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                                    .onTapGesture { previewImage = ImagePreview(image: image) }
+                                    .accessibilityLabel("Preview Photo")
+                                    .swipeActions { Button(role: .destructive) { photos.wrappedValue.removeAll { $0 == uri } } label: { Text("Delete") } }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Subtask Details")
+        .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: selectedPhotos) { _, items in
+            guard !items.isEmpty else { return }
+            Task {
+                for item in items {
+                    if let data = try? await item.loadTransferable(type: Data.self), UIImage(data: data) != nil,
+                       let uris = try? ReminderAttachments.save([data]) { photos.wrappedValue.append(contentsOf: uris) }
+                    else { photoError = true }
+                }
+                selectedPhotos = []
+            }
+        }
+        .sheet(isPresented: $showCamera) {
+            CameraCaptureView { image in
+                showCamera = false
+                guard let data = image?.jpegData(compressionQuality: 0.9), let uris = try? ReminderAttachments.save([data]) else { photoError = true; return }
+                photos.wrappedValue.append(contentsOf: uris)
+            }.ignoresSafeArea()
+        }
+        .sheet(item: $previewImage) { preview in
+            ZStack(alignment: .topTrailing) {
+                Color.black.ignoresSafeArea()
+                Image(uiImage: preview.image).resizable().scaledToFit().padding(24)
+                Button { previewImage = nil } label: { Image(systemName: "xmark.circle.fill").font(.largeTitle).foregroundStyle(.white) }.padding(24)
+            }
+        }
+        .alert("Unable to Add Photos", isPresented: $photoError) { Button("OK", role: .cancel) {} }
     }
 }
 
@@ -1019,6 +1153,38 @@ private enum EpochDay {
         let utcDate = Date(timeIntervalSince1970: TimeInterval(epochDay) * 86_400)
         let comps = utc.dateComponents([.year, .month, .day], from: utcDate)
         return local.date(from: comps) ?? utcDate
+    }
+}
+
+// MARK: - Camera and full-screen preview
+
+struct ImagePreview: Identifiable {
+    let image: UIImage
+    var id: ObjectIdentifier { ObjectIdentifier(image) }
+}
+
+struct CameraCaptureView: UIViewControllerRepresentable {
+    let completion: (UIImage?) -> Void
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = UIImagePickerController.isSourceTypeAvailable(.camera) ? .camera : .photoLibrary
+        picker.mediaTypes = ["public.image"]
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ controller: UIImagePickerController, context: Context) {}
+    func makeCoordinator() -> Coordinator { Coordinator(completion) }
+
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        let completion: (UIImage?) -> Void
+        init(_ completion: @escaping (UIImage?) -> Void) { self.completion = completion }
+        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            completion(info[.editedImage] as? UIImage ?? info[.originalImage] as? UIImage)
+            picker.dismiss(animated: true)
+        }
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { completion(nil); picker.dismiss(animated: true) }
     }
 }
 

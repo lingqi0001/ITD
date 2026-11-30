@@ -35,6 +35,7 @@ struct RootTabView: View {
     @EnvironmentObject private var store: ReminderStore
     @SceneStorage("rootTab") private var tab = "reminders"
     @AppStorage("app.appearance") private var appearance = "system"
+    @AppStorage("app.language") private var appLanguage = "system"
     @AppStorage("navigation.calendar") private var showCalendar = true
     @AppStorage("navigation.countdown") private var showCountdown = true
     @AppStorage("navigation.quadrant") private var showQuadrant = true
@@ -60,6 +61,7 @@ struct RootTabView: View {
             }
         }
         .environment(\.openAppUtility, { utility = $0 })
+        .environment(\.locale, selectedLocale)
         .task {
             NotificationScheduler.shared.configure { reminderId in
                 store.toggleCompleted(reminderId)
@@ -76,6 +78,14 @@ struct RootTabView: View {
             case .sync: AppSyncSheet()
             case .timerSkin: TimerSkinSheet()
             }
+        }
+    }
+
+    private var selectedLocale: Locale {
+        switch appLanguage {
+        case "en": Locale(identifier: "en")
+        case "zh": Locale(identifier: "zh-Hans")
+        default: .current
         }
     }
 }

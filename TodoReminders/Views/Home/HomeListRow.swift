@@ -12,6 +12,9 @@ struct HomeListRow: View {
                 .foregroundStyle(.primary)
                 .lineLimit(1)
             Spacer(minLength: 8)
+            if store.pinnedListIds.contains(list.id) {
+                Image(systemName: "pin.fill").font(.caption).foregroundStyle(.secondary)
+            }
             Text(list.isSmartList ? store.customSmartReminders(for: list).count : list.incompleteCount, format: .number)
                 .foregroundStyle(.secondary)
         }

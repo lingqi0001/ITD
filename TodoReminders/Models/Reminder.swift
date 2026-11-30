@@ -155,8 +155,11 @@ struct ReminderRepeatRule: Codable, Equatable, Hashable {
         interval = max(1, (try? c.decode(Int.self, forKey: .interval)) ?? 1)
         weekdays = Set(((try? c.decode([Int].self, forKey: .weekdays)) ?? []).filter { (1...7).contains($0) })
         monthDays = Set(((try? c.decode([Int].self, forKey: .monthDays)) ?? []).filter { (1...31).contains($0) })
+        if monthDays.isEmpty, let legacy = try? c.decodeIfPresent(Int.self, forKey: .monthDay), (1...31).contains(legacy) { monthDays = [legacy] }
         yearMonths = Set(((try? c.decode([Int].self, forKey: .yearMonths)) ?? []).filter { (0...11).contains($0) })
+        if yearMonths.isEmpty, let legacy = try? c.decodeIfPresent(Int.self, forKey: .yearMonth), (0...11).contains(legacy) { yearMonths = [legacy] }
         yearDays = Set(((try? c.decode([Int].self, forKey: .yearDays)) ?? []).filter { (1...31).contains($0) })
+        if yearDays.isEmpty, let legacy = try? c.decodeIfPresent(Int.self, forKey: .yearDay), (1...31).contains(legacy) { yearDays = [legacy] }
         patternMode = (try? c.decode(RepeatPatternMode.self, forKey: .patternMode)) ?? .each
         ordinal = (try? c.decode(RepeatOrdinal.self, forKey: .ordinal)) ?? .first
         weekdayOption = (try? c.decode(RepeatWeekdayOption.self, forKey: .weekdayOption)) ?? .sunday
@@ -170,9 +173,18 @@ struct ReminderRepeatRule: Codable, Equatable, Hashable {
         try c.encode(frequency, forKey: .frequency)
         try c.encode(max(1, interval), forKey: .interval)
         try c.encode(weekdays.sorted(), forKey: .weekdays)
-        if !monthDays.isEmpty { try c.encode(monthDays.sorted(), forKey: .monthDays) }
-        if !yearMonths.isEmpty { try c.encode(yearMonths.sorted(), forKey: .yearMonths) }
-        if !yearDays.isEmpty { try c.encode(yearDays.sorted(), forKey: .yearDays) }
+        if !monthDays.isEmpty {
+            try c.encode(monthDays.sorted(), forKey: .monthDays)
+            try c.encode(monthDays.min()!, forKey: .monthDay)
+        }
+        if !yearMonths.isEmpty {
+            try c.encode(yearMonths.sorted(), forKey: .yearMonths)
+            try c.encode(yearMonths.min()!, forKey: .yearMonth)
+        }
+        if !yearDays.isEmpty {
+            try c.encode(yearDays.sorted(), forKey: .yearDays)
+            try c.encode(yearDays.min()!, forKey: .yearDay)
+        }
         try c.encode(patternMode, forKey: .patternMode)
         try c.encode(ordinal, forKey: .ordinal)
         try c.encode(weekdayOption, forKey: .weekdayOption)
@@ -182,7 +194,7 @@ struct ReminderRepeatRule: Codable, Equatable, Hashable {
 
     private enum CodingKeys: String, CodingKey {
         case preset, frequency, interval, weekdays, monthDays, yearMonths, yearDays
-        case patternMode, ordinal, weekdayOption, endType, endDateEpochDay
+        case patternMode, ordinal, weekdayOption, endType, endDateEpochDay, monthDay, yearMonth, yearDay
     }
 }
 
@@ -190,11 +202,25 @@ struct ReminderSubtask: Codable, Identifiable, Equatable, Hashable {
     var id: String = UUID().uuidString
     var title: String
     var completed: Bool = false
+    /// Android's nested ListReminder. Its subtasks are intentionally always empty.
+    var details: Reminder? = nil
 
-    init(id: String = UUID().uuidString, title: String, completed: Bool = false) {
+    init(id: String = UUID().uuidString, title: String, completed: Bool = false, details: Reminder? = nil) {
         self.id = id
         self.title = title
         self.completed = completed
+        self.details = details
+    }
+
+    /// The exact reminder used for this subtask's independent alarm.
+    var notificationReminder: Reminder? {
+        guard !completed, var detail = details, !detail.completed, detail.dateEnabled, detail.dueAt != nil else { return nil }
+        detail.id = id
+        detail.title = title
+        detail.subtasks = []
+        detail.sectionId = nil
+        detail.countdownId = nil
+        return detail
     }
 
     init(from decoder: Decoder) throws {
@@ -203,9 +229,21 @@ struct ReminderSubtask: Codable, Identifiable, Equatable, Hashable {
         id = rawId.isEmpty ? UUID().uuidString : rawId
         title = (try? c.decode(String.self, forKey: .title)) ?? ""
         completed = (try? c.decode(Bool.self, forKey: .completed)) ?? false
+        if var detail = try? c.decodeIfPresent(Reminder.self, forKey: .details) {
+            detail.subtasks = []
+            details = detail
+        }
     }
 
-    private enum CodingKeys: String, CodingKey { case id, title, completed }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(title, forKey: .title)
+        try c.encode(completed, forKey: .completed)
+        if let details { var detail = details; detail.subtasks = []; try c.encode(detail, forKey: .details) }
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, title, completed, details }
 }
 
 struct Reminder: Codable, Identifiable, Equatable, Hashable {
@@ -322,7 +360,7 @@ struct Reminder: Codable, Identifiable, Equatable, Hashable {
         if !messagingContactName.isEmpty { try c.encode(messagingContactName, forKey: .messagingContactName) }
         if !imageUris.isEmpty { try c.encode(imageUris, forKey: .imageUris) }
         if isManualCategory { try c.encode(true, forKey: .isManualCategory) }
-        try c.encode(countdownId, forKey: .countdownId)
+        try c.encodeIfPresent(countdownId, forKey: .countdownId)
     }
 
     private enum CodingKeys: String, CodingKey {

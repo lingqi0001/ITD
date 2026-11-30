@@ -24,7 +24,7 @@ struct GroceryListView: View {
                 .listRowSeparator(.hidden)
 
             ForEach(categories) { category in
-                let reminders = list.reminders.filter { !$0.completed && GroceryCategory.from(sectionTitle: sectionTitle(for: $0, in: list)) == category }
+                let reminders = list.reminders.filter { !$0.completed && category(for: $0, in: list) == category }
                 if !reminders.isEmpty {
                     Section(category.title) {
                         ForEach(reminders) { reminder in itemRow(reminder, color: list.color) }
@@ -68,32 +68,48 @@ struct GroceryListView: View {
     }
 
     private func orderedCategories(in list: ReminderList) -> [GroceryCategory] {
-        let sectionOrder = list.sections.compactMap { GroceryCategory.from(sectionTitle: $0.title) }
-        let used = list.reminders.compactMap { GroceryCategory.from(sectionTitle: sectionTitle(for: $0, in: list)) }
-        return Array(NSOrderedSet(array: sectionOrder + used)) as? [GroceryCategory] ?? []
+        var ordered: [GroceryCategory] = []
+        for category in list.sections.compactMap({ GroceryCategory.from(sectionTitle: $0.title) }) + list.reminders.map({ category(for: $0, in: list) }) {
+            if !ordered.contains(category) { ordered.append(category) }
+        }
+        return ordered
     }
 
     private func sectionTitle(for reminder: Reminder, in list: ReminderList) -> String? {
         list.sections.first(where: { $0.id == reminder.sectionId })?.title
     }
 
+    private func category(for reminder: Reminder, in list: ReminderList) -> GroceryCategory {
+        GroceryCategory.from(sectionTitle: sectionTitle(for: reminder, in: list)) ?? .other
+    }
+
     private func itemRow(_ reminder: Reminder, color: Color) -> some View {
-        Button { withAnimation { store.toggleCompleted(reminder.id) } } label: {
-            HStack(spacing: 12) {
+        HStack(spacing: 12) {
+            Button { withAnimation { store.toggleCompleted(reminder.id) } } label: {
                 Image(systemName: reminder.completed ? "checkmark.circle.fill" : "circle")
                     .foregroundStyle(reminder.completed ? color : Color.secondary)
                     .font(.title3)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(reminder.completed ? "Mark as Incomplete" : "Mark as Completed")
+            Button { editorMode = .edit(reminderId: reminder.id) } label: {
+                HStack {
                 Text(reminder.title)
                     .foregroundStyle(reminder.completed ? Color.secondary : Color.primary)
                     .strikethrough(reminder.completed)
                 Spacer()
                 if reminder.flagged { Image(systemName: "flag.fill").foregroundStyle(.orange) }
+                }
+            }
+            .buttonStyle(.plain)
+        }
+        .contentShape(Rectangle())
+        .contextMenu {
+            Button("Edit") { editorMode = .edit(reminderId: reminder.id) }
+            Button { withAnimation { store.moveGroceryReminderToSuggested(reminder.id, in: listId) } } label: {
+                Label("Move to Suggested Category", systemImage: "sparkles")
             }
         }
-        .buttonStyle(.plain)
-        .contentShape(Rectangle())
-        .onTapGesture(count: 2) { editorMode = .edit(reminderId: reminder.id) }
-        .contextMenu { Button("Edit") { editorMode = .edit(reminderId: reminder.id) } }
         .swipeActions { Button(role: .destructive) { store.deleteReminder(reminder.id) } label: { Label("Delete", systemImage: "trash") } }
     }
 

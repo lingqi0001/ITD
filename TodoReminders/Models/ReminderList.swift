@@ -52,7 +52,10 @@ struct ReminderList: Codable, Identifiable, Equatable, Hashable {
     var templateId: String? = nil
     var listType: String = "standard"
     var smartFilters: CustomSmartFilters? = nil
+    var columns: Bool = false
+    var othersCollapsed: Bool = false
     var isSmartList: Bool { listType == "smart_list" }
+    var isGrocery: Bool { listType == "grocery" || listType == "groceries" }
 
     init(id: String = UUID().uuidString, name: String, colorArgb: UInt32 = ListPalette.defaultArgb, icon: String = "list.bullet") {
         self.id = id; self.name = name; self.colorArgb = colorArgb; self.icon = icon
@@ -79,9 +82,13 @@ struct ReminderList: Codable, Identifiable, Equatable, Hashable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString
         name = (try? c.decode(String.self, forKey: .name)) ?? ""
-        if let argb = try? c.decode(UInt32.self, forKey: .color) {
+        if let argb = try? c.decode(UInt32.self, forKey: .colorArgb) {
+            colorArgb = argb
+        } else if let argb = try? c.decode(UInt32.self, forKey: .color) {
             colorArgb = argb
         } else if let signed = try? c.decode(Int64.self, forKey: .color) {
+            colorArgb = UInt32(truncatingIfNeeded: signed)
+        } else if let signed = try? c.decode(Int64.self, forKey: .colorArgb) {
             colorArgb = UInt32(truncatingIfNeeded: signed)
         } else {
             colorArgb = ListPalette.defaultArgb
@@ -96,7 +103,10 @@ struct ReminderList: Codable, Identifiable, Equatable, Hashable {
         parentGroupId = try? c.decodeIfPresent(String.self, forKey: .parentGroupId)
         templateId = try? c.decodeIfPresent(String.self, forKey: .templateId)
         listType = (try? c.decode(String.self, forKey: .listType)) ?? "standard"
+        if listType == "groceries" { listType = "grocery" }
         smartFilters = try? c.decodeIfPresent(CustomSmartFilters.self, forKey: .smartFilters)
+        columns = (try? c.decode(Bool.self, forKey: .columns)) ?? false
+        othersCollapsed = (try? c.decode(Bool.self, forKey: .othersCollapsed)) ?? false
     }
 
     func encode(to encoder: Encoder) throws {
@@ -114,12 +124,14 @@ struct ReminderList: Codable, Identifiable, Equatable, Hashable {
         try c.encode(isGroup, forKey: .isGroup)
         try c.encodeIfPresent(parentGroupId, forKey: .parentGroupId)
         try c.encodeIfPresent(templateId, forKey: .templateId)
-        try c.encode(listType, forKey: .listType)
+        try c.encode(listType == "grocery" ? "groceries" : listType, forKey: .listType)
         try c.encodeIfPresent(smartFilters, forKey: .smartFilters)
+        try c.encode(columns, forKey: .columns)
+        try c.encode(othersCollapsed, forKey: .othersCollapsed)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, color, icon, reminders, sections, showCompleted, sort, ascending, isGroup, parentGroupId, templateId, listType, smartFilters
+        case id, name, color, icon, reminders, sections, showCompleted, sort, ascending, isGroup, parentGroupId, templateId, listType, smartFilters, columns, othersCollapsed, colorArgb
     }
 }
 

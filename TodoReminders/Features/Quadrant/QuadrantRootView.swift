@@ -1,72 +1,64 @@
 import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
 
-// Port of com.todo.app.QuadrantScreen.kt: a 2x2 Eisenhower matrix of reminders.
-
-/// The overview previews this many items; the detail page contains the full list.
 private let quadrantOverviewItemLimit = 15
-
-// MARK: - Root
 
 struct QuadrantRootView: View {
     @EnvironmentObject private var store: ReminderStore
+    @EnvironmentObject private var calendarStore: CalendarStore
     @StateObject private var controller = QuadrantController()
-    @State private var path: [Quadrant] = []
+    @SceneStorage("quadrant.path") private var pathData = Data()
+
+    private var pathBinding: Binding<[Quadrant]> {
+        Binding(get: { (try? JSONDecoder().decode([Quadrant].self, from: pathData)) ?? [] },
+                set: { pathData = (try? JSONEncoder().encode($0)) ?? Data() })
+    }
 
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack(path: pathBinding) {
             QuadrantOverview(onOpen: { path.append($0) })
-                .navigationDestination(for: Quadrant.self) { quadrant in
-                    QuadrantDetailView(quadrant: quadrant)
-                }
+                .navigationDestination(for: Quadrant.self) { QuadrantDetailView(quadrant: $0) }
         }
         .environmentObject(controller)
         .modifier(QuadrantPresentations(controller: controller))
     }
 }
 
-// MARK: - Overview
-
 private struct QuadrantOverview: View {
     let onOpen: (Quadrant) -> Void
-
     @EnvironmentObject private var store: ReminderStore
+    @EnvironmentObject private var calendarStore: CalendarStore
     @EnvironmentObject private var controller: QuadrantController
 
     var body: some View {
-        let groups = controller.grouped(store)
+        let groups = controller.grouped(store, calendars: calendarStore)
         ScrollView {
             Grid(horizontalSpacing: 8, verticalSpacing: 12) {
-                GridRow {
-                    card(.importantUrgent, groups)
-                    card(.importantNotUrgent, groups)
-                }
-                GridRow {
-                    card(.urgentNotImportant, groups)
-                    card(.neither, groups)
-                }
+                GridRow { card(.importantUrgent, groups); card(.importantNotUrgent, groups) }
+                GridRow { card(.urgentNotImportant, groups); card(.neither, groups) }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
-            .padding(.bottom, 28)
+            .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 28)
         }
         .background(Color(.systemGroupedBackground))
         .navigationTitle("Eisenhower Matrix")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    QuadrantOptionsMenuContent(onSelect: nil)
+                    QuadrantOptionsMenuContent(onSelect: nil, quadrants: nil)
+                    Divider()
+                    Button { controller.printItems = controller.sortedItems(store, calendars: calendarStore) } label: {
+                        Label("Print", systemImage: "printer")
+                    }
                     Divider()
                     AppUtilityMenuItems()
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
+                } label: { Image(systemName: "ellipsis.circle") }
                 .accessibilityLabel(Text("Matrix Options"))
             }
         }
     }
-
-    private func card(_ quadrant: Quadrant, _ groups: [Quadrant: [QuadrantItem]]) -> some View {
-        QuadrantCard(quadrant: quadrant, items: groups[quadrant] ?? [], onOpen: { onOpen(quadrant) })
+    private func card(_ q: Quadrant, _ groups: [Quadrant: [QuadrantItem]]) -> some View {
+        QuadrantCard(quadrant: q, items: groups[q] ?? [], onOpen: { onOpen(q) })
     }
 }
 
@@ -74,189 +66,130 @@ private struct QuadrantCard: View {
     let quadrant: Quadrant
     let items: [QuadrantItem]
     let onOpen: () -> Void
-
     @EnvironmentObject private var store: ReminderStore
+    @EnvironmentObject private var calendarStore: CalendarStore
     @EnvironmentObject private var controller: QuadrantController
     @State private var cardTargeted = false
     @State private var targetedRow: String?
     @ScaledMetric(relativeTo: .subheadline) private var rowHeight: CGFloat = 36
 
-    private var highlighted: Bool { cardTargeted || targetedRow != nil }
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 20, style: .continuous) }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             header
             if items.isEmpty {
-                Text("No Reminders")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 24)
+                Text("No Reminders").font(.footnote).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity).padding(.vertical, 24)
             } else {
                 let preview = Array(items.prefix(quadrantOverviewItemLimit))
-                let maxHeight: CGFloat = 225
-                if CGFloat(preview.count) * rowHeight > maxHeight {
-                    ScrollView {
-                        rows(preview)
-                    }
-                    .scrollIndicators(.hidden)
-                    .frame(height: maxHeight)
-                } else {
-                    rows(preview)
-                }
+                if CGFloat(preview.count) * rowHeight > 225 {
+                    ScrollView { rows(preview) }.scrollIndicators(.hidden).frame(height: 225)
+                } else { rows(preview) }
                 if items.count > quadrantOverviewItemLimit {
-                    Text("\(items.count - quadrantOverviewItemLimit) more")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 4)
-                        .padding(.top, 4)
+                    Text("\(items.count - quadrantOverviewItemLimit) more").font(.footnote)
+                        .foregroundStyle(.secondary).padding(.horizontal, 4).padding(.top, 4)
                 }
             }
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, minHeight: 144, maxHeight: .infinity, alignment: .top)
-        .background(shape.fill(highlighted ? quadrant.accent.opacity(0.25) : Color(.secondarySystemGroupedBackground)))
-        // Use the system Liquid Glass material on iOS 26, with the shared
-        // material fallback on iOS 17–25. The card's coloured drag state is
-        // deliberately kept underneath so moving work between quadrants stays
-        // as legible as it is on Android.
+        .padding(.horizontal, 6).padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: 144, alignment: .top)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous)
+            .fill(cardTargeted || targetedRow != nil ? quadrant.accent.opacity(0.25) : Color(.secondarySystemGroupedBackground)))
         .reminderGlass(cornerRadius: 20)
-        .contentShape(shape)
+        .contentShape(Rectangle())
         .onTapGesture(perform: onOpen)
-        .dropDestination(for: String.self) { ids, _ in
-            drop(ids, before: nil)
-        } isTargeted: { cardTargeted = $0 }
-        .animation(.easeOut(duration: 0.15), value: highlighted)
-        .accessibilityElement(children: .contain)
+        .dropDestination(for: String.self) { ids, _ in drop(ids, before: nil) } isTargeted: { cardTargeted = $0 }
+        .animation(.easeOut(duration: 0.15), value: cardTargeted || targetedRow != nil)
         .accessibilityAction(named: Text("Open")) { onOpen() }
     }
 
-    /// Glyph + title + count on one line keeps the header short; the title may wrap, never clip.
     private var header: some View {
         HStack(alignment: .top, spacing: 6) {
-            QuadrantGlyph(color: quadrant.accent, highlight: quadrant.index)
-                .frame(width: 16, height: 16)
-                .padding(.top, 2)
-            Text(quadrant.title)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(quadrant.accent)
-                .lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Text("\(items.count)")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-            Button {
-                controller.beginQuickAdd(quadrant)
+            QuadrantGlyph(color: quadrant.accent, highlight: quadrant.index).frame(width: 16, height: 16).padding(.top, 2)
+            Text(quadrant.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(quadrant.accent)
+                .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+            Text("\(items.count)").font(.system(size: 15, weight: .semibold)).foregroundStyle(.secondary).monospacedDigit()
+            Menu {
+                Button { controller.beginQuickAdd(quadrant) } label: { Label("New Reminder", systemImage: "plus.circle") }
+                Button { controller.eventEditorMode = .new(start: ReminderStore.quadrantNextHour()) } label: { Label("New Event", systemImage: "calendar.badge.plus") }
             } label: {
-                Image(systemName: "plus.circle.fill")
-                    .font(.system(size: 17))
-                    .foregroundStyle(quadrant.accent)
+                Image(systemName: "plus.circle.fill").font(.system(size: 17)).foregroundStyle(quadrant.accent)
             }
-            .buttonStyle(.borderless)
+            .menuStyle(.borderlessButton)
+            .fixedSize()
             .accessibilityLabel(Text("New Reminder"))
-        }
-        .padding(.horizontal, 4)
-        .frame(minHeight: 40, alignment: .top)
+        }.padding(.horizontal, 4).frame(minHeight: 40, alignment: .top)
     }
 
     private func rows(_ preview: [QuadrantItem]) -> some View {
         VStack(spacing: 0) {
             ForEach(Array(preview.enumerated()), id: \.element.id) { index, item in
                 VStack(spacing: 0) {
-                    if index > 0 {
-                        Divider().padding(.leading, 28)
-                    }
-                    QuadrantCompactRow(item: item, quadrant: quadrant)
-                        .frame(height: rowHeight)
+                    if index > 0 { Divider().padding(.leading, 28) }
+                    QuadrantCompactRow(item: item, quadrant: quadrant).frame(height: rowHeight)
                 }
                 .overlay(alignment: .top) {
-                    if targetedRow == item.key {
-                        Capsule()
-                            .fill(quadrant.accent)
-                            .frame(height: 3)
-                            .padding(.leading, 26)
-                            .offset(y: -1.5)
-                    }
+                    if targetedRow == item.key { Capsule().fill(quadrant.accent).frame(height: 3).padding(.leading, 26).offset(y: -1.5) }
                 }
-                .dropDestination(for: String.self) { ids, _ in
-                    drop(ids, before: item.key)
-                } isTargeted: { targeted in
-                    if targeted {
-                        targetedRow = item.key
-                    } else if targetedRow == item.key {
-                        targetedRow = nil
-                    }
+                .dropDestination(for: String.self) { ids, _ in drop(ids, before: item) } isTargeted: { on in
+                    if on { targetedRow = item.key } else if targetedRow == item.key { targetedRow = nil }
                 }
             }
         }
     }
-
-    private func drop(_ ids: [String], before: String?) -> Bool {
-        targetedRow = nil
-        cardTargeted = false
-        guard let id = ids.first, store.reminder(id: id) != nil else { return false }
-        controller.move(reminderId: id, to: quadrant, before: before, store: store)
+    private func drop(_ ids: [String], before: QuadrantItem?) -> Bool {
+        targetedRow = nil; cardTargeted = false
+        guard let id = ids.first, let item = controller.find(id, reminders: store, calendars: calendarStore) else { return false }
+        controller.move(item, to: quadrant, before: before, reminders: store, calendars: calendarStore)
         return true
     }
 }
 
-/// One-line overview row: completion circle + title. Drag it to another quadrant.
 private struct QuadrantCompactRow: View {
     let item: QuadrantItem
     let quadrant: Quadrant
-
+    @EnvironmentObject private var store: ReminderStore
+    @EnvironmentObject private var calendarStore: CalendarStore
     @EnvironmentObject private var controller: QuadrantController
 
     var body: some View {
         HStack(spacing: 4) {
-            QuadrantCompletionButton(reminderId: item.key, completed: item.completed, tint: quadrant.accent, size: 20)
-            Text(item.title)
-                .font(.system(size: 14))
-                .strikethrough(item.completed)
-                .foregroundStyle(item.completed ? .secondary : .primary)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if item.flagged {
-                Image(systemName: "flag.fill")
-                    .font(.system(size: 10))
-                    .foregroundStyle(quadrant.accent)
-                    .accessibilityLabel(Text("Flagged"))
+            if let r = item.reminder {
+                QuadrantCompletionButton(reminderId: r.id, completed: item.completed, tint: quadrant.accent, size: 20)
+            } else {
+                Image(systemName: "calendar").font(.system(size: 14))
+                    .foregroundStyle(eventColor).frame(width: 26)
             }
-        }
-        .padding(.trailing, 4)
-        .contentShape(Rectangle())
-        .onTapGesture { controller.editorMode = .edit(reminderId: item.key) }
+            Text(item.title).font(.system(size: 14)).strikethrough(item.completed)
+                .foregroundStyle(item.completed ? .secondary : .primary).lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if item.flagged { Image(systemName: "flag.fill").font(.system(size: 10)).foregroundStyle(quadrant.accent) }
+        }.padding(.trailing, 4).contentShape(Rectangle())
+        .onTapGesture { open() }
         .contextMenu { QuadrantItemMenu(item: item) }
-        .draggable(item.key) {
-            QuadrantDragPreview(title: item.title, tint: quadrant.accent)
-        }
+        .draggable(item.key) { QuadrantDragPreview(title: item.title, tint: item.event.map { calendarStore.color(for: $0) } ?? quadrant.accent) }
+    }
+    private var eventColor: Color { item.event.map { calendarStore.color(for: $0) } ?? quadrant.accent }
+    private func open() {
+        if item.event != nil { controller.eventEditorMode = .edit(eventId: item.eventId ?? "") }
+        else if let id = item.reminderId { controller.editorMode = .edit(reminderId: id) }
     }
 }
 
 private struct QuadrantDragPreview: View {
     let title: String
     let tint: Color
-
     var body: some View {
         HStack(spacing: 8) {
             Circle().strokeBorder(tint, lineWidth: 1.5).frame(width: 18, height: 18)
             Text(title).font(.subheadline).lineLimit(1)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .reminderGlass(cornerRadius: 12)
+        }.padding(.horizontal, 12).padding(.vertical, 8).reminderGlass(cornerRadius: 12)
     }
 }
 
-// MARK: - Detail page
-
 private struct QuadrantDetailView: View {
     let quadrant: Quadrant
-
     @EnvironmentObject private var store: ReminderStore
+    @EnvironmentObject private var calendarStore: CalendarStore
     @EnvironmentObject private var controller: QuadrantController
     @State private var selection = Set<String>()
     @State private var editMode: EditMode = .inactive
@@ -264,592 +197,410 @@ private struct QuadrantDetailView: View {
     @State private var confirmBulkDelete = false
     @FocusState private var addFocused: Bool
 
-    private var isEditing: Bool { editMode.isEditing }
-
     var body: some View {
-        let rows = controller.items(in: quadrant, store: store)
+        let rows = controller.items(in: quadrant, reminders: store, calendars: calendarStore)
         List(selection: $selection) {
             ForEach(rows) { item in
-                QuadrantDetailRow(item: item, quadrant: quadrant, listName: store.list(id: item.listId)?.name ?? "")
+                QuadrantDetailRow(item: item, quadrant: quadrant, listName: sourceName(item))
                     .tag(item.key)
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        Button {
-                            controller.deletePrompt = item
-                        } label: {
-                            Label("Delete", systemImage: "trash")
-                        }
-                        .tint(.red)
-                        Button {
-                            store.toggleFlag(item.key)
-                        } label: {
-                            if item.flagged {
-                                Label("Unflag", systemImage: "flag.slash")
-                            } else {
-                                Label("Flag", systemImage: "flag")
-                            }
-                        }
-                        .tint(.orange)
-                        Button {
-                            controller.editorMode = .edit(reminderId: item.key)
-                        } label: {
-                            Label("Details", systemImage: "info.circle")
-                        }
-                        .tint(.gray)
+                        Button { controller.deletePrompt = item } label: { Label("Delete", systemImage: "trash") }.tint(.red)
+                        Button { controller.bulkFlag([item], reminders: store, calendars: calendarStore) } label: {
+                            Label(item.flagged ? "Unflag" : "Flag", systemImage: item.flagged ? "flag.slash" : "flag")
+                        }.tint(.orange)
+                        Button { open(item) } label: { Label("Details", systemImage: "info.circle") }.tint(.gray)
                     }
             }
-            .onMove { source, destination in
-                withAnimation { controller.reorder(in: quadrant, from: source, to: destination, store: store) }
-            }
-
+            .onMove { controller.reorder(in: quadrant, from: $0, to: $1, reminders: store, calendars: calendarStore) }
             if rows.isEmpty {
-                Text("No Reminders")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 24)
-                    .listRowSeparator(.hidden)
-                    .selectionDisabled()
+                Text("No Reminders").font(.footnote).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity).padding(.vertical, 24).listRowSeparator(.hidden).selectionDisabled()
             }
-
-            if !isEditing {
-                quickAddRow
-            }
+            if !editMode.isEditing { quickAddRow }
         }
         .listStyle(.plain)
-        .contextMenu(forSelectionType: String.self) { ids in
-            selectionMenu(ids, rows: rows)
-        } primaryAction: { ids in
-            guard !isEditing, ids.count == 1, let id = ids.first else { return }
-            controller.editorMode = .edit(reminderId: id)
+        .contextMenu(forSelectionType: String.self) { ids in selectionMenu(ids, rows: rows) } primaryAction: { ids in
+            guard !editMode.isEditing, ids.count == 1, let item = rows.first(where: { $0.key == ids.first }) else { return }
+            open(item)
         }
         .environment(\.editMode, $editMode)
-        .navigationTitle(quadrant.title)
-        .navigationBarTitleDisplayMode(.inline)
-        .tint(quadrant.accent)
+        .navigationTitle(quadrant.title).navigationBarTitleDisplayMode(.inline).tint(quadrant.accent)
         .toolbar { toolbarContent }
-        .onChange(of: rows.map(\.key)) { _, keys in
-            selection.formIntersection(keys)
-        }
-        .confirmationDialog(
-            selection.count == 1 ? Text("Delete 1 reminder?") : Text("Delete \(selection.count) reminders?"),
-            isPresented: $confirmBulkDelete,
-            titleVisibility: .visible
-        ) {
+        .onChange(of: rows.map(\.key)) { _, keys in selection.formIntersection(keys) }
+        .confirmationDialog(selection.count == 1 ? Text("Delete 1 item?") : Text("Delete \(selection.count) items?"),
+                            isPresented: $confirmBulkDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
-                controller.bulkDelete(selection, store: store)
-                selection = []
+                controller.bulkDelete(rows.filter { selection.contains($0.key) }, reminders: store, calendars: calendarStore); selection = []
             }
-        } message: {
-            Text("This cannot be undone.")
-        }
+        } message: { Text("This cannot be undone.") }
     }
 
     private var quickAddRow: some View {
         HStack(spacing: 10) {
-            Image(systemName: "plus.circle.fill")
-                .font(.system(size: 22))
-                .foregroundStyle(quadrant.accent)
-            TextField("New Reminder", text: $newTitle)
-                .focused($addFocused)
-                .submitLabel(.done)
-                .onSubmit(commitNew)
-        }
-        .padding(.vertical, 6)
-        .listRowSeparator(.hidden)
-        .selectionDisabled()
+            Image(systemName: "plus.circle.fill").font(.system(size: 22)).foregroundStyle(quadrant.accent)
+            TextField("New Reminder", text: $newTitle).focused($addFocused).submitLabel(.done).onSubmit(commitNew)
+            if let pasted = QuadrantClipboard.read(store: store) {
+                Button { paste(pasted) } label: { Image(systemName: "doc.on.clipboard") }.buttonStyle(.borderless)
+            }
+        }.padding(.vertical, 6).listRowSeparator(.hidden).selectionDisabled()
     }
-
     private func commitNew() {
         let added = withAnimation { store.quadrantAddReminder(title: newTitle, to: quadrant) }
-        newTitle = ""
-        // Keep the field focused for the next entry, like Apple Reminders.
-        if added { addFocused = true }
+        newTitle = ""; if added { addFocused = true }
+    }
+    private func paste(_ item: QuadrantItem) {
+        QuadrantClipboard.clear()
+        controller.move(item, to: quadrant, reminders: store, calendars: calendarStore)
+    }
+    private func sourceName(_ item: QuadrantItem) -> String {
+        item.event.flatMap { calendarStore.calendar(id: $0.calendarId)?.name }
+            ?? item.listId.flatMap { store.list(id: $0)?.name } ?? ""
+    }
+    private func open(_ item: QuadrantItem) {
+        if let id = item.eventId { controller.eventEditorMode = .edit(eventId: id) }
+        else if let id = item.reminderId { controller.editorMode = .edit(reminderId: id) }
     }
 
-    @ToolbarContentBuilder
-    private var toolbarContent: some ToolbarContent {
-        if isEditing {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Done") {
-                    withAnimation {
-                        editMode = .inactive
-                        selection = []
-                    }
-                }
-                .fontWeight(.semibold)
-            }
+    @ToolbarContentBuilder private var toolbarContent: some ToolbarContent {
+        if editMode.isEditing {
+            ToolbarItem(placement: .topBarTrailing) { Button("Done") { editMode = .inactive; selection = [] }.fontWeight(.semibold) }
             ToolbarItemGroup(placement: .bottomBar) {
                 Menu {
-                    ForEach(Quadrant.allCases) { q in
-                        Button(q.title) {
-                            controller.bulkMove(selection, to: q, store: store)
-                            selection = []
-                        }
-                    }
-                } label: {
-                    Label("Move to Quadrant", systemImage: "square.grid.2x2")
-                }
+                    ForEach(Quadrant.allCases) { q in Button(q.title) {
+                        controller.bulkMove(rows.filter { selection.contains($0.key) }, to: q, reminders: store, calendars: calendarStore); selection = []
+                    } }
+                } label: { Label("Move to Quadrant", systemImage: "square.grid.2x2") }
                 Spacer()
-                Button {
-                    controller.bulkFlag(selection, store: store)
-                } label: {
-                    Label("Flag", systemImage: "flag")
-                }
+                Button { controller.bulkFlag(rows.filter { selection.contains($0.key) }, reminders: store, calendars: calendarStore) } label: { Label("Flag", systemImage: "flag") }
                 Spacer()
-                Button {
-                    controller.bulkComplete(selection, store: store)
-                    selection = []
-                } label: {
-                    Label("Complete", systemImage: "checkmark.circle")
-                }
+                Button { controller.bulkComplete(rows.filter { selection.contains($0.key) }, reminders: store); selection = [] } label: { Label("Complete", systemImage: "checkmark.circle") }
                 Spacer()
-                Button(role: .destructive) {
-                    confirmBulkDelete = true
-                } label: {
-                    Label("Delete", systemImage: "trash")
-                }
+                Button(role: .destructive) { confirmBulkDelete = true } label: { Label("Delete", systemImage: "trash") }
             }
         } else {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    QuadrantOptionsMenuContent(onSelect: {
-                        selection = []
-                        withAnimation { editMode = .active }
-                    })
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
-                .accessibilityLabel(Text("Matrix Options"))
+                    QuadrantOptionsMenuContent(onSelect: { selection = []; editMode = .active }, quadrants: [quadrant])
+                    Button { controller.printItems = rows } label: { Label("Print", systemImage: "printer") }
+                } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel(Text("Matrix Options"))
             }
         }
     }
-
-    @ViewBuilder
-    private func selectionMenu(_ ids: Set<String>, rows: [QuadrantItem]) -> some View {
-        if ids.count == 1, let id = ids.first, let item = rows.first(where: { $0.key == id }) {
-            QuadrantItemMenu(item: item)
-        } else if ids.count > 1 {
+    @ViewBuilder private func selectionMenu(_ ids: Set<String>, rows: [QuadrantItem]) -> some View {
+        let selected = rows.filter { ids.contains($0.key) }
+        if selected.count == 1, let item = selected.first { QuadrantItemMenu(item: item) }
+        else if selected.count > 1 {
             Menu {
-                ForEach(Quadrant.allCases) { q in
-                    Button(q.title) { controller.bulkMove(ids, to: q, store: store) }
-                }
-            } label: {
-                Label("Move to Quadrant", systemImage: "square.grid.2x2")
-            }
-            Button {
-                controller.bulkFlag(ids, store: store)
-            } label: {
-                Label("Flag", systemImage: "flag")
-            }
-            Button {
-                controller.bulkComplete(ids, store: store)
-            } label: {
-                Label("Complete", systemImage: "checkmark.circle")
-            }
+                ForEach(Quadrant.allCases) { q in Button(q.title) { controller.bulkMove(selected, to: q, reminders: store, calendars: calendarStore) } }
+            } label: { Label("Move to Quadrant", systemImage: "square.grid.2x2") }
+            Button { controller.bulkFlag(selected, reminders: store, calendars: calendarStore) } label: { Label("Flag", systemImage: "flag") }
+            Button { controller.bulkComplete(selected, reminders: store) } label: { Label("Complete", systemImage: "checkmark.circle") }
         }
     }
 }
 
-/// Full row on the detail page: circle, title (up to 6 lines), "list · !!! · date" with flag, notes.
 private struct QuadrantDetailRow: View {
     let item: QuadrantItem
     let quadrant: Quadrant
     let listName: String
-
-    private var attributes: String {
-        var parts: [String] = []
-        if !listName.trimmingCharacters(in: .whitespaces).isEmpty { parts.append(listName) }
-        if item.priority > 0 { parts.append(String(repeating: "!", count: min(item.priority, 3))) }
-        if let due = item.dueAt { parts.append(due.formatted(date: .abbreviated, time: .omitted)) }
-        return parts.joined(separator: " · ")
-    }
+    @EnvironmentObject private var calendarStore: CalendarStore
+    @EnvironmentObject private var controller: QuadrantController
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            QuadrantCompletionButton(reminderId: item.key, completed: item.completed, tint: quadrant.accent, size: 22)
+            if let r = item.reminder {
+                QuadrantCompletionButton(reminderId: r.id, completed: item.completed, tint: quadrant.accent, size: 22)
+            } else {
+                Image(systemName: "calendar").foregroundStyle(item.event.map { calendarStore.color(for: $0) } ?? quadrant.accent)
+                    .frame(width: 28).padding(.top, 2)
+            }
             VStack(alignment: .leading, spacing: 3) {
-                Text(item.title)
-                    .font(.body)
-                    .strikethrough(item.completed)
-                    .foregroundStyle(item.completed ? .secondary : .primary)
-                    .lineLimit(6)
+                Text(item.title).font(.body).strikethrough(item.completed)
+                    .foregroundStyle(item.completed ? .secondary : .primary).lineLimit(6)
                 if item.flagged || !attributes.isEmpty {
                     HStack(spacing: 4) {
-                        if item.flagged {
-                            Image(systemName: "flag.fill")
-                                .font(.caption)
-                                .foregroundStyle(quadrant.accent)
-                                .accessibilityLabel(Text("Flagged"))
-                        }
-                        if !attributes.isEmpty {
-                            Text(attributes)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
+                        if item.flagged { Image(systemName: "flag.fill").font(.caption).foregroundStyle(quadrant.accent) }
+                        if !attributes.isEmpty { Text(attributes).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                     }
                 }
-                if !item.reminder.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Text(item.reminder.notes)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(3)
+                if !item.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text(item.notes).font(.subheadline).foregroundStyle(.secondary).lineLimit(3)
                 }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.vertical, 6)
-        .contentShape(Rectangle())
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }.padding(.vertical, 6).contentShape(Rectangle())
+    }
+    private var attributes: String {
+        var parts: [String] = []
+        if !listName.isEmpty { parts.append(listName) }
+        if item.priority > 0 { parts.append(String(repeating: "!", count: min(item.priority, 3))) }
+        if let due = item.dueAt { parts.append(due.formatted(date: .abbreviated, time: item.event?.allDay == false ? .shortened : .omitted)) }
+        return parts.joined(separator: " · ")
     }
 }
 
-// MARK: - Shared pieces
-
-/// Completion circle in the quadrant accent. Like Apple, the circle fills at once and the reminder
-/// completes a moment later, so a second tap in between cancels it.
 private struct QuadrantCompletionButton: View {
     let reminderId: String
     let completed: Bool
     let tint: Color
     var size: CGFloat = 22
-
     @EnvironmentObject private var store: ReminderStore
     @State private var pending = false
     @State private var feedbackTick = 0
-
-    private var showsCompleted: Bool { completed || pending }
-
     var body: some View {
         Button(action: toggle) {
             ZStack {
-                Circle()
-                    .strokeBorder(showsCompleted ? tint : Color.secondary.opacity(0.5), lineWidth: 1.5)
-                if showsCompleted {
-                    Circle()
-                        .fill(tint)
-                        .padding(size * 0.18)
-                        .transition(.scale.combined(with: .opacity))
-                }
-            }
-            .frame(width: size, height: size)
-            .frame(width: size + 6, height: size + 6)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.borderless)
-        .sensoryFeedback(.success, trigger: feedbackTick)
-        .accessibilityLabel(completed ? Text("Mark as Incomplete") : Text("Mark as Completed"))
+                Circle().strokeBorder(completed || pending ? tint : Color.secondary.opacity(0.5), lineWidth: 1.5)
+                if completed || pending { Circle().fill(tint).padding(size * 0.18).transition(.scale.combined(with: .opacity)) }
+            }.frame(width: size, height: size).frame(width: size + 6, height: size + 6).contentShape(Rectangle())
+        }.buttonStyle(.borderless).sensoryFeedback(.success, trigger: feedbackTick)
+            .accessibilityLabel(completed ? Text("Mark as Incomplete") : Text("Mark as Completed"))
     }
-
     private func toggle() {
         feedbackTick += 1
-        if pending {
-            withAnimation(.easeOut(duration: 0.15)) { pending = false }
-            return
-        }
-        if completed {
-            withAnimation { store.toggleCompleted(reminderId) }
-            return
-        }
+        if pending { pending = false; return }
+        if completed { withAnimation { store.toggleCompleted(reminderId) }; return }
         withAnimation(.easeOut(duration: 0.15)) { pending = true }
-        let id = reminderId
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(650))
             guard pending else { return }
-            withAnimation { store.toggleCompleted(id) }
-            pending = false
+            withAnimation { store.toggleCompleted(reminderId) }; pending = false
         }
     }
 }
 
-/// Context menu for one reminder (overview and detail): details, flag, complete, priority,
-/// move to quadrant, urgent, delete.
 private struct QuadrantItemMenu: View {
     let item: QuadrantItem
-
     @EnvironmentObject private var store: ReminderStore
+    @EnvironmentObject private var calendarStore: CalendarStore
     @EnvironmentObject private var controller: QuadrantController
+    private var readOnly: Bool { item.event.map { calendarStore.isReadOnly($0) } ?? false }
 
     var body: some View {
-        Button {
-            controller.editorMode = .edit(reminderId: item.key)
-        } label: {
-            Label("Show Details", systemImage: "info.circle")
-        }
-        Button {
-            store.toggleFlag(item.key)
-        } label: {
-            if item.flagged {
-                Label("Unflag", systemImage: "flag.slash")
-            } else {
-                Label("Flag", systemImage: "flag")
+        Button { open() } label: { Label("Show Details", systemImage: "info.circle") }
+        Button { controller.bulkFlag([item], reminders: store, calendars: calendarStore) } label: {
+            Label(item.flagged ? "Unflag" : "Flag", systemImage: item.flagged ? "flag.slash" : "flag")
+        }.disabled(readOnly)
+        if let r = item.reminder {
+            Button { withAnimation { store.toggleCompleted(r.id) } } label: {
+                Label(item.completed ? "Mark as Incomplete" : "Mark as Completed", systemImage: item.completed ? "circle" : "checkmark.circle")
+            }
+            Picker(selection: Binding(get: { store.reminder(id: r.id)?.reminder.priorityLevel ?? .none }, set: { store.quadrantSetPriority(r.id, $0) })) {
+                ForEach(ReminderPriority.allCases) { Text($0.title).tag($0) }
+            } label: { Label("Priority", systemImage: "exclamationmark") }.pickerStyle(.menu)
+            moveListMenu(r)
+            sectionMenu(r)
+            Button { QuadrantClipboard.write(item, store: store); controller.delete(item, reminders: store, calendars: calendarStore) } label: {
+                Label("Cut", systemImage: "scissors")
             }
         }
-        Button {
-            withAnimation { store.toggleCompleted(item.key) }
-        } label: {
-            if item.completed {
-                Label("Mark as Incomplete", systemImage: "circle")
-            } else {
-                Label("Mark as Completed", systemImage: "checkmark.circle")
-            }
-        }
-
-        Picker(selection: priorityBinding) {
-            ForEach(ReminderPriority.allCases) { p in
-                Text(p.title).tag(p)
-            }
-        } label: {
-            Label("Priority", systemImage: "exclamationmark")
-        }
-        .pickerStyle(.menu)
-
         Menu {
             ForEach(Quadrant.allCases) { q in
-                Button {
-                    controller.move(reminderId: item.key, to: q, store: store)
-                } label: {
-                    if q == item.quadrant {
-                        Label(q.title, systemImage: "checkmark")
-                    } else {
-                        Text(q.title)
+                Button { controller.move(item, to: q, reminders: store, calendars: calendarStore) } label: {
+                    if q == item.quadrant { Label(q.title, systemImage: "checkmark") } else { Text(q.title) }
+                }
+            }
+        } label: { Label("Move to Quadrant", systemImage: "square.grid.2x2") }.disabled(readOnly)
+        Button { controller.toggleUrgent(item, reminders: store, calendars: calendarStore) } label: {
+            Label(item.urgent ? "Not Urgent" : "Urgent", systemImage: item.urgent ? "bell.slash" : "alarm")
+        }.disabled(readOnly)
+        if !readOnly {
+            Divider()
+            Button(role: .destructive) { controller.deletePrompt = item } label: { Label("Delete", systemImage: "trash") }
+        }
+    }
+    private func open() {
+        if let id = item.eventId { controller.eventEditorMode = .edit(eventId: id) }
+        else if let id = item.reminderId { controller.editorMode = .edit(reminderId: id) }
+    }
+    @ViewBuilder private func moveListMenu(_ r: Reminder) -> some View {
+        Menu {
+            ForEach(store.quadrantSourceLists) { list in
+                Button { withAnimation { store.updateReminder(r, in: list.id) } } label: {
+                    if item.listId == list.id { Label(list.name, systemImage: "checkmark") } else { Text(list.name) }
+                }
+            }
+        } label: { Label("Move to List", systemImage: "folder") }
+    }
+    @ViewBuilder private func sectionMenu(_ r: Reminder) -> some View {
+        if let listId = item.listId, let sections = store.list(id: listId)?.sections, !sections.isEmpty {
+            Menu {
+                Button { store.moveReminder(r.id, toSection: nil, in: listId) } label: {
+                    if r.sectionId == nil { Label("None", systemImage: "checkmark") } else { Text("None") }
+                }
+                ForEach(sections) { section in
+                    Button { store.moveReminder(r.id, toSection: section.id, in: listId) } label: {
+                        if r.sectionId == section.id { Label(section.title, systemImage: "checkmark") } else { Text(section.title) }
                     }
                 }
-            }
-        } label: {
-            Label("Move to Quadrant", systemImage: "square.grid.2x2")
+            } label: { Label("Move to Section", systemImage: "list.bullet.indent") }
         }
-
-        Button {
-            controller.toggleUrgent(item, store: store)
-        } label: {
-            if item.reminder.urgent {
-                Label("Not Urgent", systemImage: "bell.slash")
-            } else {
-                Label("Urgent", systemImage: "alarm")
-            }
-        }
-
-        Divider()
-
-        Button(role: .destructive) {
-            controller.deletePrompt = item
-        } label: {
-            Label("Delete", systemImage: "trash")
-        }
-    }
-
-    private var priorityBinding: Binding<ReminderPriority> {
-        Binding(
-            get: { store.reminder(id: item.key)?.reminder.priorityLevel ?? ReminderPriority.none },
-            set: { store.quadrantSetPriority(item.key, $0) }
-        )
     }
 }
 
-/// "Matrix Options": sort, reverse, show completed, select (detail only), source lists.
 private struct QuadrantOptionsMenuContent: View {
     let onSelect: (() -> Void)?
-
+    let quadrants: [Quadrant]?
     @EnvironmentObject private var store: ReminderStore
+    @EnvironmentObject private var calendarStore: CalendarStore
     @EnvironmentObject private var controller: QuadrantController
-
     var body: some View {
-        Picker(selection: $controller.sort) {
-            ForEach(QuadrantSort.allCases) { s in
-                Text(s.title).tag(s)
-            }
-        } label: {
-            Label("Sort By", systemImage: "arrow.up.arrow.down")
-        }
-        .pickerStyle(.menu)
-
-        Toggle(isOn: $controller.reverse) {
-            Label("Reverse Order", systemImage: "arrow.uturn.down")
-        }
-
-        Button {
-            withAnimation { controller.showCompleted.toggle() }
-        } label: {
-            if controller.showCompleted {
-                Label("Hide Completed", systemImage: "eye.slash")
-            } else {
-                Label("Show Completed", systemImage: "eye")
-            }
-        }
-
-        if let onSelect {
-            Button(action: onSelect) {
-                Label("Select Reminders", systemImage: "checkmark.circle")
-            }
-        }
-
-        let lists = store.quadrantSourceLists
-        if lists.count > 1 {
+        Picker(selection: $controller.sort) { ForEach(QuadrantSort.allCases) { Text($0.title).tag($0) } } label: { Label("Sort By", systemImage: "arrow.up.arrow.down") }.pickerStyle(.menu)
+        Toggle(isOn: $controller.reverse) { Label("Reverse Order", systemImage: "arrow.uturn.down") }
+        Button { withAnimation { controller.showCompleted.toggle() } } label: { Label(controller.showCompleted ? "Hide Completed" : "Show Completed", systemImage: controller.showCompleted ? "eye.slash" : "eye") }
+        if let onSelect { Button(action: onSelect) { Label("Select Reminders", systemImage: "checkmark.circle") } }
+        if store.quadrantSourceLists.count > 1 {
             Divider()
             Menu {
-                ForEach(lists) { list in
-                    Toggle(list.name, isOn: Binding(
-                        get: { controller.isListIncluded(list.id) },
-                        set: { included in withAnimation { controller.setList(list.id, included: included) } }
-                    ))
+                ForEach(store.quadrantSourceLists) { list in
+                    Toggle(list.name, isOn: Binding(get: { controller.isListIncluded(list.id) }, set: { controller.setList(list.id, included: $0) }))
                 }
-            } label: {
-                Label("Lists", systemImage: "list.bullet")
-            }
+            } label: { Label("Lists", systemImage: "list.bullet") }
+        }
+        if calendarStore.calendars.count > 1 {
+            Menu {
+                ForEach(calendarStore.calendars) { calendar in
+                    Toggle(calendar.name, isOn: Binding(get: { controller.isCalendarIncluded(calendar.id) }, set: { controller.setCalendar(calendar.id, included: $0) }))
+                }
+            } label: { Label("Calendars", systemImage: "calendar") }
         }
     }
 }
 
-/// Small 2x2 matrix glyph with the quadrant's own cell highlighted (Android MatrixGlyph).
 private struct QuadrantGlyph: View {
     let color: Color
     let highlight: Int
-
     var body: some View {
         GeometryReader { geo in
-            let gap = geo.size.width * 0.12
-            let cell = (geo.size.width - gap) / 2
+            let gap = geo.size.width * 0.12, cell = (geo.size.width - gap) / 2
             VStack(spacing: gap) {
                 ForEach(0..<2, id: \.self) { row in
                     HStack(spacing: gap) {
-                        ForEach(0..<2, id: \.self) { column in
+                        ForEach(0..<2, id: \.self) { col in
                             RoundedRectangle(cornerRadius: cell * 0.3, style: .continuous)
-                                .fill(row * 2 + column == highlight ? color : color.opacity(0.3))
-                                .frame(width: cell, height: cell)
+                                .fill(row * 2 + col == highlight ? color : color.opacity(0.3)).frame(width: cell, height: cell)
                         }
                     }
                 }
             }
-        }
-        .accessibilityHidden(true)
+        }.accessibilityHidden(true)
     }
 }
 
-// MARK: - Alerts and sheets
+/// Cross-root drag requires the shared Android drag context. Within this feature, Cut/Paste uses a private UIPasteboard type.
+enum QuadrantClipboard {
+    static let type = UTType("com.glasmio.quadrant.item")
+    static func write(_ item: QuadrantItem, store: ReminderStore) {
+        UIPasteboard.general.setItems([[type.identifier: item.key]], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(300)])
+    }
+    static func read(store: ReminderStore) -> QuadrantItem? {
+        guard let key = UIPasteboard.general.pasteboardTypes?.contains(type.identifier) == true
+            ? UIPasteboard.general.string(forType: type) else { return nil }
+        return store.quadrantItems(showCompleted: true, excludedListIds: []).first { $0.key == key }
+    }
+    static func clear() { UIPasteboard.general.setItems([], options: [.localOnly: true]) }
+}
 
 private struct QuadrantPresentations: ViewModifier {
     @ObservedObject var controller: QuadrantController
     @EnvironmentObject private var store: ReminderStore
-
+    @EnvironmentObject private var calendarStore: CalendarStore
     func body(content: Content) -> some View {
         content
-            .sheet(item: $controller.editorMode) { mode in
-                ReminderEditorView(mode: mode)
+            .sheet(item: $controller.editorMode) { ReminderEditorView(mode: $0) }
+            .sheet(isPresented: Binding(get: { controller.eventEditorMode != nil }, set: { if !$0 { controller.eventEditorMode = nil } })) {
+                if let mode = controller.eventEditorMode {
+                    CalendarEventEditorView(mode: mode)
+                }
             }
             .sheet(item: $controller.scheduleRequest) { request in
-                QuadrantScheduleSheet(
-                    reminderTitle: store.reminder(id: request.reminderId)?.reminder.title ?? "",
-                    initialDate: initialDate(for: request),
-                    onSet: { date in controller.applySchedule(request, date: date, store: store) }
-                )
-            }
-            .alert("Delete Reminder?", isPresented: presence(\.deletePrompt), presenting: controller.deletePrompt) { item in
-                Button("Cancel", role: .cancel) {}
-                Button("Delete", role: .destructive) {
-                    withAnimation { store.deleteReminder(item.key) }
+                QuadrantScheduleSheet(reminderTitle: controller.find(request.itemKey, reminders: store, calendars: calendarStore)?.title ?? "",
+                                      initialDate: initialDate(for: request)) { date in
+                    controller.applySchedule(request, date: date, reminders: store, calendars: calendarStore)
                 }
-            } message: { item in
-                Text(item.title)
             }
+            .alert("Delete Item?", isPresented: presence(\.deletePrompt), presenting: controller.deletePrompt) { item in
+                Button("Cancel", role: .cancel) {}
+                Button("Delete", role: .destructive) { controller.delete(item, reminders: store, calendars: calendarStore) }
+            } message: { Text($0.title) }
             .alert("Set Date and Time", isPresented: presence(\.schedulePrompt), presenting: controller.schedulePrompt) { request in
                 Button("Cancel", role: .cancel) { controller.declineSchedulePrompt(request) }
                 Button("Set") { controller.acceptSchedulePrompt(request) }
-            } message: { _ in
-                Text("Urgent reminders need a date, time and notification permission.")
-            }
+            } message: { _ in Text("Urgent reminders need a date, time and notification permission.") }
             .alert("Move to a non-urgent quadrant?", isPresented: presence(\.fallbackPrompt), presenting: controller.fallbackPrompt) { request in
                 Button("Cancel", role: .cancel) {}
-                Button("Move") { controller.applyFallback(request, store: store) }
-            } message: { _ in
-                Text("The chosen importance will be kept.")
-            }
-            .alert("New Reminder", isPresented: presence(\.quickAddTarget), presenting: controller.quickAddTarget) { quadrant in
+                Button("Move") { controller.applyFallback(request, reminders: store, calendars: calendarStore) }
+            } message: { _ in Text("The chosen importance will be kept.") }
+            .alert("New Reminder", isPresented: presence(\.quickAddTarget), presenting: controller.quickAddTarget) { q in
                 TextField("Title", text: $controller.quickAddTitle)
                 Button("Cancel", role: .cancel) { controller.quickAddTitle = "" }
-                Button("Add") { controller.commitQuickAdd(quadrant, store: store) }
-            } message: { quadrant in
-                Text(quadrant.title)
-            }
-            .alert("Some Reminders Not Moved", isPresented: presence(\.notice), presenting: controller.notice) { _ in
+                Button("Add") { controller.commitQuickAdd(q, reminders: store) }
+            } message: { Text($0.title) }
+            .alert("Some Items Not Moved", isPresented: presence(\.notice), presenting: controller.notice) { _ in
                 Button("OK", role: .cancel) {}
-            } message: { notice in
-                Text(notice)
+            } message: { Text($0) }
+            .sheet(isPresented: Binding(get: { controller.printItems != nil }, set: { if !$0 { controller.printItems = nil } })) {
+                if let items = controller.printItems {
+                    NavigationStack {
+                        ActivityView(items: [QuadrantExportFile.text(controller.printableText(items, reminders: store, calendars: calendarStore))])
+                            .navigationTitle("Print").navigationBarTitleDisplayMode(.inline)
+                            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { controller.printItems = nil } } }
+                    }
+                }
             }
     }
-
-    /// `isPresented` for an optional published value; dismissing clears it.
     private func presence<T>(_ keyPath: ReferenceWritableKeyPath<QuadrantController, T?>) -> Binding<Bool> {
-        Binding(
-            get: { controller[keyPath: keyPath] != nil },
-            set: { if !$0 { controller[keyPath: keyPath] = nil } }
-        )
+        Binding(get: { controller[keyPath: keyPath] != nil }, set: { if !$0 { controller[keyPath: keyPath] = nil } })
     }
-
     private func initialDate(for request: QuadrantMoveRequest) -> Date {
-        if let r = store.reminder(id: request.reminderId)?.reminder, r.dateEnabled, let due = r.dueAt {
+        if let item = controller.find(request.itemKey, reminders: store, calendars: calendarStore), let r = item.reminder, r.dateEnabled, let due = r.dueAt {
             if r.timeEnabled { return due }
-            // Keep the chosen day, at the next full hour's time of day.
-            let cal = Calendar.current
-            let hour = cal.component(.hour, from: ReminderStore.quadrantNextHour())
-            return cal.date(bySettingHour: hour, minute: 0, second: 0, of: due) ?? due
+            return Calendar.current.date(bySettingHour: Calendar.current.component(.hour, from: ReminderStore.quadrantNextHour()), minute: 0, second: 0, of: due) ?? due
         }
         return ReminderStore.quadrantNextHour()
     }
 }
 
-/// Native date + time picker used when a reminder is moved to an urgent quadrant without a schedule.
 private struct QuadrantScheduleSheet: View {
     let reminderTitle: String
+    let initialDate: Date
     let onSet: (Date) -> Void
-
     @Environment(\.dismiss) private var dismiss
     @State private var date: Date
-
     init(reminderTitle: String, initialDate: Date, onSet: @escaping (Date) -> Void) {
-        self.reminderTitle = reminderTitle
-        self.onSet = onSet
-        _date = State(initialValue: initialDate)
+        self.reminderTitle = reminderTitle; self.initialDate = initialDate; self.onSet = onSet; _date = State(initialValue: initialDate)
     }
-
     var body: some View {
         NavigationStack {
             Form {
-                if !reminderTitle.isEmpty {
-                    Section {
-                        Text(reminderTitle)
-                            .font(.headline)
-                    }
-                }
+                if !reminderTitle.isEmpty { Section { Text(reminderTitle).font(.headline) } }
                 Section {
-                    DatePicker("Date", selection: $date, displayedComponents: .date)
-                        .datePickerStyle(.graphical)
+                    DatePicker("Date", selection: $date, displayedComponents: .date).datePickerStyle(.graphical)
                     DatePicker("Time", selection: $date, displayedComponents: .hourAndMinute)
-                } footer: {
-                    Text("Urgent reminders need a date and time.")
-                }
-            }
-            .navigationTitle("Set Date and Time")
-            .navigationBarTitleDisplayMode(.inline)
+                } footer: { Text("Urgent reminders need a date and time.") }
+            }.navigationTitle("Set Date and Time").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Set") {
-                        onSet(date)
-                        dismiss()
-                    }
-                    .fontWeight(.semibold)
-                }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Set") { onSet(date); dismiss() }.fontWeight(.semibold) }
             }
         }
     }
 }
 
-// MARK: - Preview
+/// Native share/print sheet; the system Print activity uses AirPrint.
+struct ActivityView: UIViewControllerRepresentable {
+    let items: [Any]
+    func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: items, applicationActivities: nil) }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+enum QuadrantExportFile {
+    static func text(_ text: String) -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Eisenhower Matrix.txt")
+        try? text.write(to: url, atomically: true, encoding: .utf8)
+        return url
+    }
+}
 
 #Preview {
-    let store = ReminderStore.listViewsPreviewStore()
-    return QuadrantRootView()
-        .environmentObject(store)
+    QuadrantRootView().environmentObject(ReminderStore.listViewsPreviewStore()).environmentObject(CalendarStore())
 }

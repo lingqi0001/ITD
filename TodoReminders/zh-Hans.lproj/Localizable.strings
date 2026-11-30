@@ -107,6 +107,10 @@
 "Dark" = "深色";
 "Liquid Glass uses the system appearance on supported iOS versions." = "在受支持的 iOS 版本上，液态玻璃会使用系统外观。";
 "Sync Not Available" = "同步暂不可用";
+"Language" = "语言";
+"English" = "英语";
+"Simplified Chinese" = "简体中文";
+"Changes apply immediately to system-localized controls." = "系统本地化控件将立即更新。";
 "Sync has not been implemented in the iOS app yet. Your data is stored on this device." = "iOS 版尚未实现同步，数据保存在本设备上。";
 "Show Sidebar" = "显示边栏";
 "Smart Lists" = "智能清单";

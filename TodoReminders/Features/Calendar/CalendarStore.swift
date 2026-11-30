@@ -125,7 +125,12 @@ final class CalendarStore: ObservableObject {
                 e.location.localizedCaseInsensitiveContains(q) ||
                 e.url.localizedCaseInsensitiveContains(q))
         }
-        .sorted { $0.startAt > $1.startAt }
+        .sorted {
+            let left = abs($0.startAt.timeIntervalSinceNow)
+            let right = abs($1.startAt.timeIntervalSinceNow)
+            if left != right { return left < right }
+            return $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
+        }
     }
 
     // MARK: - Events
@@ -179,6 +184,47 @@ final class CalendarStore: ObservableObject {
         guard var e = event(id: eventId) else { return }
         e.flagged.toggle()
         saveEvent(e)
+    }
+
+    // MARK: - File interchange
+
+    /// Imports a local .ics file into writable calendars, updating stable UIDs on re-import.
+    /// This mirrors MainActivity's icsImportLauncher, including preserving local id/flags.
+    @discardableResult
+    func importICS(_ data: Data) -> CalendarICSInterchange.ImportResult {
+        guard let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
+            return CalendarICSInterchange.ImportResult(added: 0, updated: 0)
+        }
+        let feed = CalendarICS.parse(text)
+        let targetId = writableCalendars.first(where: { $0.id == EventCalendar.personalId })?.id ?? writableCalendars.first?.id
+        guard !feed.events.isEmpty, let targetId else {
+            return CalendarICSInterchange.ImportResult(added: 0, updated: 0)
+        }
+        var added = 0
+        var updated = 0
+        for incoming in feed.events {
+            let existingIndex = events.firstIndex { event in
+                guard let uid = incoming.externalUid, !uid.isEmpty, !isReadOnly(event) else { return false }
+                return event.externalUid == uid || uid == event.id + "@todo"
+            }
+            var event = incoming
+            if let existingIndex {
+                let old = events[existingIndex]
+                event.id = old.id
+                event.calendarId = old.calendarId
+                event.createdAt = old.createdAt
+                event.flagged = old.flagged
+                event.externalUid = old.externalUid ?? incoming.externalUid
+                events[existingIndex] = event
+                updated += 1
+            } else {
+                event.calendarId = targetId
+                events.append(event)
+                added += 1
+            }
+        }
+        persist()
+        return CalendarICSInterchange.ImportResult(added: added, updated: updated)
     }
 
     // MARK: - Calendars

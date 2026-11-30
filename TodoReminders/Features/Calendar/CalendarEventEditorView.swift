@@ -371,6 +371,7 @@ struct CalendarEventEditorView: View {
 /// Event details (Apple Calendar "Event Details"): when, repeat, calendar, alerts, URL, notes.
 struct CalendarEventDetailView: View {
     @EnvironmentObject private var calendarStore: CalendarStore
+    @EnvironmentObject private var timerStore: TimerStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
@@ -379,6 +380,7 @@ struct CalendarEventDetailView: View {
 
     @State private var sheet: CalendarSheet?
     @State private var pendingDelete: EventOccurrence?
+    @State private var showingTimer = false
 
     var body: some View {
         Group {
@@ -392,6 +394,27 @@ struct CalendarEventDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .calendarSheets($sheet)
         .calendarDeleteConfirmation($pendingDelete) { dismiss() }
+        .linkedTimerScreen(isPresented: $showingTimer)
+    }
+
+    private func eventTimerMenu(_ occurrence: EventOccurrence) -> some View {
+        let link = FeatureTimerLinks.event(occurrence, colorArgb: calendarStore.calendar(id: occurrence.event.calendarId)?.colorArgb ?? EventCalendar.personalArgb)
+        return Menu {
+            Button {
+                FeatureTimerLinks.open(link, mode: .countdown, in: timerStore)
+                showingTimer = true
+            } label: {
+                Label("Timer", systemImage: "timer")
+            }
+            Button {
+                FeatureTimerLinks.open(link, mode: .stopwatch, in: timerStore)
+                showingTimer = true
+            } label: {
+                Label("Stopwatch", systemImage: "stopwatch")
+            }
+        } label: {
+            Label("Start Timer", systemImage: "timer")
+        }
     }
 
     @ViewBuilder
@@ -474,10 +497,20 @@ struct CalendarEventDetailView: View {
         }
         .listStyle(.insetGrouped)
         .toolbar {
-            if !readOnly {
-                ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if !readOnly {
                     Button("Edit") { sheet = .editEvent(id: event.id) }
                 }
+                Menu {
+                    ShareLink(item: CalendarICSInterchange.document(name: event.title, events: [event])) {
+                        Label("Share (.ics)", systemImage: "square.and.arrow.up")
+                    }
+                    Divider()
+                    eventTimerMenu(occ)
+                } label: {
+                    Image(systemName: "square.and.arrow.up")
+                }
+                .accessibilityLabel(Text("Share and Timer"))
             }
         }
     }
@@ -496,4 +529,5 @@ struct CalendarEventDetailView: View {
     }
     .environmentObject(store)
     .environmentObject(ReminderStore())
+    .environmentObject(TimerStore())
 }

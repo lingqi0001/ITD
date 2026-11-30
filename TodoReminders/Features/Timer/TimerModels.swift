@@ -248,6 +248,7 @@ struct IntervalSequence: Identifiable, Codable, Equatable, Hashable {
     var icon: String = "timer"
     /// ARGB badge colour; nil keeps the automatic blue.
     var color: UInt32? = nil
+    var imagePath: String? = nil
     var stages: [IntervalStage] = [IntervalStage()]
     /// Moves straight into the next phase; when off, each phase waits for a tap.
     var autoAdvance: Bool = true
@@ -495,10 +496,59 @@ struct TimerPreset: Identifiable, Codable, Equatable, Hashable {
     var paletteId: String? = nil
     var dialStyleId: String? = nil
     var glowAnimated: Bool? = nil
+    var links: [TimerLink] = []
+    var theme: TimerShortcutTheme = .system
 
     func displayTitle(_ fallback: String) -> String {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        return t.isEmpty ? fallback : t
+        if !t.isEmpty { return t }
+        return links.first?.titleSnapshot ?? fallback
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, title, seconds, icon, startsImmediately, autoFullscreen, keepScreenOn
+        case paletteId, dialStyleId, glowAnimated, links, theme
+    }
+
+    init() {}
+
+    init(id: String = UUID().uuidString, title: String = "", seconds: Int = 25 * 60, icon: String = "timer",
+         startsImmediately: Bool = true, autoFullscreen: Bool? = nil, keepScreenOn: Bool = false,
+         paletteId: String? = nil, dialStyleId: String? = nil, glowAnimated: Bool? = nil,
+         links: [TimerLink] = [], theme: TimerShortcutTheme = .system) {
+        self.id = id; self.title = title; self.seconds = seconds; self.icon = icon
+        self.startsImmediately = startsImmediately; self.autoFullscreen = autoFullscreen
+        self.keepScreenOn = keepScreenOn; self.paletteId = paletteId; self.dialStyleId = dialStyleId
+        self.glowAnimated = glowAnimated; self.links = links; self.theme = theme
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString
+        title = (try? c.decode(String.self, forKey: .title)) ?? ""
+        seconds = (try? c.decode(Int.self, forKey: .seconds)) ?? 25 * 60
+        icon = (try? c.decode(String.self, forKey: .icon)) ?? "timer"
+        startsImmediately = (try? c.decode(Bool.self, forKey: .startsImmediately)) ?? true
+        autoFullscreen = try? c.decodeIfPresent(Bool.self, forKey: .autoFullscreen)
+        keepScreenOn = (try? c.decode(Bool.self, forKey: .keepScreenOn)) ?? false
+        paletteId = try? c.decodeIfPresent(String.self, forKey: .paletteId)
+        dialStyleId = try? c.decodeIfPresent(String.self, forKey: .dialStyleId)
+        glowAnimated = try? c.decodeIfPresent(Bool.self, forKey: .glowAnimated)
+        links = (try? c.decode([TimerLink].self, forKey: .links)) ?? []
+        theme = (try? c.decode(TimerShortcutTheme.self, forKey: .theme)) ?? .system
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id); try c.encode(title, forKey: .title)
+        try c.encode(seconds, forKey: .seconds); try c.encode(icon, forKey: .icon)
+        try c.encode(startsImmediately, forKey: .startsImmediately)
+        try c.encodeIfPresent(autoFullscreen, forKey: .autoFullscreen)
+        try c.encode(keepScreenOn, forKey: .keepScreenOn)
+        try c.encodeIfPresent(paletteId, forKey: .paletteId)
+        try c.encodeIfPresent(dialStyleId, forKey: .dialStyleId)
+        try c.encodeIfPresent(glowAnimated, forKey: .glowAnimated)
+        try c.encode(links, forKey: .links); try c.encode(theme, forKey: .theme)
     }
 
     static let icons: [String] = [

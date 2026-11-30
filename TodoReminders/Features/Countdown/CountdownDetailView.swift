@@ -320,7 +320,10 @@ struct CountdownInfoSheet: View {
 
     @EnvironmentObject private var store: CountdownStore
     @EnvironmentObject private var reminderStore: ReminderStore
+    @EnvironmentObject private var timerStore: TimerStore
     @Environment(\.dismiss) private var dismiss
+    @State private var showingReminderLink = false
+    @State private var showingTimer = false
 
     var body: some View {
         NavigationStack {
@@ -358,6 +361,8 @@ struct CountdownInfoSheet: View {
 
                 if !isImported {
                     linkedSection
+                    timingSection
+                    timeRecordsSection
                 }
             }
             .navigationTitle("Details")
@@ -370,7 +375,14 @@ struct CountdownInfoSheet: View {
                         Label("Close", systemImage: "xmark")
                     }
                 }
-                ToolbarItem(placement: .primaryAction) {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    if !isImported {
+                        Button {
+                            showingReminderLink = true
+                        } label: {
+                            Label("Link Reminder", systemImage: "link.badge.plus")
+                        }
+                    }
                     if let onEdit {
                         Button("Edit", action: onEdit)
                     }
@@ -378,6 +390,54 @@ struct CountdownInfoSheet: View {
             }
         }
         .presentationDragIndicator(.visible)
+        .sheet(isPresented: $showingReminderLink) {
+            CountdownReminderLinkView(itemId: item.id)
+        }
+        .linkedTimerScreen(isPresented: $showingTimer)
+    }
+
+    private var timerLink: TimerLink { FeatureTimerLinks.countdown(item) }
+
+    private var timingSection: some View {
+        Section("Timing") {
+            Button {
+                FeatureTimerLinks.open(timerLink, mode: .countdown, in: timerStore)
+                showingTimer = true
+            } label: {
+                Label("Timer", systemImage: "timer")
+            }
+            Button {
+                FeatureTimerLinks.open(timerLink, mode: .stopwatch, in: timerStore)
+                showingTimer = true
+            } label: {
+                Label("Stopwatch", systemImage: "stopwatch")
+            }
+        }
+    }
+
+    private var timeRecordsSection: some View {
+        let records = timerStore.logs.activeEntries
+            .filter { $0.link.kind == .countdown && $0.link.targetId == item.id }
+            .sorted { $0.startedAt > $1.startedAt }
+        return Section("Time Records") {
+            LabeledContent("Total", value: records.isEmpty
+                           ? String(localized: "No records")
+                           : timerLogWords(records.reduce(0) { $0 + $1.activeMs }))
+            if records.isEmpty {
+                Text("Completed timer sessions linked to this countdown appear here.")
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(records) { record in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(timerLogWords(record.activeMs))
+                        Text(Date(timeIntervalSince1970: Double(record.startedAt) / 1000)
+                            .formatted(date: .abbreviated, time: .shortened))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
     }
 
     @ViewBuilder
@@ -477,4 +537,5 @@ private struct CountdownInfoTextRow: View {
         .environmentObject(CountdownStore())
         .environmentObject(ReminderStore())
         .environmentObject(CalendarStore(preview: false))
+        .environmentObject(TimerStore())
 }

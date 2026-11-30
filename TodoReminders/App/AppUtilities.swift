@@ -28,6 +28,7 @@ struct AppUtilityMenuItems: View {
 struct AppSettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("app.appearance") private var appearance = "system"
+    @AppStorage("app.language") private var appLanguage = "system"
     @AppStorage("navigation.calendar") private var showCalendar = true
     @AppStorage("navigation.countdown") private var showCountdown = true
     @AppStorage("navigation.quadrant") private var showQuadrant = true
@@ -41,6 +42,15 @@ struct AppSettingsSheet: View {
                         Text("Light").tag("light")
                         Text("Dark").tag("dark")
                     }
+                }
+                Section("Language") {
+                    Picker("Language", selection: $appLanguage) {
+                        Text("System").tag("system")
+                        Text("English").tag("en")
+                        Text("Simplified Chinese").tag("zh")
+                    }
+                } footer: {
+                    Text("Changes apply immediately to system-localized controls.")
                 }
                 Section {
                     Toggle("Calendar", isOn: $showCalendar)

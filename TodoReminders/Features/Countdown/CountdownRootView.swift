@@ -14,7 +14,9 @@ struct CountdownRootView: View {
     @EnvironmentObject private var calendarStore: CalendarStore
 
     @State private var path: [CountdownRoute] = []
+    @SceneStorage("countdown.pathData") private var pathData = Data()
     @State private var editorTarget: CountdownEditorTarget?
+    @State private var showingBirthdayImport = false
     @State private var pendingDelete: CountdownItem?
     @State private var editMode: EditMode = .inactive
     @State private var now = Date()
@@ -23,8 +25,24 @@ struct CountdownRootView: View {
     /// Columns follow the width the page actually gets (Android CountdownMinColumnWidth = 340).
     private var columns: Int { max(1, min(3, Int((width - 32) / 340))) }
 
+    private var pathBinding: Binding<[CountdownRoute]> {
+        Binding(get: {
+            if path.isEmpty, let restored = try? JSONDecoder().decode([CountdownRoute].self, from: pathData) {
+                return restored
+            }
+            return path
+        }, set: {
+            path = $0
+            pathData = (try? JSONEncoder().encode($0)) ?? Data()
+        })
+    }
+
+    private func navigate(_ route: CountdownRoute) {
+        pathBinding.wrappedValue.append(route)
+    }
+
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack(path: pathBinding) {
             page
                 .background {
                     GeometryReader { geo in
@@ -41,6 +59,9 @@ struct CountdownRootView: View {
         }
         .sheet(item: $editorTarget) { target in
             CountdownItemEditor(original: target.item)
+        }
+        .sheet(isPresented: $showingBirthdayImport) {
+            CalendarBirthdayImportView()
         }
         .alert(
             "Delete Countdown?",
@@ -175,7 +196,7 @@ struct CountdownRootView: View {
         let ended = item.isEnded(now: now)
         let hidden = store.isHidden(item.id)
         return Button {
-            path.append(.own(item.id))
+            navigate(.own(item.id))
         } label: {
             CountdownItemRow(item: item, now: now)
                 .opacity(hidden ? 0.5 : 1)
@@ -210,7 +231,7 @@ struct CountdownRootView: View {
         let item = imp.item
         let hidden = store.isHidden(item.id)
         return Button {
-            path.append(.imported(item.id))
+            navigate(.imported(item.id))
         } label: {
             CountdownItemRow(item: item, now: now)
                 .opacity(hidden ? 0.5 : 1)
@@ -325,8 +346,8 @@ struct CountdownRootView: View {
         let hidden = store.isHidden(item.id)
         return Button {
             switch cell {
-            case .own(let own): path.append(.own(own.id))
-            case .imported(let imp): path.append(.imported(imp.id))
+            case .own(let own): navigate(.own(own.id))
+            case .imported(let imp): navigate(.imported(imp.id))
             }
         } label: {
             CountdownItemRow(item: item, now: now, height: height)
@@ -374,6 +395,11 @@ struct CountdownRootView: View {
 
     @ViewBuilder
     private var optionsMenu: some View {
+        Button {
+            showingBirthdayImport = true
+        } label: {
+            Label("Import Birthdays", systemImage: "birthday.cake")
+        }
         Button {
             withAnimation { editMode = .active }
         } label: {
@@ -444,7 +470,7 @@ struct CountdownRootView: View {
     private func delete(_ item: CountdownItem) {
         store.unlinkReminders(from: item.id, in: reminderStore)
         store.delete(id: item.id)
-        path.removeAll { $0 == .own(item.id) }
+        pathBinding.wrappedValue.removeAll { $0 == .own(item.id) }
         pendingDelete = nil
     }
 }
@@ -454,4 +480,5 @@ struct CountdownRootView: View {
         .environmentObject(CountdownStore())
         .environmentObject(ReminderStore())
         .environmentObject(CalendarStore(preview: false))
+        .environmentObject(TimerStore())
 }

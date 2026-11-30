@@ -8,35 +8,79 @@ import AudioToolbox
 @MainActor
 struct TimerRootView: View {
     @EnvironmentObject private var store: TimerStore
+    @EnvironmentObject private var reminderStore: ReminderStore
+    @EnvironmentObject private var calendarStore: CalendarStore
+    @EnvironmentObject private var countdownStore: CountdownStore
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.scenePhase) private var scenePhase
     @State private var presetRequest: TimerPresetRequest?
     @State private var sequenceRequest: IntervalEditorRequest?
-    @State private var path: [String] = []
+    @SceneStorage("timer.path") private var pathData = Data()
     @State private var isFullscreen = false
+
+    private var pathBinding: Binding<[String]> {
+        Binding(get: { (try? JSONDecoder().decode([String].self, from: pathData)) ?? [] },
+                set: { pathData = (try? JSONEncoder().encode($0)) ?? Data() })
+    }
+    private var modeRail: some View {
+        VStack(spacing: 8) {
+            ForEach(TimerMode.allCases) { mode in
+                Button { store.mode = mode } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: mode == .stopwatch ? "stopwatch" : (mode == .interval ? "arrow.triangle.2.circlepath" : "timer"))
+                            .frame(width: 24)
+                        Text(mode.title).font(.body.weight(.semibold))
+                        Spacer()
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 13)
+                    .foregroundStyle(store.mode == mode ? palette.navTint : .primary)
+                    .background(store.mode == mode ? palette.navTint.opacity(0.18) : Color.clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }.buttonStyle(.plain)
+            }
+            Spacer()
+        }.padding(.horizontal, 12)
+    }
+
+    private func pageContent(palette: TimerPalette, pageColor: Color, dark: Bool) -> some View {
+        Group {
+            switch store.mode {
+            case .countdown:
+                CountdownPage(palette: palette, pageColor: pageColor, dark: dark,
+                              onAddPreset: { presetRequest = TimerPresetRequest(preset: TimerPreset(seconds: store.model.totalSeconds), isNew: true) },
+                              onEditPreset: { presetRequest = TimerPresetRequest(preset: $0, isNew: false) })
+            case .stopwatch:
+                StopwatchPage(palette: TimerPalettes.palette(id: store.paletteId), pageColor: pageColor, dark: dark)
+            case .interval:
+                IntervalModePage(palette: TimerPalettes.palette(id: store.paletteId), pageColor: pageColor, dark: dark,
+                                 onEdit: { sequenceRequest = IntervalEditorRequest(sequence: $0, isNew: false) })
+            }
+        }
+    }
+
+    private var forcedScheme: ColorScheme? {
+        guard store.mode == .countdown, let theme = store.activePreset?.theme else { return nil }
+        switch theme { case .system: nil; case .light: .light; case .dark: .dark }
+    }
 
     var body: some View {
         let dark = colorScheme == .dark
         let palette = store.palette
         let pageColor = TimerChrome.pageColor(dark: dark)
-        NavigationStack(path: $path) {
-            ZStack {
-                TimerPageBackground(palette: palette, dark: dark)
-                switch store.mode {
-                case .countdown:
-                    CountdownPage(
-                        palette: palette, pageColor: pageColor, dark: dark,
-                        onAddPreset: {
-                            presetRequest = TimerPresetRequest(preset: TimerPreset(seconds: store.model.totalSeconds), isNew: true)
-                        },
-                        onEditPreset: { presetRequest = TimerPresetRequest(preset: $0, isNew: false) }
-                    )
-                case .stopwatch:
-                    StopwatchPage(palette: TimerPalettes.palette(id: store.paletteId), pageColor: pageColor, dark: dark)
-                case .interval:
-                    IntervalModePage(
-                        palette: TimerPalettes.palette(id: store.paletteId), pageColor: pageColor, dark: dark,
-                        onEdit: { sequenceRequest = IntervalEditorRequest(sequence: $0, isNew: false) }
-                    )
+        NavigationStack(path: pathBinding) {
+            GeometryReader { geo in
+                ZStack {
+                    TimerPageBackground(palette: palette, dark: dark)
+                    if geo.size.width >= 700 {
+                        HStack(spacing: 0) {
+                            modeRail
+                                .frame(width: 190)
+                                .padding(.top, 12)
+                            pageContent(palette: palette, pageColor: pageColor, dark: dark)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                    } else {
+                        pageContent(palette: palette, pageColor: pageColor, dark: dark)
+                    }
                 }
             }
             .navigationTitle("Timer")
@@ -79,6 +123,11 @@ struct TimerRootView: View {
             }
         }
         .tint(palette.navTint)
+        .preferredColorScheme(forcedScheme)
+        .onAppear { store.attachReminderStore(reminderStore) }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { store.processPendingReminderCompletions() }
+        }
         .sheet(item: $presetRequest) { req in
             TimerPresetEditor(
                 original: req.preset, isNew: req.isNew,
@@ -93,13 +142,17 @@ struct TimerRootView: View {
                 onSave: { store.saveSequence($0) },
                 onDelete: {
                     store.deleteSequence(req.sequence)
-                    path.removeAll()
+                    pathBinding.wrappedValue.removeAll()
                 }
             )
         }
         .fullScreenCover(isPresented: $isFullscreen) {
             TimerFullscreenView(onDismiss: { isFullscreen = false })
                 .environmentObject(store)
+                .environmentObject(reminderStore)
+                .environmentObject(calendarStore)
+                .environmentObject(countdownStore)
+                .preferredColorScheme(forcedScheme)
         }
         .alert("Timer", isPresented: $store.doneAlertPending) {
             Button("Repeat") { store.startCountdown() }
@@ -146,6 +199,9 @@ struct TimerRootView: View {
 @MainActor
 private struct TimerFullscreenView: View {
     @EnvironmentObject private var store: TimerStore
+    @EnvironmentObject private var reminderStore: ReminderStore
+    @EnvironmentObject private var calendarStore: CalendarStore
+    @EnvironmentObject private var countdownStore: CountdownStore
     @Environment(\.colorScheme) private var colorScheme
     let onDismiss: () -> Void
 
@@ -158,9 +214,9 @@ private struct TimerFullscreenView: View {
             Group {
                 switch store.mode {
                 case .countdown:
-                    CountdownPage(palette: palette, pageColor: pageColor, dark: dark, onAddPreset: {}, onEditPreset: { _ in })
+                    CountdownPage(palette: palette, pageColor: pageColor, dark: dark, onAddPreset: {}, onEditPreset: { _ in }, fullscreen: true)
                 case .stopwatch:
-                    StopwatchPage(palette: TimerPalettes.palette(id: store.paletteId), pageColor: pageColor, dark: dark)
+                    StopwatchPage(palette: TimerPalettes.palette(id: store.paletteId), pageColor: pageColor, dark: dark, fullscreen: true)
                 case .interval:
                     IntervalModePage(palette: TimerPalettes.palette(id: store.paletteId), pageColor: pageColor, dark: dark, onEdit: { _ in })
                 }
@@ -194,58 +250,73 @@ private struct CountdownPage: View {
     let dark: Bool
     let onAddPreset: () -> Void
     let onEditPreset: (TimerPreset) -> Void
+    var fullscreen = false
 
     var body: some View {
         let fc = FaceColors(palette: palette, dark: dark, pageColor: pageColor)
-        let phase = store.phase
-        VStack(spacing: 12) {
-            if let preset = store.activePreset {
-                Label(preset.displayTitle(String(localized: "Timer")), systemImage: preset.icon)
-                    .font(.title3.weight(.semibold))
-                    .lineLimit(1)
-                    .padding(.top, 8)
+        GeometryReader { geo in
+            if geo.size.width >= 700 {
+                HStack(spacing: 32) {
+                    dial(width: min(geo.size.width * 0.58, 720), height: geo.size.height)
+                    VStack(spacing: 18) {
+                        TimerLinkHeader(mode: .countdown, fullscreen: fullscreen)
+                        presetTitle
+                        Spacer()
+                        controls(fc)
+                        if !fullscreen, store.phase == .setup || store.phase == .done {
+                            TimerPresetStrip(accent: fc.pageAccent, onAdd: onAddPreset, onEdit: onEditPreset)
+                        }
+                    }.frame(maxWidth: 420).padding(.trailing, 24).padding(.bottom, 20)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                VStack(spacing: 12) {
+                    TimerLinkHeader(mode: .countdown, fullscreen: fullscreen)
+                    presetTitle
+                    dial(width: geo.size.width, height: geo.size.height)
+                    if !fullscreen, store.phase == .setup || store.phase == .done {
+                        TimerPresetStrip(accent: fc.pageAccent, onAdd: onAddPreset, onEdit: onEditPreset)
+                    }
+                    controls(fc)
+                }.padding(.bottom, 20)
             }
-            GeometryReader { geo in
-                let dial = TimerChrome.fitDial(width: geo.size.width, height: geo.size.height, minSize: 200)
-                let ctx = TimerFaceContext(
-                    dialSize: dial, availableWidth: geo.size.width, phase: phase,
-                    progress: store.countdownProgress, runGeneration: store.runGeneration,
-                    restartedFromDone: store.restartedFromDone, remainingMs: store.remainingMs,
-                    configuredSeconds: store.configuredSeconds, animated: store.activeGlowAnimated,
-                    seconds: store.shownSeconds, palette: palette, pageColor: pageColor, dark: dark
-                )
-                ZStack {
-                    TimerFaceView(
-                        style: store.activeStyle, ctx: ctx, model: store.model,
-                        onPrimary: { store.countdownPrimary() },
-                        onTick: { TimerHaptics.tick($0) }
-                    )
-                    .id(store.activeStyle)
-                    .transition(.opacity.combined(with: .scale(scale: 0.92)))
-                }
-                .frame(width: geo.size.width, height: geo.size.height)
-                .animation(.spring(response: 0.45, dampingFraction: 0.78), value: store.activeStyle)
-            }
-            if phase == .setup || phase == .done {
-                TimerPresetStrip(accent: fc.pageAccent, onAdd: onAddPreset, onEdit: onEditPreset)
-            }
-            HStack {
-                TimerRoundButton(
-                    title: phase == .setup ? String(localized: "Reset") : String(localized: "Cancel"),
-                    tint: Color(uiColor: .systemGray), enabled: true
-                ) {
-                    store.cancelCountdown()
-                    TimerHaptics.tap()
-                }
-                Spacer()
-                TimerRoundButton(title: primaryTitle(phase), tint: fc.pageAccent, enabled: true) {
-                    store.countdownPrimary()
-                    TimerHaptics.tap()
-                }
-            }
-            .padding(.horizontal, 28)
-            .padding(.bottom, 20)
         }
+    }
+
+    @ViewBuilder private func dial(width: CGFloat, height: CGFloat) -> some View {
+        let dialSize = TimerChrome.fitDial(width: width, height: height, minSize: 200)
+        let ctx = TimerFaceContext(
+            dialSize: dialSize, availableWidth: width, phase: store.phase,
+            progress: store.countdownProgress, runGeneration: store.runGeneration,
+            restartedFromDone: store.restartedFromDone, remainingMs: store.remainingMs,
+            configuredSeconds: store.configuredSeconds, animated: store.activeGlowAnimated,
+            seconds: store.shownSeconds, palette: palette, pageColor: pageColor, dark: dark
+        )
+        TimerFaceView(style: store.activeStyle, ctx: ctx, model: store.model,
+                      onPrimary: { store.countdownPrimary() }, onTick: { TimerHaptics.tick($0) })
+            .frame(width: width, height: height)
+            .id(store.activeStyle)
+            .transition(.opacity.combined(with: .scale(scale: 0.92)))
+            .animation(.spring(response: 0.45, dampingFraction: 0.78), value: store.activeStyle)
+    }
+
+    @ViewBuilder private var presetTitle: some View {
+        if let preset = store.activePreset {
+            Label(preset.displayTitle(String(localized: "Timer")), systemImage: preset.icon)
+                .font(.title3.weight(.semibold)).lineLimit(1).padding(.top, 4)
+        }
+    }
+
+    private func controls(_ fc: FaceColors) -> some View {
+        HStack {
+            TimerRoundButton(title: store.phase == .setup ? String(localized: "Reset") : String(localized: "Cancel"),
+                             tint: Color(uiColor: .systemGray)) {
+                store.cancelCountdown(); TimerHaptics.tap()
+            }
+            Spacer()
+            TimerRoundButton(title: primaryTitle(store.phase), tint: fc.pageAccent) {
+                store.countdownPrimary(); TimerHaptics.tap()
+            }
+        }.padding(.horizontal, 28)
     }
 
     private func primaryTitle(_ phase: TimerPhase) -> String {
@@ -266,45 +337,53 @@ private struct StopwatchPage: View {
     let palette: TimerPalette
     let pageColor: Color
     let dark: Bool
+    var fullscreen = false
 
     var body: some View {
         let fc = FaceColors(palette: palette, dark: dark, pageColor: pageColor)
-        let sw = store.stopwatch
-        VStack(spacing: 12) {
-            GeometryReader { geo in
-                let dial = TimerChrome.fitDial(width: geo.size.width, height: geo.size.height, minSize: 180)
-                StopwatchFace(face: store.style, elapsedMs: sw.elapsedMs, running: sw.running, dialSize: dial,
-                              availableWidth: geo.size.width, palette: palette, pageColor: pageColor, dark: dark)
-                    .frame(width: geo.size.width, height: geo.size.height)
-            }
-            HStack {
-                TimerRoundButton(
-                    title: sw.running || sw.elapsedMs == 0 ? String(localized: "Lap") : String(localized: "Reset"),
-                    tint: Color(uiColor: .systemGray),
-                    enabled: sw.running || sw.elapsedMs > 0
-                ) {
-                    store.stopwatchLapOrReset()
-                    TimerHaptics.tap()
-                }
-                Spacer()
-                TimerRoundButton(
-                    title: sw.running ? String(localized: "Stop") : String(localized: "Start"),
-                    tint: sw.running ? Color(uiColor: .systemRed) : fc.pageAccent,
-                    enabled: true
-                ) {
-                    store.stopwatchToggle()
-                    TimerHaptics.tap()
-                }
-            }
-            .padding(.horizontal, 28)
-            if !sw.laps.isEmpty {
-                LapList(stopwatch: sw)
-                    .frame(height: 220)
+        GeometryReader { geo in
+            if geo.size.width >= 700 {
+                HStack(spacing: 32) {
+                    dial(width: min(geo.size.width * 0.58, 720), height: geo.size.height)
+                    VStack(spacing: 16) {
+                        TimerLinkHeader(mode: .stopwatch, fullscreen: fullscreen)
+                        Spacer()
+                        controls(fc)
+                        if !store.stopwatch.laps.isEmpty { LapList(stopwatch: store.stopwatch).frame(maxHeight: .infinity) }
+                    }.frame(maxWidth: 420).padding(.trailing, 24).padding(.bottom, 20)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                Spacer().frame(height: 8)
+                VStack(spacing: 12) {
+                    TimerLinkHeader(mode: .stopwatch, fullscreen: fullscreen)
+                    dial(width: geo.size.width, height: geo.size.height)
+                    controls(fc)
+                    if !store.stopwatch.laps.isEmpty { LapList(stopwatch: store.stopwatch).frame(height: 220) }
+                    else { Spacer().frame(height: 8) }
+                }.padding(.bottom, 12)
             }
         }
-        .padding(.bottom, 12)
+    }
+
+    @ViewBuilder private func dial(width: CGFloat, height: CGFloat) -> some View {
+        let size = TimerChrome.fitDial(width: width, height: height, minSize: 180)
+        StopwatchFace(face: store.style, elapsedMs: store.stopwatch.elapsedMs, running: store.stopwatch.running,
+                      dialSize: size, availableWidth: width, palette: palette, pageColor: pageColor, dark: dark)
+            .frame(width: width, height: height)
+    }
+
+    private func controls(_ fc: FaceColors) -> some View {
+        HStack {
+            TimerRoundButton(title: store.stopwatch.running || store.stopwatch.elapsedMs == 0 ? String(localized: "Lap") : String(localized: "Reset"),
+                             tint: Color(uiColor: .systemGray), enabled: store.stopwatch.running || store.stopwatch.elapsedMs > 0) {
+                store.stopwatchLapOrReset(); TimerHaptics.tap()
+            }
+            Spacer()
+            TimerRoundButton(title: store.stopwatch.running ? String(localized: "Pause")
+                                 : (store.stopwatch.elapsedMs > 0 ? String(localized: "Resume") : String(localized: "Start")),
+                             tint: store.stopwatch.running ? Color(uiColor: .systemRed) : fc.pageAccent) {
+                store.stopwatchToggle(); TimerHaptics.tap()
+            }
+        }.padding(.horizontal, 28)
     }
 }
 
@@ -358,9 +437,17 @@ private struct TimerPresetStrip: View {
                     .buttonStyle(.plain)
                     .contextMenu {
                         Button { onEdit(p) } label: { Label("Edit", systemImage: "pencil") }
+                        Button { store.movePresetToFront(p) } label: { Label("Move to Front", systemImage: "arrow.up.to.line") }
                         Button(role: .destructive) { store.deletePreset(p) } label: { Label("Delete", systemImage: "trash") }
                     }
-                }
+                    .draggable(p.id)
+                    .dropDestination(for: String.self) { ids, _ in
+                        guard let id = ids.first, id != p.id,
+                              let from = store.presets.firstIndex(where: { $0.id == id }),
+                              let to = store.presets.firstIndex(where: { $0.id == p.id }) else { return false }
+                        store.movePresets(from: IndexSet(integer: from), to: to)
+                        return true
+                    }
                 ForEach(recents, id: \.self) { s in
                     Button { store.setDuration(s); TimerHaptics.tick(false) } label: {
                         chip(icon: "clock.arrow.circlepath", title: TimerFormat.words(s), subtitle: String(localized: "Recent"))
@@ -378,6 +465,11 @@ private struct TimerPresetStrip: View {
             .padding(.horizontal, 16)
         }
         .frame(height: 56)
+        .dropDestination(for: String.self) { ids, _ in
+            guard let id = ids.first, let from = store.presets.firstIndex(where: { $0.id == id }) else { return false }
+            store.movePresets(from: IndexSet(integer: from), to: store.presets.count)
+            return true
+        }
     }
 
     private func chip(icon: String, title: String, subtitle: String) -> some View {
@@ -402,7 +494,7 @@ struct TimerPresetRequest: Identifiable {
     var isNew: Bool
 }
 
-/// Android TimerShortcutEditor (without links): title, duration, icon, behaviour and the current skin.
+/// Android TimerShortcutEditor: title, duration, icon, linked items, theme, behaviour and the current skin.
 @MainActor
 struct TimerPresetEditor: View {
     @EnvironmentObject private var store: TimerStore
@@ -414,6 +506,7 @@ struct TimerPresetEditor: View {
 
     @State private var draft: TimerPreset
     @State private var useSkin: Bool
+    @State private var showLinkPicker = false
     @State private var confirmDelete = false
 
     init(original: TimerPreset, isNew: Bool, onSave: @escaping (TimerPreset) -> Void, onDelete: @escaping () -> Void) {
@@ -449,6 +542,28 @@ struct TimerPresetEditor: View {
                         }
                     }
                     .padding(.vertical, 6)
+                }
+                Section {
+                    HStack {
+                        Text("Linked Items").font(.headline)
+                        Spacer()
+                        Button { showLinkPicker = true } label: { Label("Add Link", systemImage: "plus") }
+                    }
+                    ForEach(draft.links) { link in
+                        HStack(spacing: 8) {
+                            Image(systemName: link.kind.icon).foregroundStyle(link.color)
+                            Text(link.titleSnapshot).lineLimit(1)
+                            Spacer()
+                            Button(role: .destructive) { draft.links.removeAll { $0.sameTarget(link) } } label: {
+                                Image(systemName: "minus.circle")
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                }
+                Section("Theme") {
+                    Picker("Theme", selection: $draft.theme) {
+                        ForEach(TimerShortcutTheme.allCases) { Text($0.title).tag($0) }
+                    }.pickerStyle(.segmented)
                 }
                 Section {
                     Toggle("Start Immediately", isOn: $draft.startsImmediately)
@@ -495,6 +610,12 @@ struct TimerPresetEditor: View {
             .confirmationDialog("Delete Preset?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete", role: .destructive) { onDelete(); dismiss() }
                 Button("Cancel", role: .cancel) {}
+            }
+            .sheet(isPresented: $showLinkPicker) {
+                TimerLinkPickerSheet(mode: .countdown, initialSelection: Set(draft.links), allowsMultiple: true) { links in
+                    draft.links = links
+                }
+                .environmentObject(store)
             }
         }
     }
@@ -655,4 +776,7 @@ enum TimerHaptics {
 #Preview("Timer") {
     TimerRootView()
         .environmentObject(TimerStore())
+        .environmentObject(ReminderStore.listViewsPreviewStore())
+        .environmentObject(CalendarStore())
+        .environmentObject(CountdownStore())
 }
