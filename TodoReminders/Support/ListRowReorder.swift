@@ -322,7 +322,9 @@ final class ListRowDragAnchor: UIView {
         var parent = superview
         while let view = parent {
             if let scroll = view as? UIScrollView {
-                reorder?.register(self, in: scroll)
+                // A SwiftUI List (a collection view) reorders through native `.onMove` instead (see
+                // `onRowMove`): there the rows' context menus take the long press from this drag.
+                if !(scroll is UICollectionView) { reorder?.register(self, in: scroll) }
                 return
             }
             parent = view.superview
@@ -361,5 +363,33 @@ extension View {
         background {
             if enabled { ListRowDragRegistration(reorder: reorder, id: id, actions: actions) }
         }
+    }
+}
+
+extension ListRowDrop {
+    /// Converts a native `.onMove` (one row from `from`, inserted before `to`) into a drop.
+    static func nativeMove(_ ids: [String], from: Int, to: Int) -> ListRowDrop? {
+        guard ids.indices.contains(from) else { return nil }
+        let source = ids[from]
+        if to < ids.count {
+            guard to != from, to != from + 1 else { return nil }
+            return ListRowDrop(source: source, target: ids[to], position: .before)
+        }
+        guard let last = ids.last, last != source else { return nil }
+        return ListRowDrop(source: source, target: last, position: .after)
+    }
+}
+
+extension DynamicViewContent {
+    /// Native List reordering (long press, then drag; works alongside context menus) that commits
+    /// through the same drop actions the custom drag used. `ids` must match the ForEach rows.
+    func onRowMove(_ ids: [String], enabled: Bool = true,
+                   actions: @escaping (String) -> ListRowDragActions?) -> some DynamicViewContent {
+        onMove(perform: enabled ? { source, destination in
+            guard source.count == 1, let from = source.first,
+                  let drop = ListRowDrop.nativeMove(ids, from: from, to: destination),
+                  let actions = actions(drop.source), actions.accepts(drop.target) else { return }
+            withAnimation(.snappy) { actions.commit(drop) }
+        } : nil)
     }
 }

@@ -247,6 +247,7 @@ struct HomeView: View {
                             listRow(item, indent: item.parentGroupId == nil ? 0 : 16)
                         }
                     }
+                    .onRowMove(visibleHomeDragLists.map(\.id)) { id in store.list(id: id).map { homeDragActions(for: $0) } }
                     if !store.recentlyDeleted.isEmpty {
                         Button { sheet = .recentlyDeleted } label: {
                             HStack(spacing: 12) {
@@ -487,6 +488,7 @@ struct HomeView: View {
                     }
                 }
             }
+            .onRowMove(cards) { editDragActions(for: $0) }
             Color.clear.frame(height: 8).contentShape(Rectangle()).listRowSeparator(.hidden).listRowBackground(Color.clear)
                 .listRowDrag(editReorder, id: Self.editCardsEnd)
         }
@@ -543,6 +545,7 @@ struct HomeView: View {
                     }
                 }
             }
+            .onRowMove(lists.map { "list:" + $0.id }) { editDragActions(for: $0) }
             Color.clear.frame(height: 8).contentShape(Rectangle())
                 .listRowDrag(editReorder, id: Self.editListsEnd)
         } header: {
@@ -976,6 +979,7 @@ private extension HomeView {
                 pixelListEntryRow(entry)
                     .homePixelRow(first: index == 0, last: index == total - 1, ruleInset: entry.depth == 0 ? 60 : 76)
             }
+            .onRowMove(entries.map { $0.list.id }) { id in store.list(id: id).map { homeDragActions(for: $0) } }
             if hasDeleted {
                 Button { sheet = .recentlyDeleted } label: {
                     HStack(spacing: 12) {

@@ -39,15 +39,18 @@ struct SidebarHomeView: View {
                 }
                 Section("My Lists") {
                     let groupIDs = Set(lists.filter(\.isGroup).map(\.id))
-                    ForEach(lists.filter { $0.parentGroupId.map { !groupIDs.contains($0) } ?? true }) { list in
+                    let roots = lists.filter { $0.parentGroupId.map { !groupIDs.contains($0) } ?? true }
+                    ForEach(roots) { list in
                         if list.isGroup {
                             DisclosureGroup(isExpanded: groupExpanded(list.id)) {
                                 Button { select(.group(list.id)) } label: {
                                     Label("All Lists", systemImage: "folder")
                                 }
-                                ForEach(lists.filter { !$0.isGroup && $0.parentGroupId == list.id }) { child in
+                                let children = lists.filter { !$0.isGroup && $0.parentGroupId == list.id }
+                                ForEach(children) { child in
                                     listButton(child)
                                 }
+                                .onRowMove(children.map(\.id), actions: moveActions)
                             } label: {
                                 Label(list.name, systemImage: "folder.fill")
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -59,6 +62,7 @@ struct SidebarHomeView: View {
                             listButton(list)
                         }
                     }
+                    .onRowMove(roots.map(\.id), actions: moveActions)
                 }
             }
             .homePixelListChrome()
@@ -129,6 +133,11 @@ struct SidebarHomeView: View {
             .listRowDrag(reorder, id: list.id, actions: store.pinnedListIds.contains(list.id) ? nil : dragActions(list))
             .opacity(reorder.source == list.id ? 0 : 1)
             .homePixelPlainRow()
+    }
+
+    private func moveActions(_ id: String) -> ListRowDragActions? {
+        guard !store.pinnedListIds.contains(id), let list = store.list(id: id) else { return nil }
+        return dragActions(list)
     }
 
     private func groupExpanded(_ id: String) -> Binding<Bool> {

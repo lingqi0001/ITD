@@ -137,6 +137,7 @@ struct CourseHomeView: View {
                             .listRowDrag(courseReorder, id: course.id, actions: dragActions)
                             .opacity(courseReorder.source == course.id ? 0 : 1)
                     }
+                    .onRowMove(courses.map(\.id)) { _ in dragActions }
                 }
             }
         }

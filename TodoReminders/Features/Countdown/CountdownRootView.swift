@@ -223,7 +223,7 @@ struct CountdownRootView: View {
                     ForEach(s.pinned) { item in
                         ownRow(item, dragActions: gestureReorderEnabled ? actions : nil)
                     }
-                    .onMove(perform: editMode.isEditing ? { from, to in
+                    .onMove(perform: editMode.isEditing || gestureReorderEnabled ? { from, to in
                         store.move(sectionIds: s.pinned.map(\.id), from: from, to: to)
                     } : nil)
                     ForEach(s.pinnedImported) { imp in importedRow(imp) }
@@ -236,7 +236,7 @@ struct CountdownRootView: View {
                     ForEach(s.upcoming) { item in
                         ownRow(item, dragActions: gestureReorderEnabled ? actions : nil)
                     }
-                    .onMove(perform: editMode.isEditing ? { from, to in
+                    .onMove(perform: editMode.isEditing || gestureReorderEnabled ? { from, to in
                         store.move(sectionIds: s.upcoming.map(\.id), from: from, to: to)
                     } : nil)
                 } header: {

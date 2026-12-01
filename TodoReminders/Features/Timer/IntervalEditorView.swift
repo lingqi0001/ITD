@@ -88,6 +88,7 @@ struct IntervalEditorView: View {
                 }
             }
             .timerPixelSurface()
+            .disablesContentPopGesture()
             .navigationTitle(isNew ? LocalizedStringKey("New Interval Timer") : LocalizedStringKey("Interval Timer"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -269,7 +270,9 @@ struct IntervalEditorView: View {
             stepRow(stageId: stageId, group: group, step: step, nested: nested,
                     index: items.firstIndex(of: step) ?? 0, count: items.count)
         }
-
+        .onMove { source, destination in
+            updateSteps(stageId, group) { $0.move(fromOffsets: source, toOffset: destination) }
+        }
     }
 
     private func stepRow(stageId: String, group: IntervalStepGroup, step: IntervalStep, nested: Bool, index: Int, count: Int) -> some View {

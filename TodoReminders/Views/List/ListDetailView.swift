@@ -88,6 +88,7 @@ struct ListDetailView: View {
         .navigationTitle(list.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbarContent(list, visible: visible) }
+        .disablesContentPopGesture()
         return decorated(base, list: list, completedCount: completedCount)
     }
 
@@ -283,12 +284,54 @@ struct ListDetailView: View {
     @ViewBuilder
     private func sectionRows(_ list: ReminderList, section: ListSection?, reminders: [Reminder]) -> some View {
         if !(section?.collapsed ?? list.othersCollapsed) {
-            ForEach(Array(reminders.enumerated()), id: \.element.id) { index, r in
-                let ref = ReminderRef(listId: list.id, reminder: r)
-                // Android prevParentId: the open reminder right above an open one without subtasks.
-                let above = index > 0 ? reminders[index - 1] : nil
-                let indentParent = (!r.completed && r.subtasks.isEmpty && above?.completed == false) ? above?.id : nil
-                if selecting {
+            if selecting {
+                selectionRows(list, reminders: reminders)
+            } else {
+                // One flat ForEach (reminders and their open subtasks) so native onMove sees every row.
+                let rows = flatRows(reminders)
+                ForEach(rows, id: \.key) { row in
+                    switch row {
+                    case .reminder(let r, let indentParent):
+                        reminderDragRow(ReminderRef(listId: list.id, reminder: r), indentParent: indentParent)
+                            .id(r.id)
+                            .moveDisabled(r.completed)
+                    case .subtask(let child, let parent):
+                        subtaskDragRow(child, parent: parent, tint: list.color)
+                            .moveDisabled(parent.completed)
+                    }
+                }
+                .onRowMove(rows.map(\.key)) { key in ReminderDragRow(key).flatMap { dragActions(for: $0) } }
+                .listRowBackground(Color.clear)
+
+                newReminderRow(list, sectionId: section?.id)
+            }
+        }
+    }
+
+    private enum FlatRow {
+        case reminder(Reminder, indentParent: String?)
+        case subtask(ReminderSubtask, parent: Reminder)
+
+        var key: String {
+            switch self {
+            case .reminder(let r, _): ReminderDragRow.reminder(r.id).key
+            case .subtask(let child, _): ReminderDragRow.subtask(child.id).key
+            }
+        }
+    }
+
+    private func flatRows(_ reminders: [Reminder]) -> [FlatRow] {
+        reminders.enumerated().flatMap { index, r -> [FlatRow] in
+            // Android prevParentId: the open reminder right above an open one without subtasks.
+            let above = index > 0 ? reminders[index - 1] : nil
+            let indentParent = (!r.completed && r.subtasks.isEmpty && above?.completed == false) ? above?.id : nil
+            let children = collapsedSubtasks.contains(r.id) ? [] : r.subtasks.map { FlatRow.subtask($0, parent: r) }
+            return [.reminder(r, indentParent: indentParent)] + children
+        }
+    }
+
+    private func selectionRows(_ list: ReminderList, reminders: [Reminder]) -> some View {
+        ForEach(reminders) { r in
                     Button {
                         if selectedIds.contains(r.id) { selectedIds.remove(r.id) } else { selectedIds.insert(r.id) }
                     } label: {
@@ -303,23 +346,8 @@ struct ListDetailView: View {
                             Spacer()
                         }.contentShape(Rectangle())
                     }.buttonStyle(.plain)
-                } else {
-                    reminderDragRow(ref, indentParent: indentParent)
-                        .id(r.id)
-                    if !collapsedSubtasks.contains(r.id) {
-                        ForEach(r.subtasks) { child in
-                            subtaskDragRow(child, parent: r, tint: list.color)
-                        }
-                    }
-                }
-            }
-            .listRowBackground(Color.clear)
-
-            if !selecting {
-                newReminderRow(list, sectionId: section?.id)
-                    .opacity(reminderReorder.source == ReminderDragRow.section(section?.id).key ? 0 : 1)
-            }
         }
+        .listRowBackground(Color.clear)
     }
 
     private func reminderDragRow(_ ref: ReminderRef, indentParent: String?) -> some View {
