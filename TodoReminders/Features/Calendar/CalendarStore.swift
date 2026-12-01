@@ -474,27 +474,6 @@ final class CalendarStore: ObservableObject {
         rescheduleAlerts()
     }
 
-    private func loadDeleted() {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .millisecondsSince1970
-        if let data = try? Data(contentsOf: deletedFileURL),
-           let decoded = try? decoder.decode([DeletedCalendarEvent].self, from: data) {
-            deletedEvents = decoded
-        }
-    }
-
-    private func persistDeleted() {
-        let snapshot = deletedEvents
-        let url = deletedFileURL
-        deletedSaveTask?.cancel()
-        deletedSaveTask = Task.detached(priority: .utility) {
-            let encoder = JSONEncoder()
-            encoder.dateEncodingStrategy = .millisecondsSince1970
-            guard let data = try? encoder.encode(snapshot), !Task.isCancelled else { return }
-            try? data.write(to: url, options: .atomic)
-        }
-    }
-
     // MARK: - Alerts
 
     /// Replaces all pending "event." notifications with the next alerts (debounced).

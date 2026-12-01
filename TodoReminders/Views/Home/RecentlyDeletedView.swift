@@ -70,33 +70,37 @@ struct RecentlyDeletedView: View {
     }
     private var allEmpty: Bool { items.isEmpty && extraItems.isEmpty }
 
-    var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    Text("Items are available here for 30 days. After that time, they will be permanently deleted.")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                    ForEach(visibleItems) { item in
-                        row(item)
-                    }
-                    .onMove { source, destination in
-                        guard query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-                        var ids = items.map(\.id)
-                        ids.move(fromOffsets: source, toOffset: destination)
-                        store.reorderRecentlyDeleted(ids)
-                    }
+    private var listContent: some View {
+        List {
+            Section {
+                Text("Items are available here for 30 days. After that time, they will be permanently deleted.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                ForEach(visibleItems) { item in
+                    row(item)
                 }
-                if !visibleExtras.isEmpty {
-                    Section("Calendar & Countdowns") {
-                        ForEach(visibleExtras) { extra in
-                            extraRow(extra)
-                        }
+                .onMove { source, destination in
+                    guard query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                    var ids = items.map(\.id)
+                    ids.move(fromOffsets: source, toOffset: destination)
+                    store.reorderRecentlyDeleted(ids)
+                }
+            }
+            if !visibleExtras.isEmpty {
+                Section("Calendar & Countdowns") {
+                    ForEach(visibleExtras) { extra in
+                        extraRow(extra)
                     }
                 }
             }
-            .listStyle(.plain)
+        }
+        .listStyle(.plain)
+    }
+
+    var body: some View {
+        NavigationStack {
+            listContent
             .scrollContentBackground(isPixel ? .hidden : .automatic)
             .background { if isPixel { ListPixelPageBackground() } }
             .environment(\.editMode, $editMode)

@@ -232,7 +232,7 @@ struct ReminderEditorView: View {
                 dismiss()
                 return
             }
-            var initial = found.subtask.details ?? Reminder(id: found.subtask.id, title: found.subtask.title, completed: found.subtask.completed)
+            var initial = found.subtask.details ?? Reminder(title: found.subtask.title)
             initial.id = found.subtask.id
             initial.title = found.subtask.title
             initial.completed = found.subtask.completed

@@ -684,7 +684,7 @@ final class ReminderStore: ObservableObject {
 
     func toggleSubtaskFlag(_ subtaskId: String, parentId: String) {
         guard let found = subtask(id: subtaskId, inParent: parentId) else { return }
-        var detail = found.subtask.details ?? Reminder(id: found.subtask.id, title: found.subtask.title, completed: found.subtask.completed)
+        var detail = found.subtask.details ?? Reminder(title: found.subtask.title)
         detail.id = found.subtask.id
         detail.title = found.subtask.title
         detail.completed = found.subtask.completed
@@ -703,7 +703,7 @@ final class ReminderStore: ObservableObject {
         let above = Array(parent.subtasks.prefix(subIndex))
         let below = Array(parent.subtasks.dropFirst(subIndex + 1))
         let sub = parent.subtasks[subIndex]
-        var restored = sub.details ?? Reminder(id: sub.id, title: sub.title, completed: sub.completed)
+        var restored = sub.details ?? Reminder(title: sub.title)
         restored.id = sub.id
         restored.title = sub.title
         restored.completed = sub.completed
@@ -723,7 +723,7 @@ final class ReminderStore: ObservableObject {
               let listIndex = lists.firstIndex(where: { $0.id == found.listId }),
               let parentIndex = lists[listIndex].reminders.firstIndex(where: { $0.id == parentId }) else { return }
         let sub = found.subtask
-        var asReminder = sub.details ?? Reminder(id: sub.id, title: sub.title, completed: sub.completed)
+        var asReminder = sub.details ?? Reminder(title: sub.title)
         asReminder.id = sub.id
         asReminder.title = sub.title
         asReminder.completed = sub.completed
@@ -884,7 +884,7 @@ final class ReminderStore: ObservableObject {
                   let parentIdx = lists[srcIdx].reminders.firstIndex(where: { $0.id == parentId }),
                   let subIdx = lists[srcIdx].reminders[parentIdx].subtasks.firstIndex(where: { $0.id == payload.id }) else { return }
             let sub = lists[srcIdx].reminders[parentIdx].subtasks.remove(at: subIdx)
-            var promoted = sub.details ?? Reminder(id: sub.id, title: sub.title, completed: sub.completed)
+            var promoted = sub.details ?? Reminder(title: sub.title)
             promoted.id = sub.id
             promoted.title = sub.title
             promoted.completed = sub.completed

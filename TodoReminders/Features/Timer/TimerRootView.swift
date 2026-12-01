@@ -639,7 +639,7 @@ private struct StopwatchPage: View {
         let (icon, label): (String, String) = sw.running ? ("pause.fill", String(localized: "Pause"))
             : (sw.elapsedMs > 0 ? ("play.fill", String(localized: "Resume")) : ("play.fill", String(localized: "Start")))
         let trailingIcon = sw.running ? "flag.fill" : "stop.fill"
-        let trailingLabel = sw.running ? String(localized: "Lap") : String(localized: "Reset")
+        let trailingLabel: LocalizedStringKey = sw.running ? "Lap" : "Reset"
         return TimerButtons(accent: palette.accent, icon: icon, label: label, onPrimary: {
             store.stopwatchToggle(); TimerHaptics.tap()
         }, trailing: {

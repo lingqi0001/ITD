@@ -15,16 +15,12 @@ struct DeletedCountdown: Codable, Identifiable, Equatable {
         self.linkedReminderIds = linkedReminderIds
     }
 
-    enum CodingKeys: String, CodingKey { case payload, deletedAt, linked, item }
+    enum CodingKeys: String, CodingKey { case payload, deletedAt, linked }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         deletedAt = (try? c.decode(Date.self, forKey: .deletedAt)) ?? Date()
         linkedReminderIds = (try? c.decode([String].self, forKey: .linked)) ?? []
-        if let direct = try? c.decode(CountdownItem.self, forKey: .item) {
-            item = direct
-            return
-        }
         let payload = try c.decode(String.self, forKey: .payload)
         guard let data = payload.data(using: .utf8) else {
             throw DecodingError.dataCorruptedError(forKey: .payload, in: c, debugDescription: "Invalid UTF-8 countdown payload")

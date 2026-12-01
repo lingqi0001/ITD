@@ -564,12 +564,6 @@ struct ListDetailView: View {
             isSourcePlaceholder: { key in
                 source.taskID != nil && source.taskID == ReminderDragRow(key)?.taskID
             },
-            startsIndented: startsIndented,
-            isPreviewIndented: { drop in
-                guard let drop, let current = store.list(id: listId) else { return startsIndented }
-                return current.isDropNestedAsSubtask(drop, collapsedParents: collapsedSubtasks)
-            },
-            crossScreenPayload: crossScreenPayload(for: source, in: list),
             canHold: { key in
                 guard let current = store.list(id: listId), let target = ReminderDragRow(key),
                       let moving = source.taskID else { return false }
@@ -583,6 +577,12 @@ struct ListDetailView: View {
             didHold: { key in
                 if case .reminder(let id)? = ReminderDragRow(key) { collapsedSubtasks.remove(id) }
             },
+            startsIndented: startsIndented,
+            isPreviewIndented: { drop in
+                guard let drop, let current = store.list(id: listId) else { return startsIndented }
+                return current.isDropNestedAsSubtask(drop, collapsedParents: collapsedSubtasks)
+            },
+            crossScreenPayload: crossScreenPayload(for: source, in: list),
             commit: commitReminderDrag
         )
     }

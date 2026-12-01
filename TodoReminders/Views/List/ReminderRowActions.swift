@@ -42,7 +42,7 @@ struct ReminderRowActions: ViewModifier {
     /// Live copy, so menus opened after an edit show the current state.
     private var reminder: Reminder {
         if let parentId, let found = store.subtask(id: reminderId, inParent: parentId) {
-            var r = found.subtask.details ?? Reminder(id: found.subtask.id, title: found.subtask.title, completed: found.subtask.completed)
+            var r = found.subtask.details ?? Reminder(title: found.subtask.title)
             r.id = found.subtask.id
             r.title = found.subtask.title
             r.completed = found.subtask.completed
@@ -708,7 +708,7 @@ struct ScrollSwipeRow<Content: View>: View {
             ListPixelSwipeLabel(title: item.title, systemImage: item.systemImage)
                 .labelStyle(VerticalSwipeLabelStyle())
                 .foregroundStyle(.white)
-                .frame(width: max(width, 0), maxHeight: .infinity)
+                .frame(width: max(width, 0)).frame(maxHeight: .infinity)
                 .background(item.tint)
                 .contentShape(Rectangle())
         }
@@ -947,7 +947,7 @@ extension View {
                            scrollSwipe: Binding<String?>? = nil,
                            dragDisabled: Bool = false,
                            onDetails: @escaping () -> Void) -> some View {
-        var r = subtask.details ?? Reminder(id: subtask.id, title: subtask.title, completed: subtask.completed)
+        var r = subtask.details ?? Reminder(title: subtask.title)
         r.id = subtask.id
         r.title = subtask.title
         r.completed = subtask.completed
