@@ -68,7 +68,7 @@ struct CountdownItemRow: View {
         let onPhoto = CountdownCoverStore.url(for: item.imagePath) != nil
         let titleColor = onPhoto ? Color.white : Color.primary
         let subColor = onPhoto ? Color.white.opacity(0.82) : Color.secondary
-        HStack(spacing: 0) {
+        return HStack(spacing: 0) {
             CountdownBadgeView(color: item.badgeColor, systemName: item.icon)
                 .padding(.trailing, 12)
             VStack(alignment: .leading, spacing: 1) {
