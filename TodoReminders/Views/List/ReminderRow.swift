@@ -148,7 +148,7 @@ struct ReminderRow: View {
                     .font(.system(size: 17))
                     .focused($focus, equals: .title)
                     .submitLabel(.done)
-                    .onSubmit(finishEditing)
+                    .onSubmit { finishEditing() }
                 Button(action: openInfo) {
                     Image(systemName: "info.circle")
                         .font(.system(size: 20))
