@@ -42,14 +42,17 @@ private struct QuadrantOverview: View {
     var body: some View {
         let groups = controller.grouped(store, calendars: calendarStore)
         ScrollView {
-            Grid(horizontalSpacing: 8, verticalSpacing: 12) {
-                GridRow { card(.importantUrgent, groups); card(.importantNotUrgent, groups) }
-                GridRow { card(.urgentNotImportant, groups); card(.neither, groups) }
+            // A true 2×2 matrix: both cards in a row share its top edge and its height.
+            VStack(spacing: 12) {
+                quadrantRow(.importantUrgent, .importantNotUrgent, groups)
+                quadrantRow(.urgentNotImportant, .neither, groups)
             }
             .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 28)
         }
         .background { if isPixel { ListPixelPageBackground() } else { Color(.systemGroupedBackground) } }
         .navigationTitle("Matrix")
+        // Same title placement as the Lists home page: on the toolbar row, beside the trailing button.
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -66,8 +69,17 @@ private struct QuadrantOverview: View {
             }
         }
     }
+    private func quadrantRow(_ leading: Quadrant, _ trailing: Quadrant, _ groups: [Quadrant: [QuadrantItem]]) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            card(leading, groups)
+            card(trailing, groups)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
     private func card(_ q: Quadrant, _ groups: [Quadrant: [QuadrantItem]]) -> some View {
         QuadrantCard(quadrant: q, items: groups[q] ?? [], onOpen: { onOpen(q) })
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }
 
@@ -104,7 +116,7 @@ private struct QuadrantCard: View {
             }
         }
         .padding(.horizontal, 6).padding(.vertical, 10)
-        .frame(maxWidth: .infinity, minHeight: 144, alignment: .top)
+        .frame(maxWidth: .infinity, minHeight: 144, maxHeight: .infinity, alignment: .top)
         .background {
             if isPixel {
                 ZStack {
@@ -206,7 +218,11 @@ private struct QuadrantDragPreview: View {
         HStack(spacing: 8) {
             Circle().strokeBorder(tint, lineWidth: 1.5).frame(width: 18, height: 18)
             Text(title).font(.subheadline).lineLimit(1)
-        }.padding(.horizontal, 12).padding(.vertical, 8).reminderGlass(cornerRadius: 12)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        // Solid, not glass: a translucent preview reads as the item fading out while dragged.
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
+        .contentShape(.dragPreview, RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 

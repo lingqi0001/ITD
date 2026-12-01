@@ -140,6 +140,7 @@ struct TimerRootView: View {
                             pageContent(palette: palette, pageColor: pageColor, dark: dark)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
+                        .chromeBottomClearance()
                     } else {
                         VStack(spacing: 8) {
                             Group {
@@ -154,6 +155,8 @@ struct TimerRootView: View {
                             pageContent(palette: palette, pageColor: pageColor, dark: dark)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
+                        // Keeps Start/Stop above the floating tab bar and "+".
+                        .chromeBottomClearance()
                     }
                 }
                 .animation(.easeOut(duration: 0.24), value: store.mode)
@@ -1368,7 +1371,8 @@ struct TimerPageBackground: View {
 
 enum TimerChrome {
     /// The plain page colour the faces measure contrast against (systemBackground).
-    static func pageColor(dark: Bool) -> Color { dark ? Color(argb: 0xFF000000) : Color(argb: 0xFFFFFFFF) }
+    /// Android tabPageBackground: black, or the light grouped grey the white shortcut tiles stand out on.
+    static func pageColor(dark: Bool) -> Color { dark ? Color(argb: 0xFF000000) : Color(argb: 0xFFF2F1F6) }
 
     /// Dial size that fits the face into width × height (Android fitTimerDial): phones up to 400, tablets 720.
     static func fitDial(width: CGFloat, height: CGFloat, minSize: CGFloat) -> CGFloat {

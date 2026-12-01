@@ -6,7 +6,7 @@ struct HomeCardGridHost<Content: View>: UIViewControllerRepresentable {
     let content: Content
 
     func makeUIViewController(context: Context) -> UIHostingController<Content> {
-        let controller = UIHostingController(rootView: content)
+        let controller = UnclippedCellHostingController(rootView: content)
         controller.safeAreaRegions = []
         controller.view.backgroundColor = .clear
         return controller
@@ -19,6 +19,23 @@ struct HomeCardGridHost<Content: View>: UIViewControllerRepresentable {
     func sizeThatFits(_ proposal: ProposedViewSize, uiViewController controller: UIHostingController<Content>, context: Context) -> CGSize? {
         guard let width = proposal.width, width.isFinite else { return nil }
         return controller.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
+    }
+}
+
+/// The grid sits in an inset-grouped List row with zero insets, so the row cell's own (larger)
+/// corner mask was cutting the outer corners of the first/last cards, making their top corners
+/// look rounder than the bottom ones. Turn that cell clipping off so every card keeps its 16pt radius.
+final class UnclippedCellHostingController<Content: View>: UIHostingController<Content> {
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        var current = view.superview
+        while let ancestor = current {
+            ancestor.clipsToBounds = false
+            ancestor.layer.cornerRadius = 0
+            ancestor.layer.mask = nil
+            if ancestor is UICollectionViewCell || ancestor is UITableViewCell { break }
+            current = ancestor.superview
+        }
     }
 }
 

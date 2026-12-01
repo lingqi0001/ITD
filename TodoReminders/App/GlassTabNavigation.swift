@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// The floating compact bar. Its two rows share one surface and one selection lens.
+/// The floating compact bar. Its two rows share one surface; the selection lens only ever
+/// travels along the bottom row (an overflow selection rests on More).
 struct GlassTabNavigation: View {
     let tabs: [AppTab]
     let selected: AppTab
@@ -15,12 +16,14 @@ struct GlassTabNavigation: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @GestureState private var touch: DragGesture.Value?
     @State private var lensMotion: UUID?
+    @State private var lensOrigin: CGFloat?
     @State private var settling = false
 
     private static let cellHeight: CGFloat = 52
     private static let inset: CGFloat = 8
     private static let rowSpacing: CGFloat = 8
     private static let cornerRadius: CGFloat = 32
+    private static let space = "glass-tab-navigation"
     static let collapsedHeight = cellHeight + inset * 2
     static let defaultHeaderHeight: CGFloat = 30
 
@@ -42,6 +45,8 @@ struct GlassTabNavigation: View {
         let center: CGPoint
         let width: CGFloat
         let lifted: Bool
+        /// Where the current tab-to-tab move started, used to stretch the lens mid-flight.
+        let origin: CGFloat?
     }
 
     private var overflow: [AppTab] { Array(tabs.dropFirst(4)) }
@@ -54,11 +59,16 @@ struct GlassTabNavigation: View {
 
     private var slotCount: Int { max(1, bottomRow.count) }
     private var selectedSlot: Slot {
-        overflow.contains(selected) && !expanded ? .more : .tab(selected)
+        overflow.contains(selected) ? .more : .tab(selected)
     }
 
+    /// Springs from the Android port (Glasmio NavigationTabMotion): resting capsule travel,
+    /// and the lens lift/drop on touch.
+    static let restingSpring = Animation.spring(response: 0.40, dampingFraction: 0.85)
+    private static let liftSpring = Animation.spring(response: 0.25, dampingFraction: 1)
+
     private var motion: Animation? {
-        reduceMotion ? nil : .spring(response: 0.33, dampingFraction: 0.86)
+        reduceMotion ? nil : Self.restingSpring
     }
 
     var body: some View {
@@ -68,6 +78,7 @@ struct GlassTabNavigation: View {
         .frame(height: Self.height(expanded: expanded, headerHeight: headerHeight))
         .onDisappear {
             lensMotion = nil
+            lensOrigin = nil
             settling = false
         }
     }
@@ -91,9 +102,10 @@ struct GlassTabNavigation: View {
                 Capsule()
                     .fill(Color.primary)
                     .opacity(lens.lifted ? (usesLiquidGlass ? 0 : 0.17) : 0.09)
-                    .frame(width: lens.width, height: Self.cellHeight - 8)
                     .scaleEffect(lens.lifted && !usesLiquidGlass && !reduceMotion ? 1.10 : 1)
-                    .position(lens.center)
+                    .modifier(LensTravel(center: lens.center, origin: lens.origin,
+                                         size: CGSize(width: lens.width, height: Self.cellHeight - 8),
+                                         reach: stretchReach(lens, in: size)))
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
@@ -120,15 +132,17 @@ struct GlassTabNavigation: View {
 
             // Draw the lens after the icons so their pixels can show through it.
             if #available(iOS 26.0, *), usesLiquidGlass, let lens {
-                foregroundLens(lens)
+                foregroundLens(lens, reach: stretchReach(lens, in: size))
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
         }
         .frame(width: size.width, height: size.height, alignment: .bottom)
-        .animation(motion, value: touch != nil)
-        .coordinateSpace(name: "glass-tab-navigation")
-        .simultaneousGesture(navigationGesture(in: size))
+        .animation(reduceMotion ? nil : Self.liftSpring, value: touch != nil)
+        .contentShape(Rectangle())
+        .coordinateSpace(name: Self.space)
+        // One gesture handles taps and drags, so a drag released over another tab always lands there.
+        .gesture(navigationGesture(in: size))
     }
 
     @ViewBuilder
@@ -153,20 +167,15 @@ struct GlassTabNavigation: View {
             ForEach(0..<slotCount, id: \.self) { column in
                 if column < slots.count {
                     let slot = slots[column]
-                    Button {
-                        activate(slot)
-                    } label: {
-                        Image(systemName: symbol(for: slot))
-                            .font(.system(size: 21, weight: .semibold))
-                            .foregroundStyle(color(for: slot))
-                            .modifier(GlassTabIconMagnification(center: center(of: slot, in: size) ?? .zero,
-                                                                lens: response, reach: width))
-                            .frame(width: width, height: Self.cellHeight)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text(title(for: slot)))
-                    .accessibilityAddTraits(slot == selectedSlot ? .isSelected : [])
+                    item(for: slot)
+                        .foregroundStyle(color(for: slot))
+                        .modifier(GlassTabIconMagnification(center: center(of: slot, in: size) ?? .zero,
+                                                            lens: response, reach: width))
+                        .frame(width: width, height: Self.cellHeight)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(Text(title(for: slot)))
+                        .accessibilityAddTraits(isActive(slot) ? [.isButton, .isSelected] : .isButton)
+                        .accessibilityAction { activate(slot, from: nil, in: size) }
                 } else {
                     Color.clear
                         .frame(width: width, height: Self.cellHeight)
@@ -176,24 +185,46 @@ struct GlassTabNavigation: View {
         }
     }
 
+    /// Liquid Glass stands in for the system tab bar, so it shows titles like the system items.
+    @ViewBuilder
+    private func item(for slot: Slot) -> some View {
+        if usesLiquidGlass {
+            VStack(spacing: 2) {
+                Image(systemName: symbol(for: slot))
+                    .font(.system(size: 18, weight: .medium))
+                    .frame(height: 24)
+                Text(title(for: slot))
+                    .font(.system(size: 10, weight: .semibold))
+                    .lineLimit(1)
+            }
+        } else {
+            Image(systemName: symbol(for: slot))
+                .font(.system(size: 21, weight: .semibold))
+        }
+    }
+
     private func selectionLens(in size: CGSize) -> SelectionLens? {
-        guard let restingCenter = center(of: selectedSlot, in: size) else { return nil }
+        guard var point = center(of: selectedSlot, in: size) else { return nil }
         let width = max(0, cellWidth(in: size.width) - 6)
         let lifted = touch != nil || lensMotion != nil
         let left = min(Self.inset + width / 2, size.width / 2)
-        var point = touch.flatMap { value -> CGPoint? in
-            guard isDrag(value) else { return nil }
-            return CGPoint(x: min(max(value.location.x, left), size.width - left),
-                           y: min(max(value.location.y, rowCenter(in: size.height, upper: expanded)),
-                                  rowCenter(in: size.height, upper: false)))
-        } ?? restingCenter
+        if let value = touch, isDrag(value) {
+            // Follow the finger, but only along the bottom row.
+            point.x = min(max(value.location.x, left), size.width - left)
+        }
 
         if usesLiquidGlass && lifted && !reduceMotion { point.y -= settling ? 1 : 4 }
-        return SelectionLens(center: point, width: width, lifted: lifted)
+        return SelectionLens(center: point, width: width, lifted: lifted,
+                             origin: touch == nil && lensMotion != nil ? lensOrigin : nil)
+    }
+
+    private func stretchReach(_ lens: SelectionLens, in size: CGSize) -> CGFloat {
+        guard let origin = lens.origin, !reduceMotion else { return 0 }
+        return min(cellWidth(in: size.width) * 0.55, abs(lens.center.x - origin) * 0.3)
     }
 
     @available(iOS 26.0, *)
-    private func foregroundLens(_ lens: SelectionLens) -> some View {
+    private func foregroundLens(_ lens: SelectionLens, reach: CGFloat) -> some View {
         let raised = lens.lifted && !reduceMotion
         let extraWidth = raised ? min(24, lens.width * (settling ? 0.29 : 0.23)) : 0
         let extraHeight: CGFloat = raised ? (settling ? 8 : 20) : 0
@@ -205,9 +236,11 @@ struct GlassTabNavigation: View {
                         .glassEffectTransition(.materialize)
                 }
             }
-            .frame(width: lens.width + extraWidth, height: Self.cellHeight - 8 + extraHeight)
         }
-        .position(lens.center)
+        .modifier(LensTravel(center: lens.center, origin: lens.origin,
+                             size: CGSize(width: lens.width + extraWidth,
+                                          height: Self.cellHeight - 8 + extraHeight),
+                             reach: reach))
     }
 
     private func cellWidth(in width: CGFloat) -> CGFloat {
@@ -228,11 +261,16 @@ struct GlassTabNavigation: View {
                        y: rowCenter(in: size.height, upper: upper))
     }
 
-    private func slot(at location: CGPoint, in size: CGSize) -> Slot? {
+    private func column(at x: CGFloat, in size: CGSize) -> CGFloat? {
         let width = cellWidth(in: size.width)
-        let distance = (layoutDirection == .rightToLeft ? size.width - location.x : location.x) - Self.inset
-        guard width > 0, distance >= 0, distance < width * CGFloat(slotCount) else { return nil }
-        let column = Int(distance / width)
+        guard width > 0 else { return nil }
+        return ((layoutDirection == .rightToLeft ? size.width - x : x) - Self.inset) / width
+    }
+
+    private func slot(at location: CGPoint, in size: CGSize) -> Slot? {
+        guard let position = column(at: location.x, in: size),
+              position >= 0, position < CGFloat(slotCount) else { return nil }
+        let column = Int(position)
 
         if abs(location.y - rowCenter(in: size.height, upper: false)) <= Self.cellHeight / 2 {
             return bottomRow.indices.contains(column) ? bottomRow[column] : nil
@@ -243,15 +281,32 @@ struct GlassTabNavigation: View {
         return nil
     }
 
+    /// The bottom-row slot under (or nearest to) a horizontal position, ignoring vertical drift.
+    private func nearestBottomSlot(to x: CGFloat, in size: CGSize) -> Slot? {
+        guard !bottomRow.isEmpty, let position = column(at: x, in: size) else { return nil }
+        return bottomRow[min(max(Int(position.rounded(.down)), 0), bottomRow.count - 1)]
+    }
+
     private func navigationGesture(in size: CGSize) -> some Gesture {
-        DragGesture(minimumDistance: 0, coordinateSpace: .named("glass-tab-navigation"))
+        DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
             .updating($touch) { value, point, _ in
-                if slot(at: value.startLocation, in: size) != nil { point = value }
+                // Only bottom-row touches lift the lens; the overflow row is plain taps.
+                if let start = slot(at: value.startLocation, in: size), bottomRow.contains(start) {
+                    point = value
+                }
             }
             .onEnded { value in
-                guard isDrag(value), let start = slot(at: value.startLocation, in: size),
-                      let target = slot(at: value.location, in: size), start != target else { return }
-                activate(target)
+                guard let start = slot(at: value.startLocation, in: size) else { return }
+                if bottomRow.contains(start) {
+                    let dragged = isDrag(value)
+                    guard let target = dragged ? nearestBottomSlot(to: value.location.x, in: size) : start
+                    else { return }
+                    // A drag that comes back to the current tab just lets the lens fall back.
+                    if dragged && target == selectedSlot { return }
+                    activate(target, from: dragged ? value.location.x : nil, in: size)
+                } else if slot(at: value.location, in: size) == start {
+                    activate(start, from: nil, in: size)
+                }
             }
     }
 
@@ -259,53 +314,62 @@ struct GlassTabNavigation: View {
         abs(value.translation.width) >= 6 || abs(value.translation.height) >= 6
     }
 
-    private func activate(_ slot: Slot) {
+    private func activate(_ slot: Slot, from fingerX: CGFloat?, in size: CGSize) {
         switch slot {
         case .more:
             setExpanded(!expanded)
         case .tab(let tab):
+            let collapse = moreExpanded
             guard tab != selected else {
                 onSelect(tab)
                 setExpanded(false)
                 return
             }
-            animateLens(collapseAfter: expanded) { onSelect(tab) }
+            let destination: Slot = overflow.contains(tab) ? .more : .tab(tab)
+            guard destination != selectedSlot else {
+                // Overflow to overflow: the lens already rests on More.
+                withAnimation(motion) {
+                    onSelect(tab)
+                    moreExpanded = false
+                }
+                return
+            }
+            let width = max(0, cellWidth(in: size.width) - 6)
+            let left = min(Self.inset + width / 2, size.width / 2)
+            let origin = fingerX.map { min(max($0, left), size.width - left) }
+                ?? center(of: selectedSlot, in: size)?.x
+            animateLens(from: origin) {
+                onSelect(tab)
+                if collapse { moreExpanded = false }
+            }
         }
     }
 
-    private func animateLens(collapseAfter: Bool = false, _ update: () -> Void) {
+    private func animateLens(from origin: CGFloat?, _ update: () -> Void) {
         guard let motion else {
             lensMotion = nil
+            lensOrigin = nil
             settling = false
             update()
-            if collapseAfter { moreExpanded = false }
             return
         }
 
         let request = UUID()
+        lensOrigin = origin
         withAnimation(motion, completionCriteria: .logicallyComplete) {
             lensMotion = request
             settling = false
             update()
         } completion: {
-            guard lensMotion == request else { return }
-            if collapseAfter && moreExpanded {
-                // Overflow selections settle on More when the upper row folds away.
-                withAnimation(motion, completionCriteria: .logicallyComplete) {
-                    moreExpanded = false
-                } completion: {
-                    settleLens(request)
-                }
-            } else {
-                settleLens(request)
-            }
+            settleLens(request)
         }
     }
 
     private func settleLens(_ request: UUID) {
         guard lensMotion == request else { return }
+        lensOrigin = nil
         guard usesLiquidGlass && !reduceMotion else {
-            lensMotion = nil
+            withAnimation(motion) { lensMotion = nil }
             return
         }
 
@@ -322,15 +386,11 @@ struct GlassTabNavigation: View {
 
     private func setExpanded(_ value: Bool) {
         guard moreExpanded != value else { return }
-        if overflow.contains(selected) {
-            animateLens { moreExpanded = value }
-        } else {
-            withAnimation(motion) {
-                lensMotion = nil
-                settling = false
-                moreExpanded = value
-            }
-        }
+        withAnimation(motion) { moreExpanded = value }
+    }
+
+    private func isActive(_ slot: Slot) -> Bool {
+        slot == selectedSlot || slot == .tab(selected)
     }
 
     private func symbol(for slot: Slot) -> String {
@@ -348,7 +408,43 @@ struct GlassTabNavigation: View {
     }
 
     private func color(for slot: Slot) -> Color {
-        slot == selectedSlot ? (tint[selected] ?? .accentColor) : .primary
+        isActive(slot) ? (tint[selected] ?? .accentColor) : .primary
+    }
+}
+
+/// Sizes and places the lens. While it travels between tabs it stretches along the
+/// direction of motion and flattens slightly, peaking halfway, like a moving droplet.
+private struct LensTravel: ViewModifier, Animatable {
+    var center: CGPoint
+    let target: CGFloat
+    let origin: CGFloat?
+    let size: CGSize
+    let reach: CGFloat
+
+    init(center: CGPoint, origin: CGFloat?, size: CGSize, reach: CGFloat) {
+        self.center = center
+        self.target = center.x
+        self.origin = origin
+        self.size = size
+        self.reach = reach
+    }
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(center.x, center.y) }
+        set { center = CGPoint(x: newValue.first, y: newValue.second) }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .frame(width: size.width + reach * stretch, height: size.height * (1 - 0.1 * stretch))
+            .position(center)
+    }
+
+    // `center` is the in-flight value; `target` is where it is heading.
+    private var stretch: CGFloat {
+        guard let origin, reach > 0, abs(target - origin) > 1 else { return 0 }
+        let progress = min(max((center.x - origin) / (target - origin), 0), 1)
+        return sin(.pi * progress)
     }
 }
 
@@ -413,7 +509,8 @@ private struct GlassTabOutline: Shape {
             let right = max(0, 1 - (dock.maxX - point.x) / radius)
             let top = max(0, 1 - (point.y - dock.minY) / radius)
             let bottom = max(0, 1 - (dock.maxY - point.y) / radius)
-            return CGPoint(x: point.x + (right - left) * amount, y: point.y + (bottom - top) * amount)
+            // Pull the edge in toward the bar's middle around the pressed lens.
+            return CGPoint(x: point.x - (right - left) * amount, y: point.y - (bottom - top) * amount)
         }
 
         var path = Path()
@@ -424,7 +521,7 @@ private struct GlassTabOutline: Shape {
                 path.move(to: warp(end))
                 current = end
             case .line(to: let end):
-                // Subdivide the straight edges so a local bulge can travel along them.
+                // Subdivide the straight edges so a local dent can travel along them.
                 let dx = end.x - current.x
                 let dy = end.y - current.y
                 let steps = max(1, Int(ceil(max(abs(dx), abs(dy)) / 6)))

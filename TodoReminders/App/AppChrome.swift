@@ -128,11 +128,45 @@ private struct AppChromeKey: EnvironmentKey {
     static let defaultValue: AppChrome? = nil
 }
 
+private struct ChromeBottomReserveKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+
 extension EnvironmentValues {
     /// AppChrome without subscribing to its changes. Nil outside the main tab view (e.g. full-screen covers).
     var appChrome: AppChrome? {
         get { self[AppChromeKey.self] }
         set { self[AppChromeKey.self] = newValue }
+    }
+
+    /// Height the floating bar and "+" occupy above the device's bottom safe area.
+    var chromeBottomReserve: CGFloat {
+        get { self[ChromeBottomReserveKey.self] }
+        set { self[ChromeBottomReserveKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// Keeps fixed (non-scrolling) page content clear of the floating bar and "+". The safe-area
+    /// padding RootTabView adds outside a page's NavigationStack does not reach the stack's root
+    /// content, so this tops the inset up from inside it — only by what is still missing.
+    func chromeBottomClearance() -> some View {
+        modifier(ChromeBottomClearance())
+    }
+}
+
+private struct ChromeBottomClearance: ViewModifier {
+    @Environment(\.chromeBottomReserve) private var reserve
+
+    func body(content: Content) -> some View {
+        GeometryReader { geo in
+            let device = UIApplication.shared.connectedScenes
+                .compactMap { ($0 as? UIWindowScene)?.keyWindow?.safeAreaInsets.bottom }
+                .first ?? 0
+            let inherited = max(0, geo.safeAreaInsets.bottom - device)
+            content
+                .padding(.bottom, max(0, reserve - inherited))
+        }
     }
 }
 
