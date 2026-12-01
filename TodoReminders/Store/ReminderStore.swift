@@ -469,7 +469,7 @@ final class ReminderStore: ObservableObject {
                     listId: reconciled.id,
                     title: reminder.title,
                     sectionId: reminder.sectionId,
-                    in: &reconciled,
+                    in: reconciled,
                 )
                 reconciled.reminders[index].isManualCategory = true
             }
