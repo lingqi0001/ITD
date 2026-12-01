@@ -34,9 +34,11 @@ struct PieTimerFace: View {
         ZStack {
             TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !onScreen || scenePhase != .active)) { timeline in
                 let sweep = anim.advance(to: timeline.date, phase: ctx.phase, seconds: ctx.seconds, remainingMs: ctx.remainingMs)
+                let canvasSize = size * 1.16
                 Canvas { gc, sz in
-                    Self.drawPieFace(gc, size: sz, fc: fc, dark: dark, sweep: sweep)
+                    Self.drawPieFace(gc, canvas: sz, dial: size, fc: fc, dark: dark, sweep: sweep)
                 }
+                .frame(width: canvasSize, height: canvasSize)
                 .frame(width: size, height: size)
             }
             .allowsHitTesting(false)
@@ -62,9 +64,9 @@ struct PieTimerFace: View {
 
     // MARK: - Drawing (drawPieFace)
 
-    private static func drawPieFace(_ gc: GraphicsContext, size: CGSize, fc: FaceColors, dark: Bool, sweep: Double) {
-        let c = CGPoint(x: size.width / 2, y: size.height / 2)
-        let h = min(size.width, size.height) / 2
+    private static func drawPieFace(_ gc: GraphicsContext, canvas: CGSize, dial: CGFloat, fc: FaceColors, dark: Bool, sweep: Double) {
+        let c = CGPoint(x: canvas.width / 2, y: canvas.height / 2)
+        let h = dial / 2
         let bezelR = h * 0.96
         let fr = h * 0.885
         let face = fc.face

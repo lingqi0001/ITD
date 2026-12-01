@@ -174,7 +174,8 @@ struct RootTabView: View {
     /// System-bar mode only: the custom bar is standing in for the system bar while "More" is open.
     @State private var moreOverlay = false
     @State private var loadedTabs: Set<AppTab> = []
-    @ObservedObject private var crossDrag = CrossScreenDrag.shared
+    @State private var isCrossDragging = false
+    @State private var dragAnchorTab: AppTab?
     @ScaledMetric(relativeTo: .headline) private var moreHeaderHeight = GlassTabNavigation.defaultHeaderHeight
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.appSkin) private var skin
@@ -193,10 +194,14 @@ struct RootTabView: View {
         }
     }
 
+    private var tabViewTab: AppTab {
+        isCrossDragging ? (dragAnchorTab ?? chrome.tab) : chrome.tab
+    }
+
     /// Setter also fires when the selected tab is tapped again, which pops that tab to its root.
     /// An overflow selection shows as "…"; choosing "…" opens the second row instead of switching.
     private var selection: Binding<RootTabTag> {
-        Binding(get: { systemOverflow.contains(chrome.tab) ? .more : .tab(chrome.tab) },
+        Binding(get: { systemOverflow.contains(tabViewTab) ? .more : .tab(tabViewTab) },
                 set: { tag in
                     switch tag {
                     case .tab(let tab): chrome.select(tab)
@@ -237,11 +242,21 @@ struct RootTabView: View {
         .onChange(of: chrome.tab) { _, tab in
             storedTab = tab.rawValue
             utility = nil
-            if tab == .timer, crossDrag.active != nil, timerStore.mode == .interval {
+            if tab == .timer, CrossScreenDrag.shared.active != nil, timerStore.mode == .interval {
                 timerStore.mode = .countdown
             }
         }
         .background { CrossScreenRootWindowDropOverlay() }
+        .onReceive(CrossScreenDrag.shared.$active.map { $0 != nil }.removeDuplicates()) { dragging in
+            isCrossDragging = dragging
+            if dragging {
+                if dragAnchorTab == nil { dragAnchorTab = chrome.tab }
+            } else {
+                var swap = Transaction()
+                swap.disablesAnimations = true
+                withTransaction(swap) { dragAnchorTab = nil }
+            }
+        }
         .preferredColorScheme(appearance == "light" ? .light : (appearance == "dark" ? .dark : nil))
         .onChange(of: tabs) { _, shown in
             if shown.count <= 4 { moreExpanded = false }
@@ -281,8 +296,24 @@ struct RootTabView: View {
             ))
             .environment(\.chromeBottomReserve, glassTabBarReserve(for: tab)
                          + (chrome.addAction(for: tab) != nil ? AppChromeMetrics.reserve : 0))
+            .environment(\.chromeAddHidden, moreExpanded)
             .chromeAddButton(for: tab)
             .safeAreaPadding(.bottom, glassTabBarReserve(for: tab))
+    }
+
+    @ViewBuilder
+    private func tabHostPage(_ tab: AppTab) -> some View {
+        let showOverlayTab = isCrossDragging && dragAnchorTab == tab && chrome.tab != tab
+        ZStack {
+            tabPage(tab)
+                .opacity(showOverlayTab ? 0.001 : 1)
+                .allowsHitTesting(!showOverlayTab)
+                .accessibilityHidden(showOverlayTab)
+            if showOverlayTab {
+                tabPage(chrome.tab)
+                    .zIndex(1)
+            }
+        }
     }
 
     /// With the custom bar the pages are switched here rather than by the system TabView: on iPhone
@@ -294,10 +325,11 @@ struct RootTabView: View {
             ZStack {
                 ForEach(tabs) { tab in
                     let active = chrome.tab == tab
+                    let keepDragSource = isCrossDragging && dragAnchorTab == tab
                     // Pages load on first visit and then keep their state, like TabView.
-                    if active || loadedTabs.contains(tab) {
+                    if active || keepDragSource || loadedTabs.contains(tab) {
                         tabPage(tab)
-                            .opacity(active ? 1 : 0)
+                            .opacity(active ? 1 : (keepDragSource ? 0.001 : 0))
                             .animation(nil, value: active)
                             .allowsHitTesting(active)
                             .accessibilityHidden(!active)
@@ -310,8 +342,8 @@ struct RootTabView: View {
         } else {
             TabView(selection: selection) {
                 ForEach(systemPrimaryTabs) { tab in
-                    tabPage(tab)
-                        .toolbar(systemBarHidden(for: tab) ? .hidden : .automatic, for: .tabBar)
+                    tabHostPage(tab)
+                        .toolbar(systemBarHidden(for: chrome.tab) ? .hidden : .automatic, for: .tabBar)
                         .background(SystemTabBarFade(hidden: moreOverlay, primaryTabs: systemPrimaryTabs, hasMore: !systemOverflow.isEmpty, onSelect: { chrome.select($0) }, onMore: openSystemMore))
                         .tabItem { Label(tab.title, systemImage: tab.symbol) }
                         .tag(RootTabTag.tab(tab))
@@ -322,14 +354,19 @@ struct RootTabView: View {
                     ZStack {
                         ForEach(systemOverflow) { tab in
                             let active = chrome.tab == tab
-                            if active || loadedTabs.contains(tab) {
+                            let keepDragSource = isCrossDragging && dragAnchorTab == tab
+                            if active || keepDragSource || loadedTabs.contains(tab) {
                                 tabPage(tab)
-                                    .opacity(active ? 1 : 0)
+                                    .opacity(active ? 1 : (keepDragSource ? 0.001 : 0))
                                     .animation(nil, value: active)
                                     .allowsHitTesting(active)
                                     .accessibilityHidden(!active)
                                     .zIndex(active ? 1 : 0)
                             }
+                        }
+                        if isCrossDragging, let anchor = dragAnchorTab, systemOverflow.contains(anchor), !systemOverflow.contains(chrome.tab) {
+                            tabPage(chrome.tab)
+                                .zIndex(2)
                         }
                     }
                     .toolbar(systemBarHidden(for: chrome.tab) ? .hidden : .automatic, for: .tabBar)
@@ -392,7 +429,7 @@ struct RootTabView: View {
         .overlay {
             GeometryReader { geometry in
                 // Read the device inset after excluding the keyboard from this overlay.
-                let bottomGap = max(8, geometry.safeAreaInsets.bottom - 13)
+                let bottomGap = max(8, geometry.safeAreaInsets.bottom - 12)
                 Color.clear
                     .allowsHitTesting(false)
                     .overlay(alignment: .bottom) {
@@ -431,11 +468,9 @@ struct RootTabView: View {
 
     /// Page transitions can hide the floating bottom bar without changing system toolbar visibility.
     private var bottomBarHidden: Bool {
-        let dragOverride = crossDrag.active?.canSwitchTabs == true
-        if !dragOverride && ((chrome.tab == .countdown && !chrome.isAtRoot(.countdown)) || isIntervalPreview(chrome.tab)) {
-            return true
-        }
-        return !(chrome.suppressed[chrome.tab] ?? []).isDisjoint(with: [
+        (chrome.tab == .countdown && !chrome.isAtRoot(.countdown)) ||
+        isIntervalPreview(chrome.tab) ||
+        !(chrome.suppressed[chrome.tab] ?? []).isDisjoint(with: [
             "timer-fullscreen", "home-search", "calendar-search", "countdown-search", "timer-search"
         ])
     }

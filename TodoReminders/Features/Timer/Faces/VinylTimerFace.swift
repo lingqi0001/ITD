@@ -42,11 +42,13 @@ struct VinylTimerFace: View {
         TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !onScreen || scenePhase != .active)) { timeline in
             let f = anim.advance(to: timeline.date, VinylAnimator.Inputs(
                 running: running, setup: setup, needleTarget: needleTarget, arcTarget: arcTarget))
+            let canvasSize = size * 1.16
             ZStack {
                 Canvas { gc, sz in
-                    Self.drawVinyl(gc, size: sz, fc: fc, palette: palette, dark: dark,
+                    Self.drawVinyl(gc, canvas: sz, dial: size, fc: fc, palette: palette, dark: dark,
                                    recordAngle: f.recordAngle, arcDeg: f.arc, needle: f.needle, lift: f.lift)
                 }
+                .frame(width: canvasSize, height: canvasSize)
                 .frame(width: size, height: size)
                 // Readout printed on the label, above the spindle.
                 Group {
@@ -170,10 +172,10 @@ struct VinylTimerFace: View {
         return (best.0, best.1, best.2)
     }
 
-    private static func drawVinyl(_ gc: GraphicsContext, size: CGSize, fc: FaceColors, palette: TimerPalette, dark: Bool,
+    private static func drawVinyl(_ gc: GraphicsContext, canvas: CGSize, dial: CGFloat, fc: FaceColors, palette: TimerPalette, dark: Bool,
                                   recordAngle: Double, arcDeg: Double, needle: Double, lift: Double) {
-        let c = CGPoint(x: size.width / 2, y: size.height / 2)
-        let h = min(size.width, size.height) / 2
+        let c = CGPoint(x: canvas.width / 2, y: canvas.height / 2)
+        let h = dial / 2
         let shadowA: Double = dark ? 0.55 : 0.22
         let clear = Color.white.opacity(0)
 

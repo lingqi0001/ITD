@@ -459,12 +459,27 @@ final class ReminderStore: ObservableObject {
     /// Reparenting can change which reminder owns a subtask's notification.
     func updateDraggedReminderList(_ updated: ReminderList, replacing current: ReminderList) {
         let oldChildren = Dictionary(current.reminders.map { ($0.id, Set($0.subtasks.map(\.id))) }, uniquingKeysWith: { first, _ in first })
-        let newChildren = Dictionary(updated.reminders.map { ($0.id, Set($0.subtasks.map(\.id))) }, uniquingKeysWith: { first, _ in first })
+        var reconciled = updated
+        if current.isGrocery {
+            let previousReminders = Dictionary(uniqueKeysWithValues: current.reminders.map { ($0.id, $0) })
+            for index in reconciled.reminders.indices {
+                let reminder = reconciled.reminders[index]
+                guard let previous = previousReminders[reminder.id], previous.sectionId != reminder.sectionId else { continue }
+                recordManualSectionMove(
+                    listId: reconciled.id,
+                    title: reminder.title,
+                    sectionId: reminder.sectionId,
+                    in: &reconciled,
+                )
+                reconciled.reminders[index].isManualCategory = true
+            }
+        }
+        let newChildren = Dictionary(reconciled.reminders.map { ($0.id, Set($0.subtasks.map(\.id))) }, uniquingKeysWith: { first, _ in first })
         let affected = Set(oldChildren.keys).union(newChildren.keys).filter { oldChildren[$0] != newChildren[$0] }
-        updateList(updated)
+        updateList(reconciled)
         guard !affected.isEmpty else { return }
         NotificationScheduler.shared.cancel(Array(affected))
-        for reminder in updated.reminders where affected.contains(reminder.id) {
+        for reminder in reconciled.reminders where affected.contains(reminder.id) {
             NotificationScheduler.shared.schedule(reminder)
         }
     }

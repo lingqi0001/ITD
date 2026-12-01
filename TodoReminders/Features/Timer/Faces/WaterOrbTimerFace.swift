@@ -44,10 +44,12 @@ struct WaterOrbTimerFace: View {
         ZStack {
             TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !onScreen || scenePhase != .active)) { timeline in
                 let f = anim.advance(to: timeline.date, WoAnimator.Inputs(setup: setup, running: running, done: done, target: target))
+                let canvasSize = size * 1.4
                 Canvas { gc, sz in
-                    Self.drawWaterOrb(gc, size: sz, liquid: liquid, dark: dark, level: f.level, wave: f.wave,
+                    Self.drawWaterOrb(gc, canvas: sz, dial: size, liquid: liquid, dark: dark, level: f.level, wave: f.wave,
                                       slosh: f.slosh, clock: f.clock, glow: f.glow, face: orbFace)
                 }
+                .frame(width: canvasSize, height: canvasSize)
                 .frame(width: size, height: size)
             }
             .allowsHitTesting(false)
@@ -140,11 +142,11 @@ struct WaterOrbTimerFace: View {
     ]
 
     private static func drawWaterOrb(
-        _ gc: GraphicsContext, size: CGSize, liquid: Color, dark: Bool,
+        _ gc: GraphicsContext, canvas: CGSize, dial: CGFloat, liquid: Color, dark: Bool,
         level: Double, wave: Double, slosh: Double, clock: Double, glow: Double, face: Color?
     ) {
-        let cx = Double(size.width) / 2, cy = Double(size.height) / 2
-        let h = Double(min(size.width, size.height)) / 2
+        let cx = Double(canvas.width) / 2, cy = Double(canvas.height) / 2
+        let h = Double(dial) / 2
         let ro = h * 0.84       // glass outer edge
         let ri = h * 0.775      // glass inner edge
         let ra = h * 0.93       // progress arc

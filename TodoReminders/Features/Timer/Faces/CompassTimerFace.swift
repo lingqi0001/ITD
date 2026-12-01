@@ -33,9 +33,11 @@ struct CompassTimerFace: View {
         ZStack {
             TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !onScreen || scenePhase != .active)) { timeline in
                 let sweep = anim.advance(to: timeline.date, phase: ctx.phase, seconds: ctx.seconds, remainingMs: ctx.remainingMs)
+                let canvasSize = size * 1.16
                 Canvas { gc, sz in
-                    Self.drawCompassFace(gc, size: sz, fc: fc, dark: dark, sweep: sweep)
+                    Self.drawCompassFace(gc, canvas: sz, dial: size, fc: fc, dark: dark, sweep: sweep)
                 }
+                .frame(width: canvasSize, height: canvasSize)
                 .frame(width: size, height: size)
             }
             .allowsHitTesting(false)
@@ -51,10 +53,10 @@ struct CompassTimerFace: View {
 
     // MARK: - Drawing (drawCompassFace)
 
-    private static func drawCompassFace(_ gc: GraphicsContext, size: CGSize, fc: FaceColors, dark: Bool, sweep: Double) {
+    private static func drawCompassFace(_ gc: GraphicsContext, canvas: CGSize, dial: CGFloat, fc: FaceColors, dark: Bool, sweep: Double) {
         typealias K = PieFaceKit
-        let c = CGPoint(x: size.width / 2, y: size.height / 2)
-        let h = min(size.width, size.height) / 2
+        let c = CGPoint(x: canvas.width / 2, y: canvas.height / 2)
+        let h = dial / 2
         let arcR = h * 0.935
         let arcW = h * 0.05
         let rimR = h * 0.85
@@ -78,11 +80,11 @@ struct CompassTimerFace: View {
             startPoint: CGPoint(x: c.x - plateR, y: c.y - plateR), endPoint: CGPoint(x: c.x + plateR, y: c.y + plateR)))
         // The scale, split down the middle so 0 and 30 change colour with the face.
         var leftHalf = gc
-        leftHalf.clip(to: Path(CGRect(x: 0, y: -size.height, width: c.x, height: size.height * 3)))
+        leftHalf.clip(to: Path(CGRect(x: 0, y: -canvas.height, width: c.x, height: canvas.height * 3)))
         K.minuteScale(leftHalf, c: c, r: plateR, ink: K.onColor(face),
                       outer: 0.95, majorIn: 0.84, minorIn: 0.895, numeralAt: 0.705, numeralSize: 0.13)
         var rightHalf = gc
-        rightHalf.clip(to: Path(CGRect(x: c.x, y: -size.height, width: size.width * 2, height: size.height * 3)))
+        rightHalf.clip(to: Path(CGRect(x: c.x, y: -canvas.height, width: canvas.width * 2, height: canvas.height * 3)))
         K.minuteScale(rightHalf, c: c, r: plateR, ink: K.onColor(other),
                       outer: 0.95, majorIn: 0.84, minorIn: 0.895, numeralAt: 0.705, numeralSize: 0.13)
         gc.fill(K.circle(c, plateR), with: .radialGradient(

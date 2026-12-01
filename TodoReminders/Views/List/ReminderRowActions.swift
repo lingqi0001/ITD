@@ -271,6 +271,14 @@ struct ReminderRowActions: ViewModifier {
             Label(reminder.completed ? "Mark as Incomplete" : "Mark as Completed", systemImage: "checkmark.circle")
         }
 
+        if !isSubtask, store.list(id: listId)?.isGrocery == true {
+            Button {
+                withAnimation { store.moveGroceryReminderToSuggested(reminderId, in: listId) }
+            } label: {
+                Label("Move to Suggested Category", systemImage: "sparkles")
+            }
+        }
+
         Menu {
             Button("Today") { setDue(daysFromToday: 0) }
             Button("Tomorrow") { setDue(daysFromToday: 1) }
@@ -645,18 +653,12 @@ struct ScrollSwipeRow<Content: View>: View {
         }
         .clipped()
         .background(
-            GeometryReader { geo in
-                Color.clear
-                    .onAppear { rowWidth = max(geo.size.width, 1) }
-                    .onChange(of: geo.size.width) { _, w in rowWidth = max(w, 1) }
-            }
-        )
-        .background(
             HorizontalPanBridge(
                 dragDisabled: dragDisabled,
                 canSwipeRight: leading != nil || offset < 0,
                 canSwipeLeft: !trailing.isEmpty || offset > 0,
-                onBegan: {
+                onBegan: { width in
+                    if width > 1 { rowWidth = width }
                     baseOffset = offset
                     crossedFullSwipe = false
                     if activeId != rowId { activeId = rowId }
@@ -784,7 +786,7 @@ private struct HorizontalPanBridge: UIViewRepresentable {
     let dragDisabled: Bool
     let canSwipeRight: Bool
     let canSwipeLeft: Bool
-    let onBegan: () -> Void
+    let onBegan: (CGFloat) -> Void
     let onChanged: (CGFloat) -> Void
     let onEnded: (CGFloat) -> Void
 
@@ -830,6 +832,7 @@ private struct HorizontalPanBridge: UIViewRepresentable {
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var parent: HorizontalPanBridge
         private weak var anchorView: UIView?
+        private weak var lastSuperview: UIView?
         private weak var attachedHost: UIView?
         private weak var hostScrollView: UIScrollView?
         private var pan: UIPanGestureRecognizer?
@@ -840,6 +843,9 @@ private struct HorizontalPanBridge: UIViewRepresentable {
 
         func attach(anchor: UIView) {
             anchorView = anchor
+            if anchor.superview === lastSuperview, attachedHost != nil, pan != nil {
+                return
+            }
             var candidate = anchor.superview
             var contextHost: UIView?
             var fallbackHost: UIView? = anchor.superview
@@ -858,6 +864,7 @@ private struct HorizontalPanBridge: UIViewRepresentable {
             hostScrollView = scroll
             let targetHost = contextHost ?? fallbackHost
             guard let host = targetHost else { return }
+            lastSuperview = anchor.superview
             if attachedHost === host, pan != nil { return }
             detach()
 
@@ -875,6 +882,7 @@ private struct HorizontalPanBridge: UIViewRepresentable {
             }
             pan = nil
             attachedHost = nil
+            lastSuperview = nil
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -911,7 +919,7 @@ private struct HorizontalPanBridge: UIViewRepresentable {
                     scrollPan.isEnabled = false
                     scrollPan.isEnabled = true
                 }
-                parent.onBegan()
+                parent.onBegan(anchorView?.bounds.width ?? 0)
             case .changed:
                 parent.onChanged(recognizer.translation(in: host).x)
             case .ended, .cancelled, .failed:

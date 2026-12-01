@@ -535,6 +535,12 @@ final class TimerStore: ObservableObject {
         persistSequences()
     }
 
+    func reorderSequences(_ drop: ListRowDrop) {
+        guard let reordered = drop.reordering(sequences, by: \.id) else { return }
+        sequences = reordered
+        persistSequences()
+    }
+
     func startInterval(_ seq: IntervalSequence) {
         if interval.start(seq) { afterChange() }
     }

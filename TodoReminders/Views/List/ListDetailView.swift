@@ -58,11 +58,10 @@ struct ListDetailView: View {
 
     @ViewBuilder
     private func content(_ list: ReminderList) -> some View {
-        if list.listType == "grocery" {
-            GroceryListView(listId: list.id)
-        } else {
-            standardContent(list)
-        }
+        // Grocery categorization lives in ReminderStore, so it can share the
+        // complete list interaction surface: drag-and-drop, selection,
+        // subtasks, swipes, and section management.
+        standardContent(list)
     }
 
     private func standardContent(_ currentList: ReminderList) -> some View {
@@ -84,7 +83,7 @@ struct ListDetailView: View {
             reminderList(list, visible: visible, others: others, completedCount: completedCount)
                 .onChange(of: inlineEdit.newDraftId) { _, id in
                     if let id, visible.contains(where: { $0.id == id }) {
-                        proxy.scrollTo(id, anchor: .center)
+                        proxy.scrollTo(ReminderDragRow.reminder(id).key, anchor: .center)
                     }
                 }
         }
@@ -102,8 +101,9 @@ struct ListDetailView: View {
     }
 
     private func reminderList(_ list: ReminderList, visible: [Reminder], others: [Reminder], completedCount: Int) -> some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
+        let items = selecting ? [] : flatListItems(list, visible: visible, others: others)
+        return ScrollView {
+            listContainer(useLazy: items.count > 200) {
                 // Android list header: 34pt extra-bold in the list colour.
                 ListPixelTitle(text: list.name, color: list.color, size: 34)
                     .padding(.horizontal, 20)
@@ -116,11 +116,27 @@ struct ListDetailView: View {
                         .padding(.vertical, 6)
                 }
 
-                ForEach(list.sections) { section in
-                    sectionView(list, section: section, reminders: visible.filter { $0.sectionId == section.id }, showHeader: true)
+                if selecting {
+                    ForEach(list.sections) { section in
+                        sectionView(list, section: section, reminders: visible.filter { $0.sectionId == section.id }, showHeader: true)
+                    }
+                    sectionView(list, section: nil, reminders: others, showHeader: !list.sections.isEmpty)
+                } else {
+                    // Single flat ForEach across all sections, reminders, subtasks, and new-reminder rows
+                    // so cross-section dragging moves existing SwiftUI row identities without tearing them down.
+                    ForEach(items, id: \.key) { item in
+                        switch item {
+                        case .sectionHeader(let section):
+                            sectionHeaderRow(list, section: section)
+                        case .reminder(let r, let indentParent):
+                            reminderDragRow(ReminderRef(listId: list.id, reminder: r), indentParent: indentParent)
+                        case .subtask(let child, let parent):
+                            subtaskDragRow(child, parent: parent, listId: list.id, tint: list.color)
+                        case .newReminder(let sectionId):
+                            newReminderRow(list, sectionId: sectionId)
+                        }
+                    }
                 }
-
-                sectionView(list, section: nil, reminders: others, showHeader: !list.sections.isEmpty)
             }
             .padding(.bottom, 28)
         }
@@ -128,6 +144,15 @@ struct ListDetailView: View {
         .todoListScrollChrome(Text(list.name))
         .scrollContentBackground(.hidden)
         .background(ListPixelPageBackground())
+    }
+
+    @ViewBuilder
+    private func listContainer<Content: View>(useLazy: Bool, @ViewBuilder content: () -> Content) -> some View {
+        if useLazy {
+            LazyVStack(alignment: .leading, spacing: 0) { content() }
+        } else {
+            VStack(alignment: .leading, spacing: 0) { content() }
+        }
     }
 
     @ToolbarContentBuilder
@@ -283,80 +308,84 @@ struct ListDetailView: View {
     // MARK: - Sections
 
     @ViewBuilder
-    private func sectionView(_ list: ReminderList, section: ListSection?, reminders: [Reminder], showHeader: Bool) -> some View {
-        if showHeader {
-            let row = ReminderDragRow.section(section?.id)
-            let isCollapsed = section?.collapsed ?? list.othersCollapsed
-            let isHighlighted = isCollapsed
-                && reminderReorder.landing?.target == row.key
-                && (reminderReorder.landing?.position == .inside || reminderReorder.landing?.position == .after)
-            let draggingThisSection = section != nil && reminderReorder.source == row.key
+    private func sectionHeaderRow(_ list: ReminderList, section: ListSection?) -> some View {
+        let row = ReminderDragRow.section(section?.id)
+        let isCollapsed = section?.collapsed ?? list.othersCollapsed
+        let isHighlighted = isCollapsed
+            && reminderReorder.landing?.target == row.key
+            && (reminderReorder.landing?.position == .inside || reminderReorder.landing?.position == .after)
+        let draggingThisSection = section != nil && reminderReorder.source == row.key
 
-            sectionHeader(list, section: section)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 10)
-                .background {
-                    if isHighlighted {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(list.color.opacity(0.14))
-                            .padding(.horizontal, 12)
-                    }
+        sectionHeader(list, section: section)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 10)
+            .background {
+                if isHighlighted {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(list.color.opacity(0.14))
+                        .padding(.horizontal, 12)
                 }
-                .contentShape(Rectangle())
-                .listRowDrag(reminderReorder, id: row.key, actions: section == nil ? nil : dragActions(for: row))
-                .opacity(draggingThisSection ? 0 : 1)
-
-            if !draggingThisSection {
-                sectionRows(list, section: section, reminders: reminders)
             }
-        } else {
-            sectionRows(list, section: section, reminders: reminders)
-        }
+            .contentShape(Rectangle())
+            .listRowDrag(reminderReorder, id: row.key, actions: section == nil ? nil : dragActions(for: row))
+            .opacity(draggingThisSection ? 0 : 1)
     }
 
     @ViewBuilder
-    private func sectionRows(_ list: ReminderList, section: ListSection?, reminders: [Reminder]) -> some View {
+    private func sectionView(_ list: ReminderList, section: ListSection?, reminders: [Reminder], showHeader: Bool) -> some View {
+        if showHeader {
+            sectionHeaderRow(list, section: section)
+        }
         if !(section?.collapsed ?? list.othersCollapsed) {
-            if selecting {
-                selectionRows(list, reminders: reminders)
-            } else {
-                // One flat ForEach (reminders and their open subtasks) so drag preview tracks every row.
-                let rows = flatRows(reminders)
-                ForEach(rows, id: \.key) { row in
-                    switch row {
-                    case .reminder(let r, let indentParent):
-                        reminderDragRow(ReminderRef(listId: list.id, reminder: r), indentParent: indentParent)
-                            .id(r.id)
-                    case .subtask(let child, let parent):
-                        subtaskDragRow(child, parent: parent, listId: list.id, tint: list.color)
-                    }
-                }
-
-                newReminderRow(list, sectionId: section?.id)
-            }
+            selectionRows(list, reminders: reminders)
         }
     }
 
-    private enum FlatRow {
+    private enum FlatListItem {
+        case sectionHeader(ListSection?)
         case reminder(Reminder, indentParent: String?)
         case subtask(ReminderSubtask, parent: Reminder)
+        case newReminder(sectionId: String?)
 
         var key: String {
             switch self {
+            case .sectionHeader(let section): ReminderDragRow.section(section?.id).key
             case .reminder(let r, _): ReminderDragRow.reminder(r.id).key
             case .subtask(let child, _): ReminderDragRow.subtask(child.id).key
+            case .newReminder(let sectionId): "new:\(sectionId ?? "__others__")"
             }
         }
     }
 
-    private func flatRows(_ reminders: [Reminder]) -> [FlatRow] {
-        reminders.enumerated().flatMap { index, r -> [FlatRow] in
-            // Android prevParentId: the open reminder right above an open one without subtasks.
-            let above = index > 0 ? reminders[index - 1] : nil
-            let indentParent = (!r.completed && r.subtasks.isEmpty && above?.completed == false) ? above?.id : nil
-            let children = collapsedSubtasks.contains(r.id) ? [] : r.subtasks.map { FlatRow.subtask($0, parent: r) }
-            return [.reminder(r, indentParent: indentParent)] + children
+    private func flatListItems(_ list: ReminderList, visible: [Reminder], others: [Reminder]) -> [FlatListItem] {
+        var result: [FlatListItem] = []
+        let bySection = Dictionary(grouping: visible.filter { $0.sectionId != nil }, by: { $0.sectionId! })
+
+        func appendSectionRows(_ section: ListSection?, items: [Reminder], showHeader: Bool) {
+            let rowKey = ReminderDragRow.section(section?.id).key
+            let draggingThisSection = section != nil && reminderReorder.source == rowKey
+            if showHeader {
+                result.append(.sectionHeader(section))
+            }
+            guard !draggingThisSection, !(section?.collapsed ?? list.othersCollapsed) else { return }
+            for (index, r) in items.enumerated() {
+                let above = index > 0 ? items[index - 1] : nil
+                let indentParent = (!r.completed && r.subtasks.isEmpty && above?.completed == false) ? above?.id : nil
+                result.append(.reminder(r, indentParent: indentParent))
+                if !collapsedSubtasks.contains(r.id) {
+                    for child in r.subtasks {
+                        result.append(.subtask(child, parent: r))
+                    }
+                }
+            }
+            result.append(.newReminder(sectionId: section?.id))
         }
+
+        for section in list.sections {
+            appendSectionRows(section, items: bySection[section.id] ?? [], showHeader: true)
+        }
+        appendSectionRows(nil, items: others, showHeader: !list.sections.isEmpty)
+        return result
     }
 
     private func selectionRows(_ list: ReminderList, reminders: [Reminder]) -> some View {
@@ -547,6 +576,7 @@ struct ListDetailView: View {
     private func dragActions(for source: ReminderDragRow) -> ListRowDragActions? {
         guard !selecting, inlineEdit.activeId == nil, let list = store.list(id: listId), !list.columns else { return nil }
         let startsIndented: Bool = if case .subtask = source { true } else { false }
+        let storeRef = store
         return ListRowDragActions(
             accepts: { key in
                 guard let current = store.list(id: listId), let target = ReminderDragRow(key),
@@ -582,12 +612,15 @@ struct ListDetailView: View {
                 guard let drop, let current = store.list(id: listId) else { return startsIndented }
                 return current.isDropNestedAsSubtask(drop, collapsedParents: collapsedSubtasks)
             },
-            crossScreenPayload: crossScreenPayload(for: source, in: list),
+            crossScreenPayload: { [weak storeRef] in
+                guard let current = storeRef?.list(id: listId) else { return nil }
+                return Self.crossScreenPayload(for: source, in: current)
+            },
             commit: commitReminderDrag
         )
     }
 
-    private func crossScreenPayload(for source: ReminderDragRow, in list: ReminderList) -> CrossScreenDragPayload? {
+    private static func crossScreenPayload(for source: ReminderDragRow, in list: ReminderList) -> CrossScreenDragPayload? {
         switch source {
         case .reminder(let id):
             guard let r = list.reminders.first(where: { $0.id == id }) else { return nil }

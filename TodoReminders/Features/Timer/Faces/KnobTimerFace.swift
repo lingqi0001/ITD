@@ -33,9 +33,11 @@ struct KnobTimerFace: View {
                 let f = anim.advance(to: timeline.date, KnobDialAnimator.Inputs(
                     setup: setup, phase: ctx.phase, restAngle: model.restAngle, dragging: dragging, progress: ctx.progress
                 ))
+                let canvasSize = faceSize * 1.16
                 Canvas { gc, sz in
-                    knobDrawFace(gc, size: sz, colors: colors, dark: dark, angle: f.angle, press: f.press)
+                    knobDrawFace(gc, canvas: sz, dial: faceSize, colors: colors, dark: dark, angle: f.angle, press: f.press)
                 }
+                .frame(width: canvasSize, height: canvasSize)
                 .frame(width: faceSize, height: faceSize)
                 .rotationEffect(.degrees(f.ring))
             }
@@ -249,9 +251,9 @@ private func knobLinear(_ colors: [Color], _ a: CGPoint, _ b: CGPoint) -> Graphi
 /// The whole knob in one pass: drop shadow, bevelled bezel, dished face, minute track and numerals,
 /// the accent arc for the set/remaining time, and the raised hub with its grip bar at `angle`.
 /// Light comes from the top-left, so shadows always fall down-right however the grip turns.
-private func knobDrawFace(_ gc: GraphicsContext, size: CGSize, colors: FaceColors, dark: Bool, angle: Double, press pressD: Double) {
-    let c = CGPoint(x: size.width / 2, y: size.height / 2)
-    let r = min(size.width, size.height) / 2
+private func knobDrawFace(_ gc: GraphicsContext, canvas: CGSize, dial: CGFloat, colors: FaceColors, dark: Bool, angle: Double, press pressD: Double) {
+    let c = CGPoint(x: canvas.width / 2, y: canvas.height / 2)
+    let r = dial / 2
     let press = CGFloat(pressD)
     let face = colors.face
     let faceDark = face.luminance < 0.35

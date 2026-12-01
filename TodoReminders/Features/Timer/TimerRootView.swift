@@ -1397,10 +1397,14 @@ enum TimerChrome {
     static func pageColor(dark: Bool) -> Color { dark ? Color(argb: 0xFF000000) : Color(argb: 0xFFF2F1F6) }
 
     /// Dial size that fits the face into width × height (Android fitTimerDial): phones up to 400, tablets 720.
+    /// Reserves vertical margin too so outer knobs, handles and contact shadows clear the stage ScrollView.
     static func fitDial(width: CGFloat, height: CGFloat, minSize: CGFloat) -> CGFloat {
         let cap: CGFloat = width >= 600 ? 720 : 400
-        let fitted = min(max(min(width - 20, height), minSize), cap)
-        return max(min(fitted, height), 120)
+        let vPad: CGFloat = width >= 600 ? 40 : 24
+        let usableW = max(width - 20, 0)
+        let usableH = max(height - vPad, 0)
+        let fitted = min(max(min(usableW, usableH), minSize), cap)
+        return max(min(fitted, usableH), 120)
     }
 }
 

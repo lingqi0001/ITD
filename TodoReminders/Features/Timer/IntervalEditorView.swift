@@ -21,6 +21,8 @@ private let intervalLoopPurple = Color(argb: 0xFFAF52DE)
 @MainActor
 struct IntervalEditorView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.isPixel) private var isPixel
+    @PixelTheme private var px
     let isNew: Bool
     let onSave: (IntervalSequence) -> Void
     let onDelete: () -> Void
@@ -28,7 +30,8 @@ struct IntervalEditorView: View {
     @State private var draft: IntervalSequence
     @State private var initial: IntervalSequence
     @State private var expandedStep: String?
-    @StateObject private var intervalReorder = ListRowReorder()
+    @State private var activeSwipeId: String?
+    @StateObject private var intervalReorder = ListRowReorder(liveIndentOverlay: true)
     @State private var confirmDiscard = false
     @State private var confirmDelete = false
     @State private var photoItem: PhotosPickerItem?
@@ -51,44 +54,108 @@ struct IntervalEditorView: View {
 
     private var hasChanges: Bool { draft != initial }
 
+    private var sectionBackground: Color {
+        isPixel ? px.panel : Color(uiColor: .secondarySystemGroupedBackground)
+    }
+
+    private func formRow<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        content()
+            .padding(.horizontal, 16)
+            .padding(.vertical, 11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var formDivider: some View {
+        Color(uiColor: .separator)
+            .opacity(0.45)
+            .frame(height: 0.5)
+            .padding(.leading, 16)
+    }
+
+    @ViewBuilder
+    private func formSection<Content: View>(
+        _ title: LocalizedStringKey? = nil,
+        footer: LocalizedStringKey? = nil,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let title {
+                Text(title)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .textCase(.uppercase)
+                    .padding(.horizontal, 16)
+            }
+            VStack(spacing: 0) {
+                content()
+            }
+            .background(sectionBackground)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            if let footer {
+                Text(footer)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 16)
+            }
+        }
+    }
+
     var body: some View {
         let stages = intervalReorder.landing.flatMap { reorderedStages(for: $0) } ?? draft.stages
         NavigationStack {
-            Form {
-                Section {
-                    TextField("Activity title", text: $draft.title)
-                    TextField("Description", text: $draft.description, axis: .vertical)
-                        .lineLimit(1...4)
-                }
-                coverSection
-                ForEach(Array(stages.enumerated()), id: \.element.id) { index, stage in
-                    stageSection(index: index, stage: stage)
-                }
-                Section {
-                    Button {
-                        draft.stages.append(IntervalStage.followUp())
-                    } label: {
-                        Label("Add Stage", systemImage: "plus.circle.fill")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    formSection {
+                        formRow {
+                            TextField("Activity title", text: $draft.title)
+                        }
+                        formDivider
+                        formRow {
+                            TextField("Description", text: $draft.description, axis: .vertical)
+                                .lineLimit(1...4)
+                        }
+                    }
+                    coverSection
+                    ForEach(Array(stages.enumerated()), id: \.element.id) { index, stage in
+                        stageSection(index: index, stage: stage)
+                    }
+                    formSection {
+                        formRow {
+                            Button {
+                                draft.stages.append(IntervalStage.followUp())
+                            } label: {
+                                Label("Add Stage", systemImage: "plus.circle.fill")
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                    }
+                    previewSection
+                    formSection("Options", footer: "Off: wait for a tap between phases.") {
+                        formRow {
+                            Toggle("Auto-Advance", isOn: $draft.autoAdvance)
+                        }
+                    }
+                    iconSection
+                    colorSection
+                    if !isNew {
+                        formSection {
+                            formRow {
+                                Button("Delete Activity", role: .destructive) { confirmDelete = true }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
                     }
                 }
-                previewSection
-                Section {
-                    Toggle("Auto-Advance", isOn: $draft.autoAdvance)
-                } header: {
-                    Text("Options")
-                } footer: {
-                    Text("Off: wait for a tap between phases.")
-                }
-                iconSection
-                colorSection
-                if !isNew {
-                    Section {
-                        Button("Delete Activity", role: .destructive) { confirmDelete = true }
-                    }
-                }
+                .padding(.horizontal, 16)
+                .padding(.top, 16)
+                .padding(.bottom, 32)
             }
+            .scrollDismissesKeyboard(.interactively)
+            .background(isPixel ? Color.clear : Color(uiColor: .systemGroupedBackground))
             .timerPixelSurface()
             .disablesContentPopGesture()
+            .animation(.spring(response: 0.3, dampingFraction: 0.86), value: intervalReorder.landing)
+            .animation(.default, value: draft.stages)
             .navigationTitle(isNew ? LocalizedStringKey("New Interval Timer") : LocalizedStringKey("Interval Timer"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -129,20 +196,27 @@ struct IntervalEditorView: View {
     }
 
     private var coverSection: some View {
-        Section("Cover Photo") {
-            PhotosPicker(selection: $photoItem, matching: .images) {
-                HStack(spacing: 12) {
-                    if let image = CountdownCoverStore.image(for: draft.imagePath, maxPixel: 200) {
-                        Image(uiImage: image).resizable().scaledToFill()
-                            .frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        formSection("Cover Photo") {
+            formRow {
+                PhotosPicker(selection: $photoItem, matching: .images) {
+                    HStack(spacing: 12) {
+                        if let image = CountdownCoverStore.image(for: draft.imagePath, maxPixel: 200) {
+                            Image(uiImage: image).resizable().scaledToFill()
+                                .frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        }
+                        Text(draft.imagePath == nil ? String(localized: "Add Photo") : String(localized: "Change Photo"))
+                        Spacer()
+                        if loadingPhoto { ProgressView() }
                     }
-                    Text(draft.imagePath == nil ? String(localized: "Add Photo") : String(localized: "Change Photo"))
-                    Spacer()
-                    if loadingPhoto { ProgressView() }
+                    .contentShape(Rectangle())
                 }
             }
             if draft.imagePath != nil {
-                Button("Remove Photo", role: .destructive) { withAnimation { draft.imagePath = nil } }
+                formDivider
+                formRow {
+                    Button("Remove Photo", role: .destructive) { withAnimation { draft.imagePath = nil } }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
         }
     }
@@ -161,19 +235,7 @@ struct IntervalEditorView: View {
     private func stageSection(index: Int, stage: IntervalStage) -> some View {
         let loops = stage.loops ?? []
         let dragID = "stage:" + stage.id
-        Section {
-            TextField("Stage name (optional)", text: stageNameBinding(stage.id))
-            stepRows(stageId: stage.id, group: .before, items: stage.beforeLoop ?? [], nested: false)
-            addStepMenu(stageId: stage.id, group: .before, nested: false)
-            ForEach(Array(loops.enumerated()), id: \.element.id) { li, lp in
-                loopHeader(stageId: stage.id, loopIndex: li, lp: lp, loopCount: loops.count)
-                stepRows(stageId: stage.id, group: .loop(lp.id), items: lp.items, nested: true)
-                addStepMenu(stageId: stage.id, group: .loop(lp.id), nested: true)
-            }
-            stepRows(stageId: stage.id, group: .after, items: stage.afterLoop ?? [], nested: false)
-            addStepMenu(stageId: stage.id, group: .after, nested: false)
-            stageActions(index: index, stage: stage)
-        } header: {
+        VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(stage.name.isEmpty ? String(localized: "Stage \(index + 1)") : stage.name)
                 Spacer()
@@ -183,9 +245,39 @@ struct IntervalEditorView: View {
                     Image(systemName: "line.3.horizontal").foregroundStyle(.secondary)
                 }
             }
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .textCase(.uppercase)
+            .padding(.horizontal, 16)
+            .contentShape(Rectangle())
             .listRowDrag(intervalReorder, id: dragID, actions: stagesCanReorder
                          ? intervalDragActions(for: dragID, targetPrefix: "stage:") : nil)
             .opacity(intervalReorder.source == dragID ? 0 : 1)
+
+            VStack(spacing: 0) {
+                formRow {
+                    TextField("Stage name (optional)", text: stageNameBinding(stage.id))
+                }
+                formDivider
+                stepRows(stageId: stage.id, group: .before, items: stage.beforeLoop ?? [], nested: false)
+                addStepMenu(stageId: stage.id, group: .before, nested: false)
+                formDivider
+                ForEach(Array(loops.enumerated()), id: \.element.id) { li, lp in
+                    loopHeader(stageId: stage.id, loopIndex: li, lp: lp, loopCount: loops.count)
+                    formDivider
+                    stepRows(stageId: stage.id, group: .loop(lp.id), items: lp.items, nested: true)
+                    addStepMenu(stageId: stage.id, group: .loop(lp.id), nested: true)
+                    formDivider
+                }
+                stepRows(stageId: stage.id, group: .after, items: stage.afterLoop ?? [], nested: false)
+                addStepMenu(stageId: stage.id, group: .after, nested: false)
+                formDivider
+                formRow {
+                    stageActions(index: index, stage: stage)
+                }
+            }
+            .background(sectionBackground)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
     }
 
@@ -244,6 +336,7 @@ struct IntervalEditorView: View {
                     Image(systemName: "line.3.horizontal").foregroundStyle(.secondary)
                 }
             }
+            .contentShape(Rectangle())
             .listRowDrag(intervalReorder, id: dragID, actions: loopCount > 1
                          ? intervalDragActions(for: dragID, targetPrefix: "loop:" + stageId + ":") : nil)
             .opacity(intervalReorder.source == dragID ? 0 : 1)
@@ -260,18 +353,17 @@ struct IntervalEditorView: View {
                 .font(.subheadline)
             }
         }
-        .padding(.vertical, 2)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
     }
 
     // MARK: - Steps
 
     private func stepRows(stageId: String, group: IntervalStepGroup, items: [IntervalStep], nested: Bool) -> some View {
-        ForEach(items) { step in
+        ForEach(Array(items.enumerated()), id: \.element.id) { index, step in
             stepRow(stageId: stageId, group: group, step: step, nested: nested,
-                    index: items.firstIndex(of: step) ?? 0, count: items.count)
-        }
-        .onMove { source, destination in
-            updateSteps(stageId, group) { $0.move(fromOffsets: source, toOffset: destination) }
+                    index: index, count: items.count)
+            formDivider
         }
     }
 
@@ -279,78 +371,95 @@ struct IntervalEditorView: View {
         let dragID = "step:" + step.id
         let expanded = expandedStep == step.id && intervalReorder.source != dragID
         let isLoop: Bool = { if case .loop = group { return true } else { return false } }()
-        return VStack(alignment: .leading, spacing: 8) {
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) { expandedStep = expanded ? nil : step.id }
-            } label: {
-                HStack(spacing: 10) {
-                    if nested { Color.clear.frame(width: 20, height: 1) }
-                    IntervalBadge(color: step.kind.color, icon: step.kind.icon, size: 30)
-                    Text(step.kind.title)
-                        .foregroundStyle(.primary)
-                    Spacer()
-                    Text(step.seconds == 0 ? String(localized: "Off") : TimerFormat.clock(step.seconds))
-                        .monospacedDigit()
-                        .foregroundStyle(step.seconds == 0 ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
+        return ScrollSwipeRow(
+            rowId: step.id,
+            activeId: $activeSwipeId,
+            dragDisabled: intervalReorder.source != nil,
+            leading: ScrollSwipeAction(
+                title: isLoop ? "Outdent" : "Indent",
+                systemImage: isLoop ? "decrease.indent" : "increase.indent",
+                tint: intervalLoopPurple
+            ) {
+                moveGroup(stageId, group, step)
+            },
+            trailing: [
+                ScrollSwipeAction(
+                    title: "Delete",
+                    systemImage: "trash",
+                    tint: .red,
+                    isDestructive: true
+                ) {
+                    updateSteps(stageId, group) { s in s.removeAll { $0.id == step.id } }
+                },
+            ]
+        ) {
+            VStack(alignment: .leading, spacing: 8) {
+                Button {
+                    if activeSwipeId != nil {
+                        activeSwipeId = nil
+                    } else {
+                        withAnimation(.easeInOut(duration: 0.2)) { expandedStep = expanded ? nil : step.id }
+                    }
+                } label: {
+                    HStack(spacing: 10) {
+                        if nested { Color.clear.frame(width: 20, height: 1) }
+                        IntervalBadge(color: step.kind.color, icon: step.kind.icon, size: 30)
+                        Text(step.kind.title)
+                            .foregroundStyle(.primary)
+                        Spacer()
+                        Text(step.seconds == 0 ? String(localized: "Off") : TimerFormat.clock(step.seconds))
+                            .monospacedDigit()
+                            .foregroundStyle(step.seconds == 0 ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
+                    }
+                    .contentShape(Rectangle())
                 }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .listRowDrag(intervalReorder, id: dragID,
-                         actions: intervalDragActions(for: dragID, targetPrefix: "step:", secondPrefix: "group:"))
-            .opacity(intervalReorder.source == dragID ? 0 : 1)
-            if expanded {
-                Picker("Kind", selection: stepKindBinding(stageId, group, step.id)) {
-                    ForEach(IntervalKind.allCases) { k in
-                        Text(k.title).tag(k)
-                    }
-                }
-                .pickerStyle(.segmented)
-                TimerDurationWheels(seconds: stepSecondsBinding(stageId, group, step.id), allowOff: true)
-                HStack(spacing: 16) {
-                    Button("Move Up") {
-                        updateSteps(stageId, group) { s in if index > 0 && index < s.count { s.swapAt(index, index - 1) } }
-                    }
-                    .disabled(index == 0)
-                    Button("Move Down") {
-                        updateSteps(stageId, group) { s in if index < s.count - 1 { s.swapAt(index, index + 1) } }
-                    }
-                    .disabled(index >= count - 1)
-                    Spacer()
-                    Menu("Move To") {
-                        ForEach(Array(draft.stages.enumerated()), id: \.element.id) { stageIndex, destinationStage in
-                            Menu(destinationStage.name.isEmpty ? String(localized: "Stage \(stageIndex + 1)") : destinationStage.name) {
-                                destinationButton(stageId: destinationStage.id, group: .before, label: String(localized: "Before Loops"), sourceStageId: stageId, sourceGroup: group, step: step)
-                                ForEach(Array((destinationStage.loops ?? []).enumerated()), id: \.element.id) { loopIndex, loop in
-                                    destinationButton(stageId: destinationStage.id, group: .loop(loop.id), label: String(localized: "Loop \(loopIndex + 1)"), sourceStageId: stageId, sourceGroup: group, step: step)
-                                }
-                                destinationButton(stageId: destinationStage.id, group: .after, label: String(localized: "After Loops"), sourceStageId: stageId, sourceGroup: group, step: step)
-                            }
+                .buttonStyle(.plain)
+                if expanded {
+                    Picker("Kind", selection: stepKindBinding(stageId, group, step.id)) {
+                        ForEach(IntervalKind.allCases) { k in
+                            Text(k.title).tag(k)
                         }
                     }
-                    .disabled(draft.stages.count == 1 && availableGroups(in: stageId).count == 1)
-                    Button(isLoop ? LocalizedStringKey("Outdent") : LocalizedStringKey("Indent")) {
-                        moveGroup(stageId, group, step)
+                    .pickerStyle(.segmented)
+                    TimerDurationWheels(seconds: stepSecondsBinding(stageId, group, step.id), allowOff: true)
+                    HStack(spacing: 16) {
+                        Button("Move Up") {
+                            updateSteps(stageId, group) { s in if index > 0 && index < s.count { s.swapAt(index, index - 1) } }
+                        }
+                        .disabled(index == 0)
+                        Button("Move Down") {
+                            updateSteps(stageId, group) { s in if index < s.count - 1 { s.swapAt(index, index + 1) } }
+                        }
+                        .disabled(index >= count - 1)
+                        Spacer()
+                        Menu("Move To") {
+                            ForEach(Array(draft.stages.enumerated()), id: \.element.id) { stageIndex, destinationStage in
+                                Menu(destinationStage.name.isEmpty ? String(localized: "Stage \(stageIndex + 1)") : destinationStage.name) {
+                                    destinationButton(stageId: destinationStage.id, group: .before, label: String(localized: "Before Loops"), sourceStageId: stageId, sourceGroup: group, step: step)
+                                    ForEach(Array((destinationStage.loops ?? []).enumerated()), id: \.element.id) { loopIndex, loop in
+                                        destinationButton(stageId: destinationStage.id, group: .loop(loop.id), label: String(localized: "Loop \(loopIndex + 1)"), sourceStageId: stageId, sourceGroup: group, step: step)
+                                    }
+                                    destinationButton(stageId: destinationStage.id, group: .after, label: String(localized: "After Loops"), sourceStageId: stageId, sourceGroup: group, step: step)
+                                }
+                            }
+                        }
+                        .disabled(draft.stages.count == 1 && availableGroups(in: stageId).count == 1)
+                        Button(isLoop ? LocalizedStringKey("Outdent") : LocalizedStringKey("Indent")) {
+                            moveGroup(stageId, group, step)
+                        }
                     }
+                    .buttonStyle(.borderless)
+                    .font(.subheadline)
                 }
-                .buttonStyle(.borderless)
-                .font(.subheadline)
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 11)
+            .background(sectionBackground)
+            .contentShape(Rectangle())
         }
-        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            Button(role: .destructive) {
-                updateSteps(stageId, group) { s in s.removeAll { $0.id == step.id } }
-            } label: {
-                Label("Delete", systemImage: "trash")
-            }
-        }
-        .swipeActions(edge: .leading) {
-            Button { moveGroup(stageId, group, step) } label: {
-                Label(isLoop ? LocalizedStringKey("Outdent") : LocalizedStringKey("Indent"),
-                      systemImage: isLoop ? "decrease.indent" : "increase.indent")
-            }
-            .tint(intervalLoopPurple)
-        }
+        .listRowDrag(intervalReorder, id: dragID,
+                     actions: intervalDragActions(for: dragID, targetPrefix: "step:", secondPrefix: "group:"))
+        .opacity(intervalReorder.source == dragID ? 0 : 1)
     }
 
     private func destinationButton(stageId: String, group: IntervalStepGroup, label: String,
@@ -370,21 +479,23 @@ struct IntervalEditorView: View {
     }
 
     private func addStepMenu(stageId: String, group: IntervalStepGroup, nested: Bool) -> some View {
-        Menu {
-            ForEach(IntervalKind.allCases) { kind in
-                Button {
-                    let step = IntervalStep(kind: kind, seconds: 300)
-                    updateSteps(stageId, group) { s in s.append(step) }
-                    expandedStep = step.id
-                } label: {
-                    Label(kind.title, systemImage: kind.icon)
+        formRow {
+            Menu {
+                ForEach(IntervalKind.allCases) { kind in
+                    Button {
+                        let step = IntervalStep(kind: kind, seconds: 300)
+                        updateSteps(stageId, group) { s in s.append(step) }
+                        expandedStep = step.id
+                    } label: {
+                        Label(kind.title, systemImage: kind.icon)
+                    }
                 }
+            } label: {
+                Label("Add Item", systemImage: "plus")
+                    .font(.subheadline)
+                    .padding(.leading, nested ? 30 : 0)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-        } label: {
-            Label("Add Item", systemImage: "plus")
-                .font(.subheadline)
-                .padding(.leading, nested ? 30 : 0)
-                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .listRowDrag(intervalReorder, id: groupDragKey(stageId, group))
     }
@@ -393,31 +504,33 @@ struct IntervalEditorView: View {
 
     private var previewSection: some View {
         let timeline = draft.timeline()
-        return Section("Preview") {
-            VStack(alignment: .leading, spacing: 14) {
-                if timeline.isEmpty {
-                    Text("Set a duration to see the preview")
-                        .foregroundStyle(.secondary)
-                } else {
-                    IntervalTimelineBar(segments: timeline, height: 14)
-                }
-                HStack {
-                    stat("Total", TimerFormat.clock(timeline.totalSeconds))
-                    Spacer()
-                    stat("Stages", String(draft.stages.count))
-                    Spacer()
-                    stat("Rounds", String(draft.loopRounds))
-                }
-                HStack(spacing: 14) {
-                    ForEach(IntervalKind.allCases) { kind in
-                        HStack(spacing: 5) {
-                            Circle().fill(kind.color).frame(width: 8, height: 8)
-                            Text(kind.title).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+        return formSection("Preview") {
+            formRow {
+                VStack(alignment: .leading, spacing: 14) {
+                    if timeline.isEmpty {
+                        Text("Set a duration to see the preview")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        IntervalTimelineBar(segments: timeline, height: 14)
+                    }
+                    HStack {
+                        stat("Total", TimerFormat.clock(timeline.totalSeconds))
+                        Spacer()
+                        stat("Stages", String(draft.stages.count))
+                        Spacer()
+                        stat("Rounds", String(draft.loopRounds))
+                    }
+                    HStack(spacing: 14) {
+                        ForEach(IntervalKind.allCases) { kind in
+                            HStack(spacing: 5) {
+                                Circle().fill(kind.color).frame(width: 8, height: 8)
+                                Text(kind.title).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                            }
                         }
                     }
                 }
+                .padding(.vertical, 6)
             }
-            .padding(.vertical, 6)
         }
     }
 
@@ -430,42 +543,46 @@ struct IntervalEditorView: View {
 
     private var iconSection: some View {
         let icons = ["timer"] + ListPalette.icons
-        return Section("Icon") {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 6), spacing: 12) {
-                ForEach(icons, id: \.self) { icon in
-                    let selected = draft.icon == icon
-                    Button { draft.icon = icon } label: {
-                        Image(systemName: icon)
-                            .font(.system(size: 17, weight: .semibold))
-                            .frame(width: 40, height: 40)
-                            .foregroundStyle(selected ? Color.white : Color.primary)
-                            .background(Circle().fill(selected ? draft.badgeColor : Color(uiColor: .tertiarySystemFill)))
+        return formSection("Icon") {
+            formRow {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 6), spacing: 12) {
+                    ForEach(icons, id: \.self) { icon in
+                        let selected = draft.icon == icon
+                        Button { draft.icon = icon } label: {
+                            Image(systemName: icon)
+                                .font(.system(size: 17, weight: .semibold))
+                                .frame(width: 40, height: 40)
+                                .foregroundStyle(selected ? Color.white : Color.primary)
+                                .background(Circle().fill(selected ? draft.badgeColor : Color(uiColor: .tertiarySystemFill)))
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
+                .padding(.vertical, 6)
             }
-            .padding(.vertical, 6)
         }
     }
 
     private var colorSection: some View {
-        Section("Color") {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 6), spacing: 12) {
-                ForEach(ListPalette.colors, id: \.self) { argb in
-                    let selected = draft.color == argb
-                    Button {
-                        draft.color = selected ? nil : argb
-                    } label: {
-                        Circle()
-                            .fill(Color(argb: argb))
-                            .frame(width: 36, height: 36)
-                            .overlay(Circle().stroke(Color.secondary.opacity(0.45), lineWidth: 3).padding(-5).opacity(selected ? 1 : 0))
-                            .frame(width: 46, height: 46)
+        formSection("Color") {
+            formRow {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 6), spacing: 12) {
+                    ForEach(ListPalette.colors, id: \.self) { argb in
+                        let selected = draft.color == argb
+                        Button {
+                            draft.color = selected ? nil : argb
+                        } label: {
+                            Circle()
+                                .fill(Color(argb: argb))
+                                .frame(width: 36, height: 36)
+                                .overlay(Circle().stroke(Color.secondary.opacity(0.45), lineWidth: 3).padding(-5).opacity(selected ? 1 : 0))
+                                .frame(width: 46, height: 46)
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
+                .padding(.vertical, 6)
             }
-            .padding(.vertical, 6)
         }
     }
 

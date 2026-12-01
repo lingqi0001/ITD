@@ -190,6 +190,7 @@ struct GlassTabNavigation: View {
     private func item(for slot: Slot, labelMaxWidth: CGFloat) -> some View {
         VStack(spacing: 1) {
             Image(systemName: symbol(for: slot))
+                .symbolVariant(isActive(slot) ? .fill : .none)
                 .font(.system(size: 18, weight: .medium))
                 .imageScale(.large)
                 .frame(height: 28)
@@ -243,11 +244,11 @@ struct GlassTabNavigation: View {
         let contentWidth = max(1, width - Self.inset * 2)
         let slotWidth: CGFloat
         if slotCount == 4 || slotCount == 5 {
-            let edgeInset: CGFloat = slotCount == 4 ? 24 : 15
+            let edgeInset: CGFloat = slotCount == 4 ? 24 : 22
             let available = width - 2 * edgeInset
             let gapCount = CGFloat(slotCount - 1)
             if (available - CGFloat(slotCount) * 54) / gapCount < 14 {
-                slotWidth = min(contentWidth, (width - 28) / CGFloat(slotCount) + 20)
+                slotWidth = min(contentWidth, (width - 28) / CGFloat(slotCount) + 22)
             } else {
                 let outset = edgeInset - 4
                 let allocation = max(min(54, (available - 2 * gapCount) / CGFloat(slotCount)),

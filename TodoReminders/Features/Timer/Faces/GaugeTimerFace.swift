@@ -513,14 +513,16 @@ struct GaugeTimerFace: View {
             TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !onScreen || scenePhase != .active)) { timeline in
                 let f = anim.advance(to: timeline.date, GaugeFaceAnimator.Inputs(
                     phase: ctx.phase, setup: setup, dragging: dragMax != nil, frac: frac, scaleMax: scaleMax))
+                let canvasSize = size * 1.2
                 Canvas { gc, sz in
                     switch kind {
-                    case .minimal: GaugeFaceDrawing.minimal(gc, sz, fc, dark, f.value, Int(f.animatedMax), f.glow)
-                    case .classic: GaugeFaceDrawing.classic(gc, sz, palette, dark, f.value, scaleMax, f.glow)
-                    case .sport: GaugeFaceDrawing.sport(gc, sz, fc, palette, dark, f.value, scaleMax, f.glow)
-                    case .multi: GaugeFaceDrawing.multi(gc, sz, palette, dark, f.value, scaleMax, f.glow)
+                    case .minimal: GaugeFaceDrawing.minimal(gc, sz, dial: size, fc, dark, f.value, Int(f.animatedMax), f.glow)
+                    case .classic: GaugeFaceDrawing.classic(gc, sz, dial: size, palette, dark, f.value, scaleMax, f.glow)
+                    case .sport: GaugeFaceDrawing.sport(gc, sz, dial: size, fc, palette, dark, f.value, scaleMax, f.glow)
+                    case .multi: GaugeFaceDrawing.multi(gc, sz, dial: size, palette, dark, f.value, scaleMax, f.glow)
                     }
                 }
+                .frame(width: canvasSize, height: canvasSize)
                 .frame(width: size, height: size)
             }
             .allowsHitTesting(false)
@@ -1020,9 +1022,8 @@ private enum GaugeFaceDrawing {
     }
 
     /// Light, open arc with a draggable-looking knob at the end; the arc carries a soft glow.
-    static func minimal(_ gc: GraphicsContext, _ size: CGSize, _ fc: FaceColors, _ dark: Bool, _ value: Double, _ scaleMax: Int, _ glow: Double) {
-        let s = min(size.width, size.height)
-        let c = CGPoint(x: size.width / 2, y: size.height * 0.52)
+    static func minimal(_ gc: GraphicsContext, _ canvas: CGSize, dial s: CGFloat, _ fc: FaceColors, _ dark: Bool, _ value: Double, _ scaleMax: Int, _ glow: Double) {
+        let c = CGPoint(x: canvas.width / 2, y: canvas.height / 2 + s * 0.02)
         let r = s * 0.40, w = s * 0.055
         let start = 150.0, sweep = 240.0
         let acc = fc.pageAccent
@@ -1051,9 +1052,8 @@ private enum GaugeFaceDrawing {
     }
 
     /// Dark dial with a bevelled rim, numerals, a needle and a scooped-out bottom.
-    static func classic(_ gc: GraphicsContext, _ size: CGSize, _ palette: TimerPalette, _ dark: Bool, _ value: Double, _ scaleMax: Int, _ glow: Double) {
-        let s = min(size.width, size.height)
-        let c = CGPoint(x: size.width / 2, y: size.height * 0.50)
+    static func classic(_ gc: GraphicsContext, _ canvas: CGSize, dial s: CGFloat, _ palette: TimerPalette, _ dark: Bool, _ value: Double, _ scaleMax: Int, _ glow: Double) {
+        let c = CGPoint(x: canvas.width / 2, y: canvas.height / 2)
         let r = s * 0.46
         let acc = palette.accent
         var faceCol = Color(argb: 0xFF2A2A2D)
@@ -1108,9 +1108,8 @@ private enum GaugeFaceDrawing {
     }
 
     /// Dark disc ringed by block segments that light up, with an outer glow on the lit side.
-    static func sport(_ gc: GraphicsContext, _ size: CGSize, _ fc: FaceColors, _ palette: TimerPalette, _ dark: Bool, _ value: Double, _ scaleMax: Int, _ glow: Double) {
-        let s = min(size.width, size.height)
-        let c = CGPoint(x: size.width / 2, y: size.height * 0.52)
+    static func sport(_ gc: GraphicsContext, _ canvas: CGSize, dial s: CGFloat, _ fc: FaceColors, _ palette: TimerPalette, _ dark: Bool, _ value: Double, _ scaleMax: Int, _ glow: Double) {
+        let c = CGPoint(x: canvas.width / 2, y: canvas.height / 2 + s * 0.02)
         let r = s * 0.46
         let face = K.themeFace(palette)
         let acc: Color
@@ -1154,9 +1153,8 @@ private enum GaugeFaceDrawing {
     }
 
     /// Thick multi-tone outer band over a dark scale, hollow centre, short needle with a warm wake.
-    static func multi(_ gc: GraphicsContext, _ size: CGSize, _ palette: TimerPalette, _ dark: Bool, _ value: Double, _ scaleMax: Int, _ glow: Double) {
-        let s = min(size.width, size.height)
-        let c = CGPoint(x: size.width / 2, y: size.height * 0.60)
+    static func multi(_ gc: GraphicsContext, _ canvas: CGSize, dial s: CGFloat, _ palette: TimerPalette, _ dark: Bool, _ value: Double, _ scaleMax: Int, _ glow: Double) {
+        let c = CGPoint(x: canvas.width / 2, y: canvas.height / 2 + s * 0.10)
         let acc = palette.accent
         let start = 165.0, sweep = 210.0
         let outerR = s * 0.435, outerW = s * 0.07

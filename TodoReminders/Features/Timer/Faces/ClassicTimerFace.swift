@@ -50,14 +50,16 @@ struct ClassicTimerFace: View {
                 progress: ctx.progress
             ))
             let speed = model.speed
+            let canvasSize = size * 1.16
             ZStack {
                 faceLayer(size: size, t1: f.t1, t2: f.t2, glow: glow)
                 Canvas { gc, sz in
-                    Self.drawFaceRim(gc, size: sz, dark: dark, solid: palette.solid)
-                    Self.drawDial(gc, size: sz, accent: palette.accent, ring: ringColor, base: textColor, solid: palette.solid,
+                    Self.drawFaceRim(gc, canvas: sz, dial: size, dark: dark, solid: palette.solid)
+                    Self.drawDial(gc, canvas: sz, dial: size, accent: palette.accent, ring: ringColor, base: textColor, solid: palette.solid,
                                   hand: setup ? f.hand : min(max(f.hand, 0), 360), lag: f.lag, speed: speed,
                                   coarseMix: f.coarseMix, setup: setup, dragging: dragging)
                 }
+                .frame(width: canvasSize, height: canvasSize)
                 .frame(width: size, height: size)
                 readout(size: size, textColor: textColor, setup: setup)
             }
@@ -82,9 +84,10 @@ struct ClassicTimerFace: View {
             if !palette.solid {
                 Circle().fill(.ultraThinMaterial).frame(width: faceD, height: faceD)
             }
+            let canvasSize = size * 1.16
             Canvas { gc, sz in
                 let c = CGPoint(x: sz.width / 2, y: sz.height / 2)
-                let rr = min(sz.width, sz.height) / 2 * 0.9
+                let rr = size / 2 * 0.9
                 if palette.solid {
                     let disc = palette.disc ?? .black
                     gc.fill(Self.circle(c, rr), with: .radialGradient(
@@ -114,6 +117,7 @@ struct ClassicTimerFace: View {
                     }
                 }
             }
+            .frame(width: canvasSize, height: canvasSize)
             .frame(width: size, height: size)
             // Inner light: drifting lobes and an undulating bell ring in the palette's colours, blurred.
             let k: Double = palette.solid ? 0.12 : (dark ? 1.15 : 1)
@@ -253,10 +257,10 @@ struct ClassicTimerFace: View {
     }
 
     /// Thin bright rim and a faint crescent on the face (the face radius is 90% of the dial).
-    private static func drawFaceRim(_ gc: GraphicsContext, size: CGSize, dark: Bool, solid: Bool) {
+    private static func drawFaceRim(_ gc: GraphicsContext, canvas: CGSize, dial: CGFloat, dark: Bool, solid: Bool) {
         if solid { return }   // flat faces stay flat: no gloss
-        let c = CGPoint(x: size.width / 2, y: size.height / 2)
-        let rb = min(size.width, size.height) / 2 * 0.90
+        let c = CGPoint(x: canvas.width / 2, y: canvas.height / 2)
+        let rb = dial / 2 * 0.90
         let hi: Double = dark ? 0.5 : 1
         let w = Color.white
         gc.stroke(circle(c, rb - 1), with: .conicGradient(Gradient(stops: [
@@ -274,12 +278,12 @@ struct ClassicTimerFace: View {
     }
 
     private static func drawDial(
-        _ gc: GraphicsContext, size: CGSize,
+        _ gc: GraphicsContext, canvas: CGSize, dial: CGFloat,
         accent: Color, ring: Color, base: Color, solid: Bool,
         hand: Double, lag: Double, speed: Double, coarseMix: Double, setup: Bool, dragging: Bool
     ) {
-        let c = CGPoint(x: size.width / 2, y: size.height / 2)
-        let r = Double(min(size.width, size.height)) / 2
+        let c = CGPoint(x: canvas.width / 2, y: canvas.height / 2)
+        let r = Double(dial) / 2
         let rb = r * 0.90                       // face radius
         let ringR = r * 0.955                   // outer ring track
         let ringW = r * 0.040

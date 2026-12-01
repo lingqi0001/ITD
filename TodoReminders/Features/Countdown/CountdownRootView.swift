@@ -7,7 +7,7 @@ struct CountdownEditorTarget: Identifiable {
 }
 
 /// The Countdown tab: Pinned, Upcoming, From Reminders and Days Since sections (Android TodoCountdownScreen).
-/// One column uses a native inset-grouped List; wide windows deal rows into up to three card columns.
+/// One column uses a scrollable grouped layout with live drag-and-drop; wide windows deal rows into up to three card columns.
 struct CountdownRootView: View {
     @EnvironmentObject private var store: CountdownStore
     @EnvironmentObject private var reminderStore: ReminderStore
@@ -19,7 +19,9 @@ struct CountdownRootView: View {
     @State private var showingBirthdayImport = false
     @State private var pendingDelete: CountdownItem?
     @State private var editMode: EditMode = .inactive
-    @StateObject private var countdownReorder = ListRowReorder()
+    @State private var activeSwipeId: String?
+    @StateObject private var countdownReorder = ListRowReorder(liveIndentOverlay: true)
+    @StateObject private var gridReorder = ListRowReorder(isGrid: true, liveIndentOverlay: true)
     @State private var now = Date()
     @State private var width: CGFloat = 0
     @State private var searchText = ""
@@ -184,7 +186,7 @@ struct CountdownRootView: View {
     // MARK: List (one column)
 
     private var gestureReorderEnabled: Bool {
-        !editMode.isEditing && searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private func countdownDragActions(accepting ids: Set<String>) -> ListRowDragActions {
@@ -197,7 +199,7 @@ struct CountdownRootView: View {
     }
 
     private func countdownPreview(_ sections: Sections) -> Sections {
-        guard let drop = countdownReorder.landing,
+        guard let drop = countdownReorder.landing ?? gridReorder.landing,
               var moving = (sections.pinned + sections.upcoming).first(where: { $0.id == drop.source }) else {
             return sections
         }
@@ -216,115 +218,167 @@ struct CountdownRootView: View {
     }
 
     private func list(_ s: Sections) -> some View {
-        let actions = countdownDragActions(accepting: Set((s.pinned + s.upcoming).map(\.id)))
-        return List {
-            if !s.pinned.isEmpty || !s.pinnedImported.isEmpty {
-                Section {
-                    ForEach(s.pinned) { item in
-                        ownRow(item, dragActions: gestureReorderEnabled ? actions : nil)
-                    }
-                    .onMove(perform: editMode.isEditing || gestureReorderEnabled ? { from, to in
-                        store.move(sectionIds: s.pinned.map(\.id), from: from, to: to)
-                    } : nil)
-                    ForEach(s.pinnedImported) { imp in importedRow(imp) }
-                } header: {
-                    header("Pinned")
+        let actions = gestureReorderEnabled
+            ? countdownDragActions(accepting: Set((s.pinned + s.upcoming).map(\.id)))
+            : nil
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                if !s.pinned.isEmpty || !s.pinnedImported.isEmpty {
+                    let entries = s.pinned.map(GridCell.own) + s.pinnedImported.map(GridCell.imported)
+                    listSection("Pinned", entries: entries, dragActions: actions)
+                }
+                if !s.upcoming.isEmpty {
+                    listSection("Upcoming", entries: s.upcoming.map(GridCell.own), dragActions: actions)
+                }
+                if !s.imported.isEmpty {
+                    listSection("From Calendar & Reminders", entries: s.imported.map(GridCell.imported), dragActions: nil)
+                }
+                if !s.ended.isEmpty {
+                    listSection("Days Since", entries: s.ended.map(GridCell.own), dragActions: nil)
                 }
             }
-            if !s.upcoming.isEmpty {
-                Section {
-                    ForEach(s.upcoming) { item in
-                        ownRow(item, dragActions: gestureReorderEnabled ? actions : nil)
-                    }
-                    .onMove(perform: editMode.isEditing || gestureReorderEnabled ? { from, to in
-                        store.move(sectionIds: s.upcoming.map(\.id), from: from, to: to)
-                    } : nil)
-                } header: {
-                    header("Upcoming")
-                }
-            }
-            if !s.imported.isEmpty {
-                Section {
-                    ForEach(s.imported) { imp in importedRow(imp) }
-                } header: {
-                    header("From Calendar & Reminders")
-                }
-            }
-            if !s.ended.isEmpty {
-                Section {
-                    ForEach(s.ended) { item in ownRow(item) }
-                } header: {
-                    header("Days Since")
-                }
-            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 24)
         }
-        .listStyle(.insetGrouped)
+        .background(Color(uiColor: .systemGroupedBackground))
         .safeAreaPadding(.bottom, searchPresented ? 72 : 0)
-        .environment(\.editMode, $editMode)
+        .animation(.spring(response: 0.3, dampingFraction: 0.86), value: countdownReorder.landing)
         .animation(.default, value: store.items)
+        .simultaneousGesture(TapGesture().onEnded {
+            if activeSwipeId != nil { activeSwipeId = nil }
+        })
+    }
+
+    private func listSection(_ title: LocalizedStringKey, entries: [GridCell], dragActions: ListRowDragActions?) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            header(title)
+                .padding(.leading, 4)
+            VStack(spacing: 0) {
+                ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                    switch entry {
+                    case .own(let item):
+                        ownRow(item, dragActions: dragActions)
+                    case .imported(let imp):
+                        importedRow(imp)
+                    }
+                    if index < entries.count - 1 && entry.item.imagePath == nil {
+                        Color(uiColor: .separator)
+                            .opacity(0.55)
+                            .frame(height: 0.5)
+                            .padding(.leading, 60)
+                    }
+                }
+            }
+            .background(CountdownPalette.rowBackground)
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
     }
 
     private func ownRow(_ item: CountdownItem, dragActions: ListRowDragActions? = nil) -> some View {
         let ended = item.isEnded(now: now)
         let hidden = store.isHidden(item.id)
-        return Button {
-            navigate(.own(item.id))
-        } label: {
-            CountdownItemRow(item: item, now: now)
+        return ScrollSwipeRow(
+            rowId: item.id,
+            activeId: $activeSwipeId,
+            dragDisabled: countdownReorder.source != nil || editMode.isEditing,
+            leading: ScrollSwipeAction(
+                title: item.pinned ? "Unpin" : "Pin",
+                systemImage: item.pinned ? "pin.slash.fill" : "pin.fill",
+                tint: CountdownPalette.orange
+            ) {
+                store.togglePin(id: item.id)
+            },
+            trailing: [
+                ScrollSwipeAction(
+                    title: hidden ? "Unhide" : "Hide",
+                    systemImage: hidden ? "eye" : "eye.slash",
+                    tint: .indigo
+                ) {
+                    store.toggleHidden(id: item.id)
+                },
+                ScrollSwipeAction(
+                    title: "Edit",
+                    systemImage: "info.circle",
+                    tint: .gray
+                ) {
+                    editorTarget = CountdownEditorTarget(item: item)
+                },
+                ScrollSwipeAction(
+                    title: "Delete",
+                    systemImage: "trash",
+                    tint: .red
+                ) {
+                    pendingDelete = item
+                },
+            ]
+        ) {
+            Button {
+                if activeSwipeId != nil {
+                    activeSwipeId = nil
+                } else if !editMode.isEditing {
+                    navigate(.own(item.id))
+                }
+            } label: {
+                HStack(spacing: 0) {
+                    CountdownItemRow(item: item, now: now)
+                    if editMode.isEditing && dragActions != nil {
+                        Image(systemName: "line.3.horizontal")
+                            .font(.body)
+                            .foregroundStyle(.secondary)
+                            .padding(.trailing, 16)
+                    }
+                }
                 .opacity(hidden ? 0.5 : 1)
+                .background(CountdownRowBackground(item: item, ended: ended))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .zoomSource(id: CountdownRoute.own(item.id), in: zoom)
         }
         .listRowDrag(countdownReorder, id: item.id, actions: dragActions)
         .opacity(countdownReorder.source == item.id ? 0 : 1)
-        .zoomSource(id: CountdownRoute.own(item.id), in: zoom)
-        .listRowInsets(EdgeInsets())
-        .listRowBackground(CountdownRowBackground(item: item, ended: ended))
-        .listRowSeparator(item.imagePath != nil ? .hidden : .automatic)
-        .swipeActions(edge: .leading) {
-            Button { store.togglePin(id: item.id) } label: {
-                Label(item.pinned ? "Unpin" : "Pin", systemImage: item.pinned ? "pin.slash.fill" : "pin.fill")
-            }
-            .tint(CountdownPalette.orange)
-        }
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            Button { pendingDelete = item } label: {
-                Label("Delete", systemImage: "trash")
-            }
-            .tint(.red)
-            Button { editorTarget = CountdownEditorTarget(item: item) } label: {
-                Label("Edit", systemImage: "info.circle")
-            }
-            .tint(.gray)
-            Button { store.toggleHidden(id: item.id) } label: {
-                Label(hidden ? "Unhide" : "Hide", systemImage: hidden ? "eye" : "eye.slash")
-            }
-            .tint(.indigo)
-        }
         .contextMenu { ownMenu(item, hidden: hidden) }
     }
 
     private func importedRow(_ imp: CountdownImportedItem) -> some View {
         let item = imp.item
         let hidden = store.isHidden(item.id)
-        return Button {
-            navigate(.imported(item.id))
-        } label: {
-            CountdownItemRow(item: item, now: now)
-                .opacity(hidden ? 0.5 : 1)
-        }
-        .zoomSource(id: CountdownRoute.imported(item.id), in: zoom)
-        .listRowInsets(EdgeInsets())
-        .listRowBackground(CountdownPalette.rowBackground)
-        .swipeActions(edge: .leading) {
-            Button { store.toggleImportedPin(id: item.id) } label: {
-                Label(item.pinned ? "Unpin" : "Pin", systemImage: item.pinned ? "pin.slash.fill" : "pin.fill")
+        return ScrollSwipeRow(
+            rowId: item.id,
+            activeId: $activeSwipeId,
+            dragDisabled: countdownReorder.source != nil || editMode.isEditing,
+            leading: ScrollSwipeAction(
+                title: item.pinned ? "Unpin" : "Pin",
+                systemImage: item.pinned ? "pin.slash.fill" : "pin.fill",
+                tint: CountdownPalette.orange
+            ) {
+                store.toggleImportedPin(id: item.id)
+            },
+            trailing: [
+                ScrollSwipeAction(
+                    title: hidden ? "Unhide" : "Hide",
+                    systemImage: hidden ? "eye" : "eye.slash",
+                    tint: .indigo
+                ) {
+                    store.toggleHidden(id: item.id)
+                },
+            ]
+        ) {
+            Button {
+                if activeSwipeId != nil {
+                    activeSwipeId = nil
+                } else if !editMode.isEditing {
+                    navigate(.imported(item.id))
+                }
+            } label: {
+                CountdownItemRow(item: item, now: now)
+                    .opacity(hidden ? 0.5 : 1)
+                    .background(CountdownPalette.rowBackground)
+                    .contentShape(Rectangle())
             }
-            .tint(CountdownPalette.orange)
-        }
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            Button { store.toggleHidden(id: item.id) } label: {
-                Label(hidden ? "Unhide" : "Hide", systemImage: hidden ? "eye" : "eye.slash")
-            }
-            .tint(.indigo)
+            .buttonStyle(.plain)
+            .zoomSource(id: CountdownRoute.imported(item.id), in: zoom)
         }
         .contextMenu { importedMenu(imp, hidden: hidden) }
     }
@@ -424,22 +478,27 @@ struct CountdownRootView: View {
     }
 
     private func grid(_ s: Sections) -> some View {
-        ScrollView {
+        let actions = gestureReorderEnabled
+            ? countdownDragActions(accepting: Set((s.pinned + s.upcoming).map(\.id)))
+            : nil
+        return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                gridSection("Pinned", cells: s.pinned.map(GridCell.own) + s.pinnedImported.map(GridCell.imported))
-                gridSection("Upcoming", cells: s.upcoming.map(GridCell.own))
-                gridSection("From Calendar & Reminders", cells: s.imported.map(GridCell.imported))
-                gridSection("Days Since", cells: s.ended.map(GridCell.own))
+                gridSection("Pinned", cells: s.pinned.map(GridCell.own) + s.pinnedImported.map(GridCell.imported), dragActions: actions)
+                gridSection("Upcoming", cells: s.upcoming.map(GridCell.own), dragActions: actions)
+                gridSection("From Calendar & Reminders", cells: s.imported.map(GridCell.imported), dragActions: nil)
+                gridSection("Days Since", cells: s.ended.map(GridCell.own), dragActions: nil)
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
         }
         .safeAreaPadding(.bottom, searchPresented ? 72 : 0)
         .background(Color(uiColor: .systemGroupedBackground))
+        .animation(.spring(response: 0.3, dampingFraction: 0.86), value: gridReorder.landing)
+        .animation(.default, value: store.items)
     }
 
     @ViewBuilder
-    private func gridSection(_ title: LocalizedStringKey, cells: [GridCell]) -> some View {
+    private func gridSection(_ title: LocalizedStringKey, cells: [GridCell], dragActions: ListRowDragActions?) -> some View {
         if !cells.isEmpty {
             let n = columns
             header(title)
@@ -452,15 +511,19 @@ struct CountdownRootView: View {
                     let rowStart = (index / n) * n
                     let rowCells = cells[rowStart..<min(rowStart + n, cells.count)]
                     let height: CGFloat = (rowCells.contains(where: { $0.item.hasDescription }) ? 92 : 68)
-                    gridCell(cell, height: height)
+                    gridCell(cell, height: height, dragActions: dragActions)
                 }
             }
         }
     }
 
-    private func gridCell(_ cell: GridCell, height: CGFloat) -> some View {
+    private func gridCell(_ cell: GridCell, height: CGFloat, dragActions: ListRowDragActions?) -> some View {
         let item = cell.item
         let hidden = store.isHidden(item.id)
+        let rowActions: ListRowDragActions? = {
+            guard case .own(let own) = cell, !own.isEnded(now: now) else { return nil }
+            return dragActions
+        }()
         return Button {
             switch cell {
             case .own(let own): navigate(.own(own.id))
@@ -479,6 +542,8 @@ struct CountdownRootView: View {
                 .opacity(hidden ? 0.5 : 1)
         }
         .buttonStyle(.plain)
+        .listRowDrag(gridReorder, id: cell.id, actions: rowActions)
+        .opacity(gridReorder.source == cell.id ? 0 : 1)
         .zoomSource(id: {
             switch cell {
             case .own(let own): return CountdownRoute.own(own.id)

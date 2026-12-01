@@ -35,6 +35,8 @@ struct IntervalModePage: View {
 private struct IntervalSequenceList: View {
     @EnvironmentObject private var store: TimerStore
     @Environment(\.zoomNamespace) private var zoom
+    @StateObject private var sequenceReorder = ListRowReorder(liveIndentOverlay: true)
+    @State private var activeSwipeId: String?
     let onEdit: (IntervalSequence) -> Void
     @Environment(\.isPixel) private var isPixel
 
@@ -48,39 +50,77 @@ private struct IntervalSequenceList: View {
                 Text("Tap + to build a routine of warm-up, work, rest and cool-down.")
             }
         } else {
-            List {
-                Section {
-                    ForEach(store.sequences) { seq in
-                        NavigationLink(value: seq.id) {
-                            IntervalRow(seq: seq)
-                        }
-                        .zoomSourceIfAvailable(id: seq.id, in: zoom)
-                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                            Button(role: .destructive) { store.deleteSequence(seq) } label: {
-                                Label("Delete", systemImage: "trash")
-                            }
-                            Button { onEdit(seq) } label: {
-                                Label("Edit", systemImage: "info.circle")
-                            }
-                            .tint(.gray)
-                        }
-                        .contextMenu {
-                            Button { store.startInterval(seq) } label: { Label("Start", systemImage: "play.fill") }
-                                .disabled(seq.timeline().isEmpty)
-                            Button { onEdit(seq) } label: { Label("Edit", systemImage: "pencil") }
-                            Button(role: .destructive) { store.deleteSequence(seq) } label: { Label("Delete", systemImage: "trash").foregroundStyle(.red) }
-                        }
-                    }
-                    .onMove { store.moveSequences(from: $0, to: $1) }
-                } header: {
+            let seqs = sequenceReorder.landing.flatMap { $0.reordering(store.sequences, by: \.id) } ?? store.sequences
+            let actions = ListRowDragActions(
+                accepts: { _ in true },
+                commit: { drop in store.reorderSequences(drop) }
+            )
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
                     Text("Activities")
                         .font(.title2.weight(.bold))
                         .foregroundStyle(.primary)
-                        .textCase(nil)
+                        .padding(.leading, 4)
+                    VStack(spacing: 0) {
+                        ForEach(Array(seqs.enumerated()), id: \.element.id) { index, seq in
+                            ScrollSwipeRow(
+                                rowId: seq.id,
+                                activeId: $activeSwipeId,
+                                dragDisabled: sequenceReorder.source != nil,
+                                trailing: [
+                                    ScrollSwipeAction(title: "Edit", systemImage: "info.circle", tint: .gray) {
+                                        onEdit(seq)
+                                    },
+                                    ScrollSwipeAction(title: "Delete", systemImage: "trash", tint: .red, isDestructive: true) {
+                                        store.deleteSequence(seq)
+                                    },
+                                ]
+                            ) {
+                                NavigationLink(value: seq.id) {
+                                    HStack(spacing: 12) {
+                                        IntervalRow(seq: seq)
+                                        Image(systemName: "chevron.right")
+                                            .font(.footnote.weight(.semibold))
+                                            .foregroundStyle(.tertiary)
+                                    }
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 2)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(Color(uiColor: .secondarySystemGroupedBackground))
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .zoomSourceIfAvailable(id: seq.id, in: zoom)
+                            }
+                            .listRowDrag(sequenceReorder, id: seq.id, actions: seqs.count > 1 ? actions : nil)
+                            .opacity(sequenceReorder.source == seq.id ? 0 : 1)
+                            .contextMenu {
+                                Button { store.startInterval(seq) } label: { Label("Start", systemImage: "play.fill") }
+                                    .disabled(seq.timeline().isEmpty)
+                                Button { onEdit(seq) } label: { Label("Edit", systemImage: "pencil") }
+                                Button(role: .destructive) { store.deleteSequence(seq) } label: { Label("Delete", systemImage: "trash").foregroundStyle(.red) }
+                            }
+                            if index < seqs.count - 1 {
+                                Color(uiColor: .separator)
+                                    .opacity(0.55)
+                                    .frame(height: 0.5)
+                                    .padding(.leading, 60)
+                            }
+                        }
+                    }
+                    .background(Color(uiColor: .secondarySystemGroupedBackground))
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 }
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 24)
             }
-            .listStyle(.insetGrouped)
-            .scrollContentBackground(.hidden)
+            .background(Color(uiColor: .systemGroupedBackground))
+            .animation(.spring(response: 0.3, dampingFraction: 0.86), value: sequenceReorder.landing)
+            .animation(.default, value: store.sequences)
+            .simultaneousGesture(TapGesture().onEnded {
+                if activeSwipeId != nil { activeSwipeId = nil }
+            })
         }
     }
 }

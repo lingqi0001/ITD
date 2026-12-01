@@ -132,6 +132,10 @@ private struct ChromeBottomReserveKey: EnvironmentKey {
     static let defaultValue: CGFloat = 0
 }
 
+private struct ChromeAddHiddenKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 extension EnvironmentValues {
     /// AppChrome without subscribing to its changes. Nil outside the main tab view (e.g. full-screen covers).
     var appChrome: AppChrome? {
@@ -143,6 +147,12 @@ extension EnvironmentValues {
     var chromeBottomReserve: CGFloat {
         get { self[ChromeBottomReserveKey.self] }
         set { self[ChromeBottomReserveKey.self] = newValue }
+    }
+
+    /// True while the floating More panel is expanded so the "+" button does not bleed through it.
+    var chromeAddHidden: Bool {
+        get { self[ChromeAddHiddenKey.self] }
+        set { self[ChromeAddHiddenKey.self] = newValue }
     }
 }
 
@@ -308,6 +318,7 @@ private struct ChromeReserve: View {
 private struct ChromeAddOverlay: View {
     @EnvironmentObject private var chrome: AppChrome
     @Environment(\.appSkin) private var skin
+    @Environment(\.chromeAddHidden) private var addHidden
     let tab: AppTab
 
     var body: some View {
@@ -330,7 +341,10 @@ private struct ChromeAddOverlay: View {
         }
         .padding(.trailing, AppChromeMetrics.sideMargin)
         .padding(.bottom, AppChromeMetrics.bottomMargin)
+        .opacity(addHidden ? 0 : 1)
+        .allowsHitTesting(!addHidden)
         .animation(AppChromeMetrics.appear, value: add?.id)
+        .animation(.easeInOut(duration: 0.18), value: addHidden)
         .ignoresSafeArea(.keyboard)
     }
 }

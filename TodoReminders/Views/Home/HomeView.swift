@@ -231,7 +231,7 @@ struct HomeView: View {
 
     private var homeList: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 20) {
                 if isEditingLists {
                     editSmartSection
                     editUserListsSection

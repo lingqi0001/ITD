@@ -31,7 +31,7 @@ struct ListRowDragActions {
     var startsIndented: Bool = false
     var isPreviewIndented: (ListRowDrop?) -> Bool = { _ in false }
     var isMergeTarget: (ListRowDrop?) -> Bool = { _ in false }
-    var crossScreenPayload: CrossScreenDragPayload? = nil
+    var crossScreenPayload: (() -> CrossScreenDragPayload?)? = nil
     let commit: (ListRowDrop) -> Void
 }
 
@@ -138,6 +138,7 @@ final class ListRowReorder: NSObject, ObservableObject, UIDragInteractionDelegat
             card.layer.shadowOpacity = 0
             card.layer.shadowRadius = 14
             card.layer.shadowOffset = CGSize(width: 0, height: 6)
+            card.layer.shadowPath = UIBezierPath(roundedRect: card.bounds, cornerRadius: 14).cgPath
             let bg = UIView(frame: card.bounds)
             bg.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             bg.layer.cornerRadius = 14
@@ -156,13 +157,14 @@ final class ListRowReorder: NSObject, ObservableObject, UIDragInteractionDelegat
             let touchInWindow = session.location(in: window)
             floatingGrab = CGPoint(x: touchInWindow.x - card.center.x, y: touchInWindow.y - card.center.y)
         }
-        if let payload = actions.crossScreenPayload {
+        let resolvedPayload = actions.crossScreenPayload?()
+        if let payload = resolvedPayload {
             CrossScreenDrag.shared.begin(payload: payload, reorder: self)
             CrossScreenDrag.shared.attachFloatingCard(floatingOverlay, grab: floatingGrab)
             CrossScreenDrag.shared.updatePoint(scroll.window.map { session.location(in: $0) })
         }
         session.localContext = self
-        let encoded = actions.crossScreenPayload?.encodedString ?? row.rowID
+        let encoded = resolvedPayload?.encodedString ?? row.rowID
         return [UIDragItem(itemProvider: NSItemProvider(object: encoded as NSString))]
     }
 
@@ -344,7 +346,7 @@ final class ListRowReorder: NSObject, ObservableObject, UIDragInteractionDelegat
             setHoldTarget(id)
             return
         }
-        setHoldTarget(nil)
+        setHoldTarget(nil, clearInside: false)
         setLanding(ListRowDrop(source: source, target: id, position: center.y < frame.midY ? .before : .after,
                                beyondRow: center.y > frame.maxY))
     }
@@ -370,12 +372,12 @@ final class ListRowReorder: NSObject, ObservableObject, UIDragInteractionDelegat
         max(rect.minY - y, y - rect.maxY, 0)
     }
 
-    private func setHoldTarget(_ target: String?) {
+    private func setHoldTarget(_ target: String?, clearInside: Bool = true) {
         guard holdTarget != target else { return }
         holdTask?.cancel()
         holdTarget = target
         heldAt = nil
-        if landing?.position == .inside { setLanding(nil) }
+        if clearInside && landing?.position == .inside { setLanding(nil) }
         guard let target, let source else { return }
         holdTask = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
@@ -461,6 +463,17 @@ final class ListRowReorder: NSObject, ObservableObject, UIDragInteractionDelegat
         mergePreviewActive = false
         setLanding(nil)
         source = nil
+        if rows.allObjects.isEmpty {
+            let enumerator = hostDrags.keyEnumerator()
+            while let host = enumerator.nextObject() as? UIView {
+                if let drag = hostDrags.object(forKey: host) {
+                    host.removeInteraction(drag)
+                }
+            }
+            hostDrags.removeAllObjects()
+            scrollView?.removeInteraction(nativeDrop)
+            scrollView = nil
+        }
     }
 }
 
@@ -469,14 +482,28 @@ final class ListRowDragAnchor: UIView {
     weak var reorder: ListRowReorder?
     var rowID = ""
     var actions: ListRowDragActions?
+    private weak var connectedSuperview: UIView?
+    private weak var connectedScroll: UIScrollView?
+    private weak var connectedContextHost: UIView?
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        guard window != nil else { reorder?.unregister(self); return }
+        guard window != nil else {
+            connectedSuperview = nil
+            connectedScroll = nil
+            connectedContextHost = nil
+            reorder?.unregister(self)
+            return
+        }
         connect()
     }
 
     func connect() {
+        if superview === connectedSuperview, let scroll = connectedScroll, scroll.window != nil,
+           connectedContextHost != nil || actions == nil {
+            reorder?.register(self, in: scroll, host: connectedContextHost)
+            return
+        }
         var parent = superview
         var contextHost: UIView?
         while let view = parent {
@@ -484,6 +511,9 @@ final class ListRowDragAnchor: UIView {
                 // A SwiftUI List (a collection view) reorders through native `.onMove` instead (see
                 // `onRowMove`): there the rows' context menus take the long press from this drag.
                 if !(scroll is UICollectionView) {
+                    connectedSuperview = superview
+                    connectedScroll = scroll
+                    connectedContextHost = contextHost
                     reorder?.register(self, in: scroll, host: contextHost)
                 }
                 return

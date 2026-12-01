@@ -146,9 +146,7 @@ final class CrossScreenDrag: ObservableObject {
     static let shared = CrossScreenDrag()
 
     @Published private(set) var active: CrossScreenDragPayload?
-    @Published var windowPoint: CGPoint?
-    @Published var hoveredTab: AppTab?
-    @Published var hoveredListId: String?
+    private(set) var windowPoint: CGPoint?
 
     weak var activeReorder: ListRowReorder?
     private weak var floatingCard: UIView?
@@ -158,11 +156,9 @@ final class CrossScreenDrag: ObservableObject {
     private init() {}
 
     func begin(payload: CrossScreenDragPayload, reorder: ListRowReorder? = nil) {
-        active = payload
+        if active != payload { active = payload }
         activeReorder = reorder
         didCommitExternally = false
-        hoveredTab = nil
-        hoveredListId = nil
     }
 
     func attachFloatingCard(_ card: UIView?, grab: CGPoint) {
@@ -204,10 +200,8 @@ final class CrossScreenDrag: ObservableObject {
     }
 
     private func resetState() {
-        active = nil
+        if active != nil { active = nil }
         windowPoint = nil
-        hoveredTab = nil
-        hoveredListId = nil
     }
 
     /// Resolves a `CrossScreenDragPayload` from a `UIDropSession` using shared state first and falling back
@@ -537,8 +531,8 @@ struct CrossScreenRootWindowDropOverlay: UIViewRepresentable {
         }
 
         func attachIfNeeded() {
-            guard let parent = superview, let coordinator else { return }
-            coordinator.attach(to: parent)
+            guard let window, let coordinator else { return }
+            coordinator.attach(to: window)
         }
     }
 
@@ -563,7 +557,7 @@ struct CrossScreenRootWindowDropOverlay: UIViewRepresentable {
         }
 
         func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal {
-            if let view = attachedView, let window = view.window {
+            if let window = (attachedView as? UIWindow) ?? attachedView?.window {
                 CrossScreenDrag.shared.updatePoint(session.location(in: window))
             }
             return UIDropProposal(operation: .cancel)
