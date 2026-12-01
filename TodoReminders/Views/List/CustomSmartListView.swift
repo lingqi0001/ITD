@@ -42,14 +42,15 @@ struct CustomSmartListView: View {
                     .allowsHitTesting(false)
                 }
             }
+            .todoListScrollChrome(Text(list.name))
             .navigationTitle(list.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button { editFilters = true } label: { Label("Edit Filters", systemImage: "slider.horizontal.3") }
                     } label: { Image(systemName: "ellipsis") }
+                    .tint(.primary)
                 }
             }
             .tint(list.color)

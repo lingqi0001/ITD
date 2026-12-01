@@ -90,6 +90,7 @@ struct RecentlyDeletedView: View {
                             Button { recover(Set(items.map(\.id)), to: nil) } label: { Label("Recover All", systemImage: "arrow.uturn.backward") }
                             Button(role: .destructive) { confirmDeleteAll = true } label: { Label("Delete All", systemImage: "trash") }
                         } label: { Image(systemName: "ellipsis.circle") }
+                        .tint(.primary)
                         .disabled(items.isEmpty)
                     }
                 }

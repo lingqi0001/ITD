@@ -16,6 +16,7 @@ struct TimerRootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openAppUtility) private var openUtility
     @State private var presetRequest: TimerPresetRequest?
+    @State private var shortcutPage = 0
     @State private var sequenceRequest: IntervalEditorRequest?
     @State private var previewPreset: TimerPreset?
     @SceneStorage("timer.path") private var pathData = Data()
@@ -54,7 +55,7 @@ struct TimerRootView: View {
                     .padding(.horizontal, 14)
                     .frame(height: 48)
                     .foregroundStyle(selected ? palette.navTint : .primary)
-                    .background(selected ? palette.navTint.opacity(0.16) : Color.clear,
+                    .background(selected ? Color(uiColor: .secondarySystemFill) : Color.clear,
                                 in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .contentShape(Rectangle())
                 }.buttonStyle(.plain)
@@ -70,7 +71,8 @@ struct TimerRootView: View {
             case .countdown:
                 CountdownPage(palette: palette, pageColor: pageColor, dark: dark,
                               onOpenPreset: openPreset,
-                              onEditPreset: { presetRequest = TimerPresetRequest(preset: $0, isNew: false) })
+                              onEditPreset: { presetRequest = TimerPresetRequest(preset: $0, isNew: false) },
+                              onAddPreset: addPreset, shortcutPage: $shortcutPage)
             case .stopwatch:
                 StopwatchPage(palette: TimerPalettes.palette(id: store.paletteId), pageColor: pageColor, dark: dark)
             case .interval:
@@ -90,6 +92,12 @@ struct TimerRootView: View {
         } else {
             previewPreset = preset
         }
+    }
+
+    private func addPreset() {
+        var preset = TimerPreset(seconds: store.model.totalSeconds)
+        preset.startsImmediately = false
+        presetRequest = TimerPresetRequest(preset: preset, isNew: true)
     }
 
     private var forcedScheme: ColorScheme? {
@@ -176,17 +184,20 @@ struct TimerRootView: View {
                     } label: {
                         TimerPixelToolbarIcon(systemName: "paintpalette", grid: PixelIconGrids.palette)
                     }
+                    .tint(.primary)
                     .accessibilityLabel("Skin")
                     Menu {
                         Button { openUtility(.sync) } label: { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
                         Button { openUtility(.settings) } label: { Label("Settings", systemImage: "gearshape") }
                     } label: { Image(systemName: "ellipsis") }
+                        .tint(.primary)
                         .accessibilityLabel("More")
                     Button {
                         searchPresented = true
                     } label: {
                         Image(systemName: "magnifyingglass")
                     }
+                    .tint(.primary)
                     .accessibilityLabel(Text("Search"))
                 }
                 #if compiler(>=6.2)
@@ -200,6 +211,7 @@ struct TimerRootView: View {
                     } label: {
                         TimerPixelToolbarIcon(systemName: "arrow.up.left.and.arrow.down.right", grid: PixelIconGrids.enterFullscreen)
                     }
+                    .tint(.primary)
                     .accessibilityLabel("Enter Full Screen")
                     .disabled(store.mode == .interval && !store.interval.active)
                 }
@@ -209,6 +221,7 @@ struct TimerRootView: View {
                     .zoomDestination(id: id, in: zoom)
             }
             .environment(\.zoomNamespace, zoom)
+            .sidebarToggleButton()
             // Android: the timer "+" is monochrome like the countdown one.
             .chromeAddAction(.timer, id: "timer", enabled: addEnabled, rootOnly: true,
                              tint: dark ? .white : Color(argb: 0xFF1C1C1E),
@@ -217,9 +230,7 @@ struct TimerRootView: View {
                 if store.mode == .interval {
                     sequenceRequest = IntervalEditorRequest(sequence: .makeDefault(), isNew: true)
                 } else {
-                    var preset = TimerPreset(seconds: store.model.totalSeconds)
-                    preset.startsImmediately = false
-                    presetRequest = TimerPresetRequest(preset: preset, isNew: true)
+                    addPreset()
                 }
             }
         }
@@ -240,7 +251,12 @@ struct TimerRootView: View {
         .sheet(item: $presetRequest) { req in
             TimerPresetEditor(
                 original: req.preset, isNew: req.isNew,
-                onSave: { store.savePreset($0) },
+                onSave: { preset in
+                    store.savePreset(preset)
+                    if req.isNew, let index = store.presets.firstIndex(where: { $0.id == preset.id }) {
+                        shortcutPage = index / TimerShortcutGrid.pageSize
+                    }
+                },
                 onDelete: { store.deletePreset(req.preset) }
             )
             .environmentObject(store)
@@ -345,7 +361,7 @@ struct TimerModeSwitch: View {
                         .background {
                             if selected {
                                 Capsule(style: .continuous)
-                                    .fill(tint.opacity(0.16))
+                                    .fill(Color(uiColor: .secondarySystemFill))
                                     .padding(3)
                                     .matchedGeometryEffect(id: "mode", in: platter)
                             }
@@ -382,7 +398,9 @@ private struct TimerFullscreenView: View {
             Group {
                 switch store.mode {
                 case .countdown:
-                    CountdownPage(palette: palette, pageColor: pageColor, dark: dark, onOpenPreset: { _ in }, onEditPreset: { _ in }, fullscreen: true)
+                    CountdownPage(palette: palette, pageColor: pageColor, dark: dark,
+                                  onOpenPreset: { _ in }, onEditPreset: { _ in }, onAddPreset: {},
+                                  shortcutPage: .constant(0), fullscreen: true)
                 case .stopwatch:
                     StopwatchPage(palette: TimerPalettes.palette(id: store.paletteId), pageColor: pageColor, dark: dark, fullscreen: true)
                 case .interval:
@@ -416,6 +434,63 @@ private struct TimerFullscreenView: View {
     }
 }
 
+// MARK: - Timer stage
+
+/// Keeps the action row visible while the dial and shortcuts share the remaining space.
+@MainActor
+private struct TimerStage<Dial: View, Shortcuts: View, Controls: View>: View {
+    let mode: TimerMode
+    let fullscreen: Bool
+    let dial: (CGFloat, CGFloat) -> Dial
+    @ViewBuilder let shortcuts: () -> Shortcuts
+    @ViewBuilder let controls: () -> Controls
+
+    private var linkHeader: some View {
+        TimerLinkHeader(mode: mode, fullscreen: fullscreen)
+    }
+
+    var body: some View {
+        GeometryReader { area in
+            let width = area.size.width
+            let height = area.size.height
+            if width >= 700 || (width >= 540 && width > height) {
+                HStack(spacing: 32) {
+                    dial(min((width - 56) * 0.55, 720), height)
+                    ScrollView { linkHeader }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .safeAreaInset(edge: .bottom, spacing: 10) { footer }
+                        .frame(maxWidth: 420)
+                        .padding(.trailing, 24)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                GeometryReader { viewport in
+                    ScrollView {
+                        VStack(spacing: 10) {
+                            linkHeader
+                            GeometryReader { dialArea in
+                                dial(dialArea.size.width, dialArea.size.height)
+                            }
+                        }
+                        .frame(height: max(viewport.size.height, fullscreen ? 160 : 220))
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                }
+                .safeAreaInset(edge: .bottom, spacing: 10) { footer }
+            }
+        }
+    }
+
+    private var footer: some View {
+        VStack(spacing: 10) {
+            shortcuts()
+            controls()
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.bottom, 16)
+    }
+}
+
 // MARK: - Countdown page
 
 @MainActor
@@ -426,41 +501,37 @@ private struct CountdownPage: View {
     let dark: Bool
     let onOpenPreset: (TimerPreset) -> Void
     let onEditPreset: (TimerPreset) -> Void
+    let onAddPreset: () -> Void
+    @Binding var shortcutPage: Int
     var fullscreen = false
 
     /// Shortcuts only make sense before a run (Android shownShortcuts).
     private var showsShortcuts: Bool {
-        !fullscreen && !store.presets.isEmpty && (store.phase == .setup || store.phase == .done)
+        !fullscreen && (store.phase == .setup || store.phase == .done)
     }
 
     var body: some View {
-        GeometryReader { geo in
-            if geo.size.width >= 700 {
-                HStack(spacing: 32) {
-                    dial(width: min(geo.size.width * 0.58, 720), height: geo.size.height)
-                    VStack(spacing: 18) {
-                        TimerLinkHeader(mode: .countdown, fullscreen: fullscreen)
-                        Spacer()
-                        if showsShortcuts {
-                            TimerShortcutGrid(onOpen: onOpenPreset, onEdit: onEditPreset)
-                        }
-                        controls
-                    }.frame(maxWidth: 420).padding(.trailing, 24).padding(.bottom, 20)
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                VStack(spacing: 10) {
-                    TimerLinkHeader(mode: .countdown, fullscreen: fullscreen)
-                    dial(width: geo.size.width, height: geo.size.height)
-                    if showsShortcuts {
-                        TimerShortcutGrid(onOpen: onOpenPreset, onEdit: onEditPreset)
-                            .transition(.opacity.combined(with: .move(edge: .bottom)))
+        TimerStage(mode: .countdown, fullscreen: fullscreen, dial: dial) {
+            if showsShortcuts {
+                if store.presets.isEmpty {
+                    Button(action: onAddPreset) {
+                        Label("New Timer Shortcut", systemImage: "plus")
+                            .font(.subheadline.weight(.medium))
+                            .frame(minHeight: 44)
+                            .padding(.horizontal, 16)
+                            .modifier(TimerTileBackground())
                     }
-                    controls
+                    .buttonStyle(TimerPressStyle())
+                    .padding(.vertical, 8)
+                } else {
+                    TimerShortcutGrid(onOpen: onOpenPreset, onEdit: onEditPreset, page: $shortcutPage)
+                        .transition(.opacity)
                 }
-                .padding(.bottom, 16)
-                .animation(.spring(response: 0.4, dampingFraction: 0.86), value: showsShortcuts)
             }
+        } controls: {
+            controls
         }
+        .animation(.spring(response: 0.4, dampingFraction: 0.86), value: showsShortcuts)
     }
 
     @ViewBuilder private func dial(width: CGFloat, height: CGFloat) -> some View {
@@ -518,23 +589,10 @@ private struct StopwatchPage: View {
     var fullscreen = false
 
     var body: some View {
-        GeometryReader { geo in
-            if geo.size.width >= 700 {
-                HStack(spacing: 32) {
-                    dial(width: min(geo.size.width * 0.58, 720), height: geo.size.height)
-                    VStack(spacing: 16) {
-                        TimerLinkHeader(mode: .stopwatch, fullscreen: fullscreen)
-                        Spacer()
-                        controls
-                    }.frame(maxWidth: 420).padding(.trailing, 24).padding(.bottom, 20)
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                VStack(spacing: 10) {
-                    TimerLinkHeader(mode: .stopwatch, fullscreen: fullscreen)
-                    dial(width: geo.size.width, height: geo.size.height)
-                    controls
-                }.padding(.bottom, 16)
-            }
+        TimerStage(mode: .stopwatch, fullscreen: fullscreen, dial: dial) {
+            EmptyView()
+        } controls: {
+            controls
         }
     }
 
@@ -569,40 +627,33 @@ private struct TimerShortcutGrid: View {
     @EnvironmentObject private var store: TimerStore
     let onOpen: (TimerPreset) -> Void
     let onEdit: (TimerPreset) -> Void
-    @State private var page = 0
+    @Binding var page: Int
     @State private var pendingDelete: TimerPreset?
+    @StateObject private var shortcutReorder = ListRowReorder(isGrid: true)
     @Environment(\.isPixel) private var isPixel
 
     private static let rowHeight: CGFloat = 44
+    static let pageSize = 4
 
     var body: some View {
-        let items = store.presets
-        let pages = stride(from: 0, to: items.count, by: 4).map { Array(items[$0..<min($0 + 4, items.count)]) }
+        let items = shortcutReorder.landing.flatMap { $0.reordering(store.presets, by: \.id) } ?? store.presets
+        let pages = stride(from: 0, to: items.count, by: Self.pageSize).map {
+            Array(items[$0..<min($0 + Self.pageSize, items.count)])
+        }
         let rows = min(2, (items.count + 1) / 2)
         let gridHeight = CGFloat(rows) * Self.rowHeight + CGFloat(max(rows - 1, 0)) * 4
         VStack(spacing: 7) {
-            TabView(selection: $page) {
-                ForEach(Array(pages.enumerated()), id: \.offset) { index, pageItems in
-                    VStack(spacing: 4) {
-                        ForEach(0..<rows, id: \.self) { row in
-                            HStack(spacing: 8) {
-                                ForEach(0..<2, id: \.self) { column in
-                                    if let item = pageItems[safe: row * 2 + column] {
-                                        tile(item)
-                                    } else {
-                                        Color.clear.frame(maxWidth: .infinity, maxHeight: Self.rowHeight)
-                                    }
-                                }
-                            }
-                        }
-                        Spacer(minLength: 0)
+            if pages.count == 1, let first = pages.first {
+                shortcutPage(first, height: gridHeight, active: true)
+            } else if pages.count > 1 {
+                TabView(selection: $page) {
+                    ForEach(Array(pages.enumerated()), id: \.offset) { index, pageItems in
+                        shortcutPage(pageItems, height: gridHeight, active: index == page)
+                            .tag(index)
                     }
-                    .tag(index)
                 }
-            }
-            .tabViewStyle(.page(indexDisplayMode: .never))
-            .frame(height: gridHeight)
-            if pages.count > 1 {
+                .tabViewStyle(.page(indexDisplayMode: .never))
+                .frame(height: gridHeight)
                 HStack(spacing: 4) {
                     ForEach(0..<pages.count, id: \.self) { i in
                         TimerPageDot(selected: i == page)
@@ -614,7 +665,9 @@ private struct TimerShortcutGrid: View {
         .frame(maxWidth: 480)
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
-        .onChange(of: pages.count) { _, count in if page >= count { page = max(0, count - 1) } }
+        .onChange(of: pages.count, initial: true) { _, count in
+            if page >= count { page = max(0, count - 1) }
+        }
         .confirmationDialog("Delete Timer Shortcut?", isPresented: Binding(
             get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }
         ), titleVisibility: .visible, presenting: pendingDelete) { item in
@@ -623,6 +676,26 @@ private struct TimerShortcutGrid: View {
         } message: { item in
             Text(item.displayTitle(String(localized: "Timer")))
         }
+    }
+
+    private func shortcutPage(_ items: [TimerPreset], height: CGFloat, active: Bool) -> some View {
+        let actions = ListRowDragActions { drop in
+            guard let from = store.presets.firstIndex(where: { $0.id == drop.source }),
+                  let to = store.presets.firstIndex(where: { $0.id == drop.target }) else { return }
+            store.movePresets(from: IndexSet(integer: from), to: to + (drop.position == .after ? 1 : 0))
+        }
+        return ScrollView {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible())], spacing: 4) {
+                ForEach(items) { item in
+                    tile(item)
+                        .listRowDrag(shortcutReorder, id: item.id, actions: actions, enabled: active)
+                        .opacity(shortcutReorder.source == item.id ? 0 : 1)
+                }
+            }
+        }
+        .scrollDisabled(true)
+        .scrollIndicators(.hidden)
+        .frame(height: height)
     }
 
     @ViewBuilder private func tileLabel(_ item: TimerPreset) -> some View {
@@ -666,14 +739,7 @@ private struct TimerShortcutGrid: View {
             Button { onEdit(item) } label: { Label("Edit", systemImage: "info.circle") }
             Button(role: .destructive) { pendingDelete = item } label: { Label("Delete", systemImage: "trash").foregroundStyle(.red) }
         }
-        .draggable(item.id)
-        .dropDestination(for: String.self) { ids, _ in
-            guard let id = ids.first, id != item.id,
-                  let from = store.presets.firstIndex(where: { $0.id == id }),
-                  let to = store.presets.firstIndex(where: { $0.id == item.id }) else { return false }
-            store.movePresets(from: IndexSet(integer: from), to: to > from ? to + 1 : to)
-            return true
-        }
+
     }
 }
 
@@ -701,6 +767,7 @@ struct TimerPresetPreview: View {
     let onClose: () -> Void
 
     /// Android fluid zoom: dragging the card down shrinks it and lets go past a threshold to close.
+    @State private var cardSize: CGSize = .zero
     @State private var dragDown: CGFloat = 0
 
     var body: some View {
@@ -710,42 +777,7 @@ struct TimerPresetPreview: View {
         let lightCard = CountdownPalette.isLight(argb)
         let textColor = lightCard ? Color(argb: 0xFF0B0F14) : Color.white
         let duration = TimerFormat.clock(preset.seconds)
-        ZStack {
-            LinearGradient(colors: [gradient[0], gradient[2], Color(argb: 0xFF101114)], startPoint: .topLeading, endPoint: .bottom)
-                .ignoresSafeArea()
-            VStack(spacing: 0) {
-                HStack {
-                    Button(action: onClose) {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 18, weight: .semibold))
-                            .frame(width: 44, height: 44)
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .reminderGlass(cornerRadius: 22)
-                    .accessibilityLabel("Back")
-                    Spacer()
-                    ShareLink(item: "\(title) · \(duration)") {
-                        Image(systemName: "square.and.arrow.up")
-                            .font(.system(size: 18, weight: .semibold))
-                            .frame(width: 44, height: 44)
-                    }
-                    .buttonStyle(.plain)
-                    .reminderGlass(cornerRadius: 22)
-                    Button(action: onEdit) {
-                        Text("Edit")
-                            .font(.system(size: 17, weight: .medium))
-                            .padding(.horizontal, 16)
-                            .frame(height: 44)
-                    }
-                    .buttonStyle(.plain)
-                    .reminderGlass(cornerRadius: 22)
-                }
-                .foregroundStyle(Color.white)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 8)
-
-                ZStack(alignment: .bottom) {
+        let card = ZStack(alignment: .bottom) {
                     LinearGradient(stops: [
                         .init(color: gradient[0], location: 0),
                         .init(color: gradient[1], location: 0.55),
@@ -791,6 +823,44 @@ struct TimerPresetPreview: View {
                     .padding(.bottom, 34)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+        return ZStack {
+            LinearGradient(colors: [gradient[0], gradient[2], Color(argb: 0xFF101114)], startPoint: .topLeading, endPoint: .bottom)
+                .ignoresSafeArea()
+            VStack(spacing: 0) {
+                HStack {
+                    Button(action: onClose) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 18, weight: .semibold))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .reminderGlass(cornerRadius: 22)
+                    .accessibilityLabel("Back")
+                    Spacer()
+                    PreviewCardShareButton(size: cardSize) { card } label: {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.system(size: 18, weight: .semibold))
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .reminderGlass(cornerRadius: 22)
+                    Button(action: onEdit) {
+                        Text("Edit")
+                            .font(.system(size: 17, weight: .medium))
+                            .padding(.horizontal, 16)
+                            .frame(height: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .reminderGlass(cornerRadius: 22)
+                }
+                .foregroundStyle(Color.primary)
+                .tint(.primary)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 8)
+
+                card
+                    .measurePreviewCard($cardSize)
                 .shadow(color: gradient[0].opacity(0.6), radius: 30)
                 .padding(.horizontal, 16)
                 .padding(.top, 16)

@@ -11,6 +11,11 @@ private enum IntervalStepGroup: Hashable {
     case after
 }
 
+private struct IntervalStepLocation {
+    let stageIndex: Int
+    let group: IntervalStepGroup
+}
+
 private let intervalLoopPurple = Color(argb: 0xFFAF52DE)
 
 @MainActor
@@ -23,6 +28,7 @@ struct IntervalEditorView: View {
     @State private var draft: IntervalSequence
     @State private var initial: IntervalSequence
     @State private var expandedStep: String?
+    @StateObject private var intervalReorder = ListRowReorder()
     @State private var confirmDiscard = false
     @State private var confirmDelete = false
     @State private var photoItem: PhotosPickerItem?
@@ -46,6 +52,7 @@ struct IntervalEditorView: View {
     private var hasChanges: Bool { draft != initial }
 
     var body: some View {
+        let stages = intervalReorder.landing.flatMap { reorderedStages(for: $0) } ?? draft.stages
         NavigationStack {
             Form {
                 Section {
@@ -54,7 +61,7 @@ struct IntervalEditorView: View {
                         .lineLimit(1...4)
                 }
                 coverSection
-                ForEach(Array(draft.stages.enumerated()), id: \.element.id) { index, stage in
+                ForEach(Array(stages.enumerated()), id: \.element.id) { index, stage in
                     stageSection(index: index, stage: stage)
                 }
                 Section {
@@ -152,6 +159,7 @@ struct IntervalEditorView: View {
     @ViewBuilder
     private func stageSection(index: Int, stage: IntervalStage) -> some View {
         let loops = stage.loops ?? []
+        let dragID = "stage:" + stage.id
         Section {
             TextField("Stage name (optional)", text: stageNameBinding(stage.id))
             stepRows(stageId: stage.id, group: .before, items: stage.beforeLoop ?? [], nested: false)
@@ -170,9 +178,17 @@ struct IntervalEditorView: View {
                 Spacer()
                 Text(TimerFormat.clock(stage.totalSeconds))
                     .monospacedDigit()
+                if stagesCanReorder {
+                    Image(systemName: "line.3.horizontal").foregroundStyle(.secondary)
+                }
             }
+            .listRowDrag(intervalReorder, id: dragID, actions: stagesCanReorder
+                         ? intervalDragActions(for: dragID, targetPrefix: "stage:") : nil)
+            .opacity(intervalReorder.source == dragID ? 0 : 1)
         }
     }
+
+    private var stagesCanReorder: Bool { draft.stages.count > 1 }
 
     private func stageActions(index: Int, stage: IntervalStage) -> some View {
         let count = draft.stages.count
@@ -207,7 +223,8 @@ struct IntervalEditorView: View {
     }
 
     private func loopHeader(stageId: String, loopIndex: Int, lp: IntervalLoop, loopCount: Int) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let dragID = loopDragKey(stageId, lp.id)
+        return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 IntervalBadge(color: intervalLoopPurple, icon: "repeat", size: 30)
                 VStack(alignment: .leading, spacing: 1) {
@@ -222,7 +239,13 @@ struct IntervalEditorView: View {
                     .foregroundStyle(.tint)
                 Stepper("Rounds", value: loopRoundsBinding(stageId, lp.id), in: 1...IntervalLimits.maxLoopRounds)
                     .labelsHidden()
+                if loopCount > 1 {
+                    Image(systemName: "line.3.horizontal").foregroundStyle(.secondary)
+                }
             }
+            .listRowDrag(intervalReorder, id: dragID, actions: loopCount > 1
+                         ? intervalDragActions(for: dragID, targetPrefix: "loop:" + stageId + ":") : nil)
+            .opacity(intervalReorder.source == dragID ? 0 : 1)
             Toggle("Skip Last Rest", isOn: loopSkipBinding(stageId, lp.id))
                 .font(.subheadline)
             if loopCount > 1 {
@@ -246,14 +269,12 @@ struct IntervalEditorView: View {
             stepRow(stageId: stageId, group: group, step: step, nested: nested,
                     index: items.firstIndex(of: step) ?? 0, count: items.count)
         }
-        // Android step drag reorder: long-press a step and drag it within its group (system lift animation).
-        .onMove { source, destination in
-            updateSteps(stageId, group) { $0.move(fromOffsets: source, toOffset: destination) }
-        }
+
     }
 
     private func stepRow(stageId: String, group: IntervalStepGroup, step: IntervalStep, nested: Bool, index: Int, count: Int) -> some View {
-        let expanded = expandedStep == step.id
+        let dragID = "step:" + step.id
+        let expanded = expandedStep == step.id && intervalReorder.source != dragID
         let isLoop: Bool = { if case .loop = group { return true } else { return false } }()
         return VStack(alignment: .leading, spacing: 8) {
             Button {
@@ -272,6 +293,9 @@ struct IntervalEditorView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .listRowDrag(intervalReorder, id: dragID,
+                         actions: intervalDragActions(for: dragID, targetPrefix: "step:", secondPrefix: "group:"))
+            .opacity(intervalReorder.source == dragID ? 0 : 1)
             if expanded {
                 Picker("Kind", selection: stepKindBinding(stageId, group, step.id)) {
                     ForEach(IntervalKind.allCases) { k in
@@ -357,7 +381,9 @@ struct IntervalEditorView: View {
             Label("Add Item", systemImage: "plus")
                 .font(.subheadline)
                 .padding(.leading, nested ? 30 : 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .listRowDrag(intervalReorder, id: groupDragKey(stageId, group))
     }
 
     // MARK: - Preview / icon / colour
@@ -519,9 +545,72 @@ struct IntervalEditorView: View {
         draft.stages[i].loops = loops
     }
 
+    private func intervalDragActions(for id: String, targetPrefix: String, secondPrefix: String? = nil) -> ListRowDragActions {
+        ListRowDragActions(accepts: {
+            $0 != id && ($0.hasPrefix(targetPrefix) || secondPrefix.map($0.hasPrefix) == true)
+        }, commit: { drop in
+            if let reordered = reorderedStages(for: drop) { draft.stages = reordered }
+        })
+    }
+
+    private func loopDragKey(_ stageId: String, _ loopId: String) -> String {
+        "loop:" + stageId + ":" + loopId
+    }
+
+    private func groupDragKey(_ stageId: String, _ group: IntervalStepGroup) -> String {
+        let suffix: String
+        switch group {
+        case .before: suffix = "before"
+        case .after: suffix = "after"
+        case .loop(let id): suffix = "loop:" + id
+        }
+        return "group:" + stageId + ":" + suffix
+    }
+
+    private func reorderedStages(for drop: ListRowDrop) -> [IntervalStage]? {
+        let stages = draft.stages
+        if drop.source.hasPrefix("stage:") {
+            return drop.reordering(stages) { "stage:" + $0.id }
+        }
+
+        var result = stages
+        if drop.source.hasPrefix("loop:") {
+            guard let index = stages.firstIndex(where: { drop.source.hasPrefix("loop:" + $0.id + ":") }),
+                  let loops = stages[index].loops,
+                  let reordered = drop.reordering(loops, by: { loopDragKey(stages[index].id, $0.id) }) else { return nil }
+            result[index].loops = reordered
+            return result
+        }
+
+        let groups = stages.enumerated().flatMap { index, stage in
+            ([.before] + (stage.loops ?? []).map { IntervalStepGroup.loop($0.id) } + [.after])
+                .map { IntervalStepLocation(stageIndex: index, group: $0) }
+        }
+        guard let source = groups.first(where: {
+            groupItems(stages[$0.stageIndex], $0.group).contains { "step:" + $0.id == drop.source }
+        }),
+        let target = groups.first(where: {
+            groupDragKey(stages[$0.stageIndex].id, $0.group) == drop.target ||
+                groupItems(stages[$0.stageIndex], $0.group).contains { "step:" + $0.id == drop.target }
+        }),
+        let step = groupItems(stages[source.stageIndex], source.group).first(where: { "step:" + $0.id == drop.source }) else {
+            return nil
+        }
+
+        changeSteps(in: &result[source.stageIndex], group: source.group) { $0.removeAll { $0.id == step.id } }
+        changeSteps(in: &result[target.stageIndex], group: target.group) { steps in
+            let next = steps.firstIndex { "step:" + $0.id == drop.target }
+            let index = next.map { $0 + (drop.position == .after ? 1 : 0) } ?? steps.count
+            steps.insert(step, at: index)
+        }
+        return result
+    }
+
     private func updateSteps(_ stageId: String, _ group: IntervalStepGroup, _ change: (inout [IntervalStep]) -> Void) {
-        guard let i = draft.stages.firstIndex(where: { $0.id == stageId }) else { return }
-        var stage = draft.stages[i]
+        updateStage(stageId) { changeSteps(in: &$0, group: group, change) }
+    }
+
+    private func changeSteps(in stage: inout IntervalStage, group: IntervalStepGroup, _ change: (inout [IntervalStep]) -> Void) {
         switch group {
         case .before:
             var items = stage.beforeLoop ?? []
@@ -536,7 +625,6 @@ struct IntervalEditorView: View {
             change(&loops[li].items)
             stage.loops = loops
         }
-        draft.stages[i] = stage
     }
 
     /// Android onMoveGroup: before → first loop, a loop → after, after → last loop.

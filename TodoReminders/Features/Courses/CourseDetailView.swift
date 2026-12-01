@@ -40,7 +40,7 @@ struct CourseDetailView: View {
         .toolbar {
             if book.course(courseId) != nil {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Edit") { path.append(.edit(courseId: courseId)) }
+                    Button("Edit") { path.append(.edit(courseId: courseId)) }.tint(.primary)
                 }
             }
         }

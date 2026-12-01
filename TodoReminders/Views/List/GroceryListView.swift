@@ -89,10 +89,10 @@ struct GroceryListView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .background(ListPixelPageBackground())
+        .todoListScrollChrome(Text(list.name))
         .navigationTitle(list.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button { showListInfo = true } label: { Label("Show List Info", systemImage: "info.circle") }
@@ -105,6 +105,7 @@ struct GroceryListView: View {
                     }
                     Button(role: .destructive) { confirmDeleteList = true } label: { Label("Delete List", systemImage: "trash").foregroundStyle(.red) }
                 } label: { Image(systemName: "ellipsis") }
+                .tint(.primary)
             }
         }
         .tint(list.color)

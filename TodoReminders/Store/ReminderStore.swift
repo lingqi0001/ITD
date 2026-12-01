@@ -454,6 +454,19 @@ final class ReminderStore: ObservableObject {
         persist()
     }
 
+    /// Reparenting can change which reminder owns a subtask's notification.
+    func updateDraggedReminderList(_ updated: ReminderList, replacing current: ReminderList) {
+        let oldChildren = Dictionary(current.reminders.map { ($0.id, Set($0.subtasks.map(\.id))) }, uniquingKeysWith: { first, _ in first })
+        let newChildren = Dictionary(updated.reminders.map { ($0.id, Set($0.subtasks.map(\.id))) }, uniquingKeysWith: { first, _ in first })
+        let affected = Set(oldChildren.keys).union(newChildren.keys).filter { oldChildren[$0] != newChildren[$0] }
+        updateList(updated)
+        guard !affected.isEmpty else { return }
+        NotificationScheduler.shared.cancel(Array(affected))
+        for reminder in updated.reminders where affected.contains(reminder.id) {
+            NotificationScheduler.shared.schedule(reminder)
+        }
+    }
+
     func deleteList(id: String) {
         guard let list = list(id: id), !list.isGroup else { return }
         let ids = Set(list.reminders.map(\.id))
@@ -640,6 +653,14 @@ final class ReminderStore: ObservableObject {
               let index = lists.firstIndex(where: { $0.id == ref.listId }) else { return }
         recentlyDeleted.removeAll { $0.id == reminderId }
         recentlyDeleted.insert(DeletedReminder(reminder: ref.reminder, deletedAt: Date(), originalListId: ref.listId), at: 0)
+        lists[index].reminders.removeAll { $0.id == reminderId }
+        persist()
+        NotificationScheduler.shared.cancel([reminderId])
+    }
+
+    /// Drops a just-created empty draft without sending it to Recently Deleted.
+    func discardReminder(_ reminderId: String) {
+        guard let index = lists.firstIndex(where: { $0.reminders.contains { $0.id == reminderId } }) else { return }
         lists[index].reminders.removeAll { $0.id == reminderId }
         persist()
         NotificationScheduler.shared.cancel([reminderId])

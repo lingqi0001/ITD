@@ -50,7 +50,21 @@ struct CountdownItemRow: View {
 
     static func height(for item: CountdownItem) -> CGFloat { item.hasDescription ? 92 : 68 }
 
+    @Environment(\.isPixel) private var isPixel
+
     var body: some View {
+        if isPixel {
+            PixelCountdownRowContent(item: item, now: now, onPhoto: CountdownCoverStore.url(for: item.imagePath) != nil)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .frame(height: height ?? Self.height(for: item))
+                .accessibilityElement(children: .combine)
+        } else {
+            glassRow
+        }
+    }
+
+    private var glassRow: some View {
         let onPhoto = CountdownCoverStore.url(for: item.imagePath) != nil
         let titleColor = onPhoto ? Color.white : Color.primary
         let subColor = onPhoto ? Color.white.opacity(0.82) : Color.secondary
@@ -102,12 +116,16 @@ struct CountdownRowBackground: View {
     let item: CountdownItem
     let ended: Bool
 
+    @Environment(\.isPixel) private var isPixel
+
     var body: some View {
-        if let cover = CountdownCoverStore.image(for: item.imagePath, maxPixel: 500) {
+        let cover = isPixel ? CountdownPixelCover.image(for: item.imagePath) : CountdownCoverStore.image(for: item.imagePath, maxPixel: 500)
+        if let cover {
             Color.clear
                 .overlay {
                     Image(uiImage: cover)
                         .resizable()
+                        .interpolation(isPixel ? .none : .high)
                         .scaledToFill()
                         .opacity(ended ? 0.7 : 1)
                 }

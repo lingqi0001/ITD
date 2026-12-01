@@ -17,6 +17,8 @@ enum InlineEditCardStyle {
 final class InlineEditCoordinator: ObservableObject {
     static let shared = InlineEditCoordinator()
     @Published var activeId: String?
+    /// A reminder just created by the floating "+": its row opens straight into the edit card.
+    @Published var newDraftId: String?
 }
 
 /// Android ReminderInlineActionBar + ReminderInlineQuickMenu: the row of quick buttons under an inline

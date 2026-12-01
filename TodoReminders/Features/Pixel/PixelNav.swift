@@ -72,7 +72,7 @@ struct PixelNavBar<ID: Hashable>: View {
 }
 
 /// The app shell's bottom navigation on the pixel skin: up to four tabs plus a "more" cell that expands the rest
-/// (the pixel counterpart of RootTabView's glass `compactNavigation`).
+/// (the pixel counterpart of `GlassTabNavigation`).
 struct PixelTabNavigation: View {
     var tabs: [AppTab]
     var selected: AppTab

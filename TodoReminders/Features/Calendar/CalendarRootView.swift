@@ -107,6 +107,7 @@ struct CalendarRootView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbarBackground(isPixel ? Visibility.hidden : Visibility.automatic, for: .navigationBar)
                 .toolbar { toolbar }
+                .sidebarToggleButton()
                 .chromeAddAction(.calendar, id: "calendar", rootOnly: true, label: "New Event") {
                     sheet = .newEvent(start: defaultNewStart())
                 }
@@ -416,6 +417,7 @@ struct CalendarRootView: View {
                 } label: {
                     Image(systemName: dayDisplay.symbol)
                 }
+                .tint(.primary)
                 .accessibilityLabel(Text("Display"))
             }
             Button {
@@ -423,24 +425,28 @@ struct CalendarRootView: View {
             } label: {
                 Image(systemName: "calendar")
             }
+            .tint(.primary)
             .accessibilityLabel(Text("Calendars"))
             Button {
                 openCourse(.home)
             } label: {
                 Image(systemName: "book")
             }
+            .tint(.primary)
             .accessibilityLabel(Text("Timetable"))
             Menu {
                 moreMenuItems
             } label: {
                 Image(systemName: "ellipsis")
             }
+            .tint(.primary)
             .accessibilityLabel("More")
             Button {
                 pathBinding.wrappedValue.append(.search)
             } label: {
                 Image(systemName: "magnifyingglass")
             }
+            .tint(.primary)
             .accessibilityLabel(Text("Search"))
             }
         }

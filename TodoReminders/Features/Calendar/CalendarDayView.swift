@@ -59,6 +59,7 @@ struct CalendarDayView: View {
                 NavigationLink(value: CalendarRoute.search) {
                     Image(systemName: "magnifyingglass")
                 }
+                .tint(.primary)
                 .accessibilityLabel(Text("Search"))
                 Button {
                     sheet = .newEvent(start: defaultNewStart())

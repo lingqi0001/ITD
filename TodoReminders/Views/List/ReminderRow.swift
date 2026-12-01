@@ -25,6 +25,7 @@ struct ReminderRow: View {
     @State private var draftTitle = ""
     @State private var draftNotes = ""
     @State private var presentingSheet = false
+    @State private var isNewDraft = false
     @FocusState private var focus: EditField?
     @ObservedObject private var coordinator = InlineEditCoordinator.shared
 
@@ -48,6 +49,14 @@ struct ReminderRow: View {
         .padding(.vertical, 5)
         .listPixelRowRule(inset: 34)
         .sensoryFeedback(.success, trigger: feedbackTick)
+        .onAppear {
+            // Created by the "+": open the edit card right away (Android inline composer).
+            if coordinator.newDraftId == reminder.id {
+                coordinator.newDraftId = nil
+                isNewDraft = true
+                beginEditing()
+            }
+        }
         .onChange(of: focus) { _, newFocus in
             // Android collapses the card when the keyboard goes away (scroll, tap elsewhere).
             guard isEditing, newFocus == nil else { return }
@@ -186,8 +195,18 @@ struct ReminderRow: View {
     }
 
     /// Saves the title / notes and closes the card.
-    private func finishEditing() {
+    private func finishEditing(discardEmptyDraft: Bool = true) {
         guard isEditing else { return }
+        if isNewDraft && discardEmptyDraft
+            && draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && draftNotes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            isNewDraft = false
+            focus = nil
+            if coordinator.activeId == reminder.id { coordinator.activeId = nil }
+            store.discardReminder(reminder.id)
+            return
+        }
+        isNewDraft = false
         applyChange { _ in }
         withAnimation(.spring(response: 0.3, dampingFraction: 0.9)) { isEditing = false }
         focus = nil
@@ -195,7 +214,7 @@ struct ReminderRow: View {
     }
 
     private func openInfo() {
-        finishEditing()
+        finishEditing(discardEmptyDraft: false)
         onInfo()
     }
 

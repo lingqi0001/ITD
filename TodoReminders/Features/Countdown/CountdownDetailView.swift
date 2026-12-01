@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Full-screen "lifted card" for one countdown (Android CountdownDetailScreen / CoverDetailScreen):
 /// cover photo or color gradient with a big icon, the title, the big number and the date lines.
@@ -8,13 +9,12 @@ struct CountdownItemDetailView: View {
     @EnvironmentObject private var store: CountdownStore
     @EnvironmentObject private var reminderStore: ReminderStore
     @EnvironmentObject private var calendarStore: CalendarStore
-    @Environment(\.displayScale) private var displayScale
 
     @State private var now = Date()
     @State private var showInfo = false
     @State private var editAfterInfo = false
     @State private var editorTarget: CountdownEditorTarget?
-    @State private var shareImage: UIImage?
+    @State private var cardSize: CGSize = .zero
 
     private var resolved: CountdownItem? {
         switch route {
@@ -43,7 +43,6 @@ struct CountdownItemDetailView: View {
                 ContentUnavailableView("Countdown Not Found", systemImage: "hourglass")
             }
         }
-        .toolbar(.hidden, for: .tabBar)
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(30))
@@ -59,6 +58,7 @@ struct CountdownItemDetailView: View {
             CountdownDetailBackdrop(argb: item.resolvedArgb, cover: cover)
                 .ignoresSafeArea()
             CountdownDetailCard(item: item, now: now, cover: cover)
+                .measurePreviewCard($cardSize)
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
                 .padding(.bottom, 26)
@@ -69,17 +69,12 @@ struct CountdownItemDetailView: View {
         .toolbarColorScheme(pageDark ? .dark : .light, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                // Android shares the rendered card directly (text only until the image is ready).
-                if let shareImage {
-                    let image = Image(uiImage: shareImage)
-                    ShareLink(item: image, preview: SharePreview(item.title, image: image)) {
-                        Label("Share", systemImage: "square.and.arrow.up")
-                    }
-                } else {
-                    ShareLink(item: CountdownFormat.shareText(for: item, now: now)) {
-                        Label("Share", systemImage: "square.and.arrow.up")
-                    }
+                PreviewCardShareButton(size: cardSize) {
+                    CountdownDetailCard(item: item, now: now, cover: cover)
+                } label: {
+                    Label("Share", systemImage: "square.and.arrow.up")
                 }
+                .tint(.primary)
             }
             #if compiler(>=6.2)
             if #available(iOS 26.0, *) {
@@ -87,7 +82,7 @@ struct CountdownItemDetailView: View {
             }
             #endif
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Details") { showInfo = true }
+                Button("Details") { showInfo = true }.tint(.primary)
             }
         }
         .sheet(isPresented: $showInfo, onDismiss: {
@@ -108,23 +103,55 @@ struct CountdownItemDetailView: View {
         .sheet(item: $editorTarget) { target in
             CountdownItemEditor(original: target.item)
         }
-        .task(id: renderKey(item)) {
-            await renderShareImage(item, cover: cover)
+    }
+}
+
+
+private struct PreviewCardSizeKey: PreferenceKey {
+    static var defaultValue: CGSize = .zero
+    static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
+}
+
+extension View {
+    func measurePreviewCard(_ size: Binding<CGSize>) -> some View {
+        background(GeometryReader { geometry in
+            Color.clear.preference(key: PreviewCardSizeKey.self, value: geometry.size)
+        })
+        .onPreferenceChange(PreviewCardSizeKey.self) { size.wrappedValue = $0 }
+    }
+}
+
+/// Share the same card and dimensions shown in the preview.
+struct PreviewCardShareButton<Card: View, Label: View>: View {
+    let size: CGSize
+    @ViewBuilder let card: () -> Card
+    @ViewBuilder let label: () -> Label
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.locale) private var locale
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.layoutDirection) private var layoutDirection
+    @State private var image: UIImage?
+    @State private var showingShare = false
+
+    var body: some View {
+        Button {
+            guard size.width > 0, size.height > 0 else { return }
+            let renderer = ImageRenderer(content: card()
+                .frame(width: size.width, height: size.height)
+                .environment(\.locale, locale)
+                .environment(\.colorScheme, colorScheme)
+                .environment(\.dynamicTypeSize, dynamicTypeSize)
+                .environment(\.layoutDirection, layoutDirection))
+            renderer.scale = displayScale
+            guard let rendered = renderer.uiImage else { return }
+            image = rendered
+            showingShare = true
+        } label: { label() }
+        .disabled(size.width <= 0 || size.height <= 0)
+        .sheet(isPresented: $showingShare) {
+            if let image { ActivitySheet(items: [image]) }
         }
-    }
-
-    private func renderKey(_ item: CountdownItem) -> String {
-        "\(item.hashValue)-\(Int(now.timeIntervalSince1970 / 60))"
-    }
-
-    /// Renders the card for "Share as Image" (Android shareCountdownImage()).
-    @MainActor
-    private func renderShareImage(_ item: CountdownItem, cover: UIImage?) async {
-        let card = CountdownDetailCard(item: item, now: now, cover: cover)
-            .frame(width: 360, height: 640)
-        let renderer = ImageRenderer(content: card)
-        renderer.scale = displayScale
-        shareImage = renderer.uiImage
     }
 }
 
@@ -232,7 +259,7 @@ struct CountdownDetailCard: View {
                 lineWidth: 1.2
             )
         }
-        .shadow(color: gradient[0].opacity(0.7), radius: 30)
+        .shadow(color: (cover?.dominantCoverColor ?? gradient[0]).opacity(0.75), radius: 30)
         .accessibilityElement(children: .combine)
     }
 }
@@ -388,9 +415,10 @@ struct CountdownInfoSheet: View {
                         } label: {
                             Label("Link Reminder", systemImage: "link.badge.plus")
                         }
+                        .tint(.primary)
                     }
                     if let onEdit {
-                        Button("Edit", action: onEdit)
+                        Button("Edit", action: onEdit).tint(.primary)
                     }
                 }
             }
@@ -554,4 +582,37 @@ private struct CountdownInfoTextRow: View {
         .environmentObject(ReminderStore())
         .environmentObject(CalendarStore(preview: false))
         .environmentObject(TimerStore())
+}
+
+extension UIImage {
+    /// Derives the card accent from the average cover color.
+    var dominantCoverColor: Color? {
+        guard let image = cgImage else { return nil }
+        let side = 12
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let rendered = pixels.withUnsafeMutableBytes { bytes -> Bool in
+            guard let context = CGContext(data: bytes.baseAddress, width: side, height: side,
+                                          bitsPerComponent: 8, bytesPerRow: side * 4, space: colorSpace,
+                                          bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.interpolationQuality = .high
+            context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        guard rendered else { return nil }
+        var red = 0, green = 0, blue = 0, alpha = 0
+        for i in stride(from: 0, to: pixels.count, by: 4) {
+            red += Int(pixels[i])
+            green += Int(pixels[i + 1])
+            blue += Int(pixels[i + 2])
+            alpha += Int(pixels[i + 3])
+        }
+        guard alpha > 0 else { return nil }
+        let weight = CGFloat(alpha)
+        let tint = UIColor(red: CGFloat(red) / weight, green: CGFloat(green) / weight, blue: CGFloat(blue) / weight, alpha: 1)
+        var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0
+        guard tint.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: nil) else { return nil }
+        return Color(hue: Double(hue), saturation: Double(min(saturation * 1.25, 1)),
+                     brightness: Double(min(max(brightness, 0.55), 0.95)))
+    }
 }

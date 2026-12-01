@@ -9,6 +9,7 @@ struct SmartListDetailView: View {
     @Environment(\.isPixel) private var isPixel
     @PixelTheme private var px
 
+    @ObservedObject private var inlineEdit = InlineEditCoordinator.shared
     @State private var editorMode: ReminderEditorView.Mode?
     @State private var confirmClearAll = false
     @State private var showCompleted = false
@@ -38,9 +39,19 @@ struct SmartListDetailView: View {
 
     var body: some View {
         let groups = makeGroups()
-        let isEmpty = groups.isEmpty
+        return ScrollViewReader { proxy in
+            reminderList(groups)
+                .onChange(of: inlineEdit.newDraftId) { _, id in
+                    if let id, groups.contains(where: { $0.refs.contains(where: { $0.id == id }) }) {
+                        proxy.scrollTo(id, anchor: .center)
+                    }
+                }
+        }
+    }
 
-        List {
+    private func reminderList(_ groups: [RowGroup]) -> some View {
+        let isEmpty = groups.isEmpty
+        return List {
             Group {
                 if isPixel {
                     ListPixelTitle(text: String(localized: String.LocalizationValue(kind.englishTitle)), color: kind.tint, size: 34)
@@ -71,6 +82,7 @@ struct SmartListDetailView: View {
                             .allowsHitTesting(!selecting)
                             .reminderRowActions(ref, leading: leadingSwipe) { editorMode = .edit(reminderId: ref.id) }
                         }
+                        .id(ref.id)
                         .contentShape(Rectangle())
                         .listRowBackground(Color.clear)
                         .onTapGesture { if selecting { if !selectedIds.insert(ref.id).inserted { selectedIds.remove(ref.id) } } }
@@ -107,12 +119,10 @@ struct SmartListDetailView: View {
                 .allowsHitTesting(false)
             }
         }
+        .todoListScrollChrome(Text(LocalizedStringKey(kind.englishTitle)))
         .navigationTitle(Text(LocalizedStringKey(kind.englishTitle)))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                Color.clear.frame(width: 1, height: 1)
-            }
             ToolbarItem(placement: .topBarTrailing) {
                 if selecting {
                     Button("Done") { selecting = false; selectedIds.removeAll() }
@@ -140,6 +150,7 @@ struct SmartListDetailView: View {
                     } label: {
                         Image(systemName: "ellipsis")
                     }
+                    .tint(.primary)
                 }
             }
             if selecting {
@@ -173,7 +184,18 @@ struct SmartListDetailView: View {
             }
         }
         .chromeAddAction(.reminders, id: "smart-\(kind.rawValue)", enabled: kind != .completed && !selecting, tint: kind.tint) {
-            editorMode = .new(listId: nil, preset: kind)
+            if kind == .today, let target = store.reminderLists.first {
+                // Android: Today's "+" adds an inline card due tonight at 18:00.
+                var draft = Reminder(title: "")
+                let evening = Calendar.current.date(bySettingHour: 18, minute: 0, second: 0, of: Date()) ?? Date()
+                draft.dateEnabled = true
+                draft.timeEnabled = true
+                draft.dueAt = evening
+                inlineEdit.newDraftId = draft.id
+                withAnimation { store.addReminder(draft, to: target.id) }
+            } else {
+                editorMode = .new(listId: nil, preset: kind)
+            }
         }
         .tint(kind.tint)
         .sheet(item: $editorMode) { mode in

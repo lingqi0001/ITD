@@ -19,6 +19,7 @@ struct CountdownRootView: View {
     @State private var showingBirthdayImport = false
     @State private var pendingDelete: CountdownItem?
     @State private var editMode: EditMode = .inactive
+    @StateObject private var countdownReorder = ListRowReorder()
     @State private var now = Date()
     @State private var width: CGFloat = 0
     @State private var searchText = ""
@@ -58,8 +59,6 @@ struct CountdownRootView: View {
                 }
                 .navigationTitle("Countdown")
                 .appUtilityNavigation()
-                // Let the navigation transition restore the system bar as the root reappears.
-                .toolbar(.visible, for: .tabBar)
                 // Android: search opens a bar at the bottom of the screen, not under the title.
                 .bottomSearchBar(isPresented: $searchPresented, text: $searchText)
                 .toolbar { toolbarContent }
@@ -67,6 +66,7 @@ struct CountdownRootView: View {
                     CountdownItemDetailView(route: route)
                         .zoomDestination(id: route, in: zoom)
                 }
+                .sidebarToggleButton()
                 // Android: the countdown "+" is monochrome, black in light mode and white in dark.
                 .chromeAddAction(.countdown, id: "countdown", rootOnly: true,
                                  tint: colorScheme == .dark ? .white : Color(argb: 0xFF1C1C1E),
@@ -141,7 +141,7 @@ struct CountdownRootView: View {
 
     @ViewBuilder
     private var page: some View {
-        let s = sections(now: now)
+        let s = countdownPreview(sections(now: now))
         Group {
             if isPixel {
                 pixelPage(s)
@@ -183,12 +183,49 @@ struct CountdownRootView: View {
 
     // MARK: List (one column)
 
+    private var gestureReorderEnabled: Bool {
+        !editMode.isEditing && searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func countdownDragActions(accepting ids: Set<String>) -> ListRowDragActions {
+        ListRowDragActions(
+            accepts: { ids.contains($0) },
+            commit: { drop in
+                store.moveActiveCountdown(drop.source, beside: drop.target, after: drop.position == .after)
+            }
+        )
+    }
+
+    private func countdownPreview(_ sections: Sections) -> Sections {
+        guard let drop = countdownReorder.landing,
+              var moving = (sections.pinned + sections.upcoming).first(where: { $0.id == drop.source }) else {
+            return sections
+        }
+        var preview = sections
+        preview.pinned.removeAll { $0.id == drop.source }
+        preview.upcoming.removeAll { $0.id == drop.source }
+        let after = drop.position == .after ? 1 : 0
+        if let index = preview.pinned.firstIndex(where: { $0.id == drop.target }) {
+            moving.pinned = true
+            preview.pinned.insert(moving, at: index + after)
+        } else if let index = preview.upcoming.firstIndex(where: { $0.id == drop.target }) {
+            moving.pinned = false
+            preview.upcoming.insert(moving, at: index + after)
+        }
+        return preview
+    }
+
     private func list(_ s: Sections) -> some View {
-        List {
+        let actions = countdownDragActions(accepting: Set((s.pinned + s.upcoming).map(\.id)))
+        return List {
             if !s.pinned.isEmpty || !s.pinnedImported.isEmpty {
                 Section {
-                    ForEach(s.pinned) { item in ownRow(item) }
-                        .onMove { from, to in store.move(sectionIds: s.pinned.map(\.id), from: from, to: to) }
+                    ForEach(s.pinned) { item in
+                        ownRow(item, dragActions: gestureReorderEnabled ? actions : nil)
+                    }
+                    .onMove(perform: editMode.isEditing ? { from, to in
+                        store.move(sectionIds: s.pinned.map(\.id), from: from, to: to)
+                    } : nil)
                     ForEach(s.pinnedImported) { imp in importedRow(imp) }
                 } header: {
                     header("Pinned")
@@ -196,8 +233,12 @@ struct CountdownRootView: View {
             }
             if !s.upcoming.isEmpty {
                 Section {
-                    ForEach(s.upcoming) { item in ownRow(item) }
-                        .onMove { from, to in store.move(sectionIds: s.upcoming.map(\.id), from: from, to: to) }
+                    ForEach(s.upcoming) { item in
+                        ownRow(item, dragActions: gestureReorderEnabled ? actions : nil)
+                    }
+                    .onMove(perform: editMode.isEditing ? { from, to in
+                        store.move(sectionIds: s.upcoming.map(\.id), from: from, to: to)
+                    } : nil)
                 } header: {
                     header("Upcoming")
                 }
@@ -223,7 +264,7 @@ struct CountdownRootView: View {
         .animation(.default, value: store.items)
     }
 
-    private func ownRow(_ item: CountdownItem) -> some View {
+    private func ownRow(_ item: CountdownItem, dragActions: ListRowDragActions? = nil) -> some View {
         let ended = item.isEnded(now: now)
         let hidden = store.isHidden(item.id)
         return Button {
@@ -232,6 +273,8 @@ struct CountdownRootView: View {
             CountdownItemRow(item: item, now: now)
                 .opacity(hidden ? 0.5 : 1)
         }
+        .listRowDrag(countdownReorder, id: item.id, actions: dragActions)
+        .opacity(countdownReorder.source == item.id ? 0 : 1)
         .zoomSource(id: CountdownRoute.own(item.id), in: zoom)
         .listRowInsets(EdgeInsets())
         .listRowBackground(CountdownRowBackground(item: item, ended: ended))
@@ -337,6 +380,8 @@ struct CountdownRootView: View {
                 pixelEntry(i.item, route: .imported(i.item.id), menu: AnyView(importedMenu(i, hidden: store.isHidden(i.item.id))))
             }
         }
+        let ids = Set((s.pinned + s.upcoming).map(\.id))
+        let actions = countdownDragActions(accepting: ids)
         return PixelCountdownList(
             sections: [
                 PixelCountdownSection(id: "pinned", title: String(localized: "Pinned"), entries: own(s.pinned) + imp(s.pinnedImported)),
@@ -344,7 +389,8 @@ struct CountdownRootView: View {
                 PixelCountdownSection(id: "imported", title: String(localized: "From Calendar & Reminders"), entries: imp(s.imported)),
                 PixelCountdownSection(id: "ended", title: String(localized: "Days Since"), entries: own(s.ended)),
             ],
-            columns: columns, now: now
+            columns: columns, now: now, reorder: countdownReorder,
+            dragActions: { id in columns == 1 && gestureReorderEnabled && ids.contains(id) ? actions : nil }
         )
         .safeAreaPadding(.bottom, searchPresented ? 72 : 0)
     }
@@ -455,11 +501,13 @@ struct CountdownRootView: View {
                 } label: {
                     Label("Countdown Options", systemImage: "ellipsis")
                 }
+                .tint(.primary)
                 Button {
                     searchPresented = true
                 } label: {
                     Label("Search", systemImage: "magnifyingglass")
                 }
+                .tint(.primary)
             }
         }
     }

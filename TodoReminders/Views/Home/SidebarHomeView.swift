@@ -2,8 +2,14 @@ import SwiftUI
 
 /// The sidebar and its detail share the same stores as the regular reminders home.
 struct SidebarHomeView: View {
+    let lists: [ReminderList]
+    @Binding var expandedGroups: Set<String>
+    @ObservedObject var reorder: ListRowReorder
+    let dragActions: (ReminderList) -> ListRowDragActions
+
     @EnvironmentObject private var store: ReminderStore
     @Environment(\.openAppUtility) private var openUtility
+    @Environment(\.appChrome) private var chrome
     @Environment(\.appUtilityDestination) private var utilityDestination
     @AppStorage("home.sidebarRoute") private var defaultRoute = "smart:today"
     @State private var selected: HomeRoute?
@@ -32,25 +38,31 @@ struct SidebarHomeView: View {
                     }
                 }
                 Section("My Lists") {
-                    ForEach(store.lists.filter { list in
-                        !list.isGroup && (list.parentGroupId == nil || !store.lists.contains { $0.isGroup && $0.id == list.parentGroupId })
-                    }) { list in
-                        listButton(list)
-                    }
-                    ForEach(store.lists.filter(\.isGroup)) { group in
-                        DisclosureGroup {
-                            Button { select(.group(group.id)) } label: {
-                                Label("All Lists", systemImage: "folder")
+                    let groupIDs = Set(lists.filter(\.isGroup).map(\.id))
+                    ForEach(lists.filter { $0.parentGroupId.map { !groupIDs.contains($0) } ?? true }) { list in
+                        if list.isGroup {
+                            DisclosureGroup(isExpanded: groupExpanded(list.id)) {
+                                Button { select(.group(list.id)) } label: {
+                                    Label("All Lists", systemImage: "folder")
+                                }
+                                ForEach(lists.filter { !$0.isGroup && $0.parentGroupId == list.id }) { child in
+                                    listButton(child)
+                                }
+                            } label: {
+                                Label(list.name, systemImage: "folder.fill")
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .listRowDrag(reorder, id: list.id, actions: dragActions(list))
+                                    .opacity(reorder.source == list.id ? 0 : 1)
                             }
-                            ForEach(store.lists.filter { !$0.isGroup && $0.parentGroupId == group.id }) { list in
-                                listButton(list)
-                            }
-                        } label: { Label(group.name, systemImage: "folder.fill") }
-                        .homePixelPlainRow()
+                            .homePixelPlainRow()
+                        } else {
+                            listButton(list)
+                        }
                     }
                 }
             }
             .homePixelListChrome()
+            .todoNativeTopScrollEdge()
             .navigationTitle("Lists")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -63,6 +75,7 @@ struct SidebarHomeView: View {
                         Button { openFromSidebar(.sync) } label: { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
                         Button { openFromSidebar(.settings) } label: { Label("Settings", systemImage: "gearshape") }
                     } label: { Image(systemName: "ellipsis.circle") }
+                    .tint(.primary)
                 }
             }
         } detail: {
@@ -72,6 +85,7 @@ struct SidebarHomeView: View {
                     else { ProgressView() }
                 }
                 .appUtilityNavigation()
+                .sidebarToggleButton()
                 .navigationDestination(for: HomeRoute.self) { destination($0) }
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -80,12 +94,19 @@ struct SidebarHomeView: View {
                             Button { openUtility(.sync) } label: { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
                             Button { openUtility(.settings) } label: { Label("Settings", systemImage: "gearshape") }
                         } label: { Image(systemName: "ellipsis.circle") }
+                        .tint(.primary)
                         .accessibilityLabel("More")
                     }
                 }
             }
         }
         .onAppear { if selected == nil { applyDefault() } }
+        .onChange(of: chrome?.sidebarExpanded, initial: true) { _, expanded in
+            visibility = expanded == true ? .detailOnly : .automatic
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .openHomeRoute)) { note in
+            if let route = note.object as? HomeRoute { select(route) }
+        }
         .onChange(of: defaultRoute) { _, _ in
             if utilityDestination.wrappedValue == nil { applyDefault() }
         }
@@ -105,7 +126,18 @@ struct SidebarHomeView: View {
 
     private func listButton(_ list: ReminderList) -> some View {
         Button { select(.list(list.id)) } label: { HomeListRow(list: list) }
+            .listRowDrag(reorder, id: list.id, actions: store.pinnedListIds.contains(list.id) ? nil : dragActions(list))
+            .opacity(reorder.source == list.id ? 0 : 1)
             .homePixelPlainRow()
+    }
+
+    private func groupExpanded(_ id: String) -> Binding<Bool> {
+        Binding(
+            get: { expandedGroups.contains(id) },
+            set: { expanded in
+                if expanded { expandedGroups.insert(id) } else { expandedGroups.remove(id) }
+            }
+        )
     }
 
     private func select(_ route: HomeRoute) {

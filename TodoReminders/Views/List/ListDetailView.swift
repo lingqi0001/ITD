@@ -25,6 +25,9 @@ struct ListDetailView: View {
     @State private var showSaveTemplate = false
     @State private var templateName = ""
     @State private var selecting = false
+    @StateObject private var reminderReorder = ListRowReorder()
+    @ObservedObject private var inlineEdit = InlineEditCoordinator.shared
+    @State private var collapsedSubtasks: Set<String> = []
     @State private var selectedIds: Set<String> = []
     @State private var confirmDeleteSelection = false
     @State private var showShare = false
@@ -58,33 +61,24 @@ struct ListDetailView: View {
         }
     }
 
-    private func standardContent(_ list: ReminderList) -> some View {
+    private func standardContent(_ currentList: ReminderList) -> some View {
+        let list = reminderReorder.landing.flatMap {
+            currentList.applyingReminderDrop($0, newSectionID: "__drag_section_preview__", collapsedParents: collapsedSubtasks)
+        } ?? currentList
         let visible = list.sortedReminders.filter { list.showCompleted || !$0.completed }
         let sectionIds = Set(list.sections.map(\.id))
         let others = visible.filter { r in r.sectionId.map { !sectionIds.contains($0) } ?? true }
         let completedCount = list.reminders.filter(\.completed).count
         let isEmpty = visible.isEmpty && list.sections.isEmpty
 
-        let base = List {
-            // Android list header: 34pt extra-bold in the list colour.
-            ListPixelTitle(text: list.name, color: list.color, size: 34)
-                .listRowSeparator(.hidden)
-                .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 4, trailing: 20))
-
-            if completedCount > 0 {
-                completedBar(list, count: completedCount)
-                    .listRowSeparator(.hidden)
-            }
-
-            sectionView(list, section: nil, reminders: others, showHeader: !list.sections.isEmpty)
-
-            ForEach(list.sections) { section in
-                sectionView(list, section: section, reminders: visible.filter { $0.sectionId == section.id }, showHeader: true)
-            }
+        let base = ScrollViewReader { proxy in
+            reminderList(list, visible: visible, others: others, completedCount: completedCount)
+                .onChange(of: inlineEdit.newDraftId) { _, id in
+                    if let id, visible.contains(where: { $0.id == id }) {
+                        proxy.scrollTo(id, anchor: .center)
+                    }
+                }
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(ListPixelPageBackground())
         .overlay {
             if isEmpty {
                 ListPixelEmptyState(text: String(localized: "No Reminders"))
@@ -97,17 +91,39 @@ struct ListDetailView: View {
         return decorated(base, list: list, completedCount: completedCount)
     }
 
+    private func reminderList(_ list: ReminderList, visible: [Reminder], others: [Reminder], completedCount: Int) -> some View {
+        List {
+            // Android list header: 34pt extra-bold in the list colour.
+            ListPixelTitle(text: list.name, color: list.color, size: 34)
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 4, trailing: 20))
+
+            if completedCount > 0 {
+                completedBar(list, count: completedCount)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
+
+            ForEach(list.sections) { section in
+                sectionView(list, section: section, reminders: visible.filter { $0.sectionId == section.id }, showHeader: true)
+            }
+
+            sectionView(list, section: nil, reminders: others, showHeader: !list.sections.isEmpty)
+        }
+        .listStyle(.plain)
+        .todoListScrollChrome(Text(list.name))
+        .scrollContentBackground(.hidden)
+        .background(ListPixelPageBackground())
+    }
+
     @ToolbarContentBuilder
     private func toolbarContent(_ list: ReminderList, visible: [Reminder]) -> some ToolbarContent {
-        // The large colored title lives in the first row, so keep the bar title empty.
-        ToolbarItem(placement: .principal) {
-            Color.clear.frame(width: 1, height: 1)
-        }
         ToolbarItem(placement: .topBarTrailing) {
             if selecting {
                 Button("Done") { selecting = false; selectedIds.removeAll() }
             } else {
                 optionsMenu(list)
+                    .tint(.primary)
             }
         }
         ToolbarItemGroup(placement: .bottomBar) {
@@ -151,7 +167,16 @@ struct ListDetailView: View {
         .tint(list.color)
         // Android: the floating "+" takes the list's colour while a list is open.
         .chromeAddAction(.reminders, id: "list-\(listId)", enabled: !selecting, tint: list.color) {
-            editorMode = .new(listId: listId, preset: nil)
+            guard var current = store.list(id: listId) else { return }
+            let draft = Reminder(title: "")
+            inlineEdit.newDraftId = draft.id
+            withAnimation {
+                if current.othersCollapsed {
+                    current.othersCollapsed = false
+                    store.updateList(current)
+                }
+                store.addReminder(draft, to: listId)
+            }
         }
         .sheet(item: $editorMode) { mode in
             ReminderEditorView(mode: mode)
@@ -243,7 +268,10 @@ struct ListDetailView: View {
             Section {
                 sectionRows(list, section: section, reminders: reminders)
             } header: {
+                let row = ReminderDragRow.section(section?.id)
                 sectionHeader(list, section: section)
+                    .listRowDrag(reminderReorder, id: row.key, actions: section == nil ? nil : dragActions(for: row))
+                    .opacity(reminderReorder.source == row.key ? 0 : 1)
             }
         } else {
             Section {
@@ -254,7 +282,7 @@ struct ListDetailView: View {
 
     @ViewBuilder
     private func sectionRows(_ list: ReminderList, section: ListSection?, reminders: [Reminder]) -> some View {
-        if !(section?.collapsed ?? false) {
+        if !(section?.collapsed ?? list.othersCollapsed) {
             ForEach(Array(reminders.enumerated()), id: \.element.id) { index, r in
                 let ref = ReminderRef(listId: list.id, reminder: r)
                 // Android prevParentId: the open reminder right above an open one without subtasks.
@@ -276,18 +304,134 @@ struct ListDetailView: View {
                         }.contentShape(Rectangle())
                     }.buttonStyle(.plain)
                 } else {
-                    ReminderRow(ref: ref) {
-                        editorMode = .edit(reminderId: r.id)
-                    }
-                    .reminderRowActions(ref, indentParentId: indentParent) {
-                        editorMode = .edit(reminderId: r.id)
+                    reminderDragRow(ref, indentParent: indentParent)
+                        .id(r.id)
+                    if !collapsedSubtasks.contains(r.id) {
+                        ForEach(r.subtasks) { child in
+                            subtaskDragRow(child, parent: r, tint: list.color)
+                        }
                     }
                 }
             }
-            .onMove(perform: selecting ? nil : moveHandler(list, reminders: reminders))
             .listRowBackground(Color.clear)
 
-            if !selecting { newReminderRow(list, sectionId: section?.id) }
+            if !selecting {
+                newReminderRow(list, sectionId: section?.id)
+                    .opacity(reminderReorder.source == ReminderDragRow.section(section?.id).key ? 0 : 1)
+            }
+        }
+    }
+
+    private func reminderDragRow(_ ref: ReminderRef, indentParent: String?) -> some View {
+        let reminder = ref.reminder
+        let row = ReminderDragRow.reminder(reminder.id)
+        return HStack(spacing: 0) {
+            ReminderRow(ref: ref) {
+                editorMode = .edit(reminderId: reminder.id)
+            }
+            if !reminder.subtasks.isEmpty {
+                Button {
+                    withAnimation(.snappy) {
+                        if collapsedSubtasks.contains(reminder.id) { collapsedSubtasks.remove(reminder.id) }
+                        else { collapsedSubtasks.insert(reminder.id) }
+                    }
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.bold())
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(collapsedSubtasks.contains(reminder.id) ? 0 : 90))
+                        .frame(width: 30, height: 36)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(collapsedSubtasks.contains(reminder.id) ? Text("Expand Subtasks") : Text("Collapse Subtasks"))
+            }
+        }
+        .background {
+            if reminderReorder.landing?.target == row.key && reminderReorder.landing?.position == .inside {
+                RoundedRectangle(cornerRadius: 10).fill(Color.accentColor.opacity(0.12))
+            }
+        }
+        .listRowDrag(reminderReorder, id: row.key, actions: reminder.completed ? nil : dragActions(for: row))
+        .opacity(taskIsLifted(reminder.id) || reminderReorder.source == ReminderDragRow.section(reminder.sectionId).key ? 0 : 1)
+        .reminderRowActions(ref, indentParentId: indentParent) {
+            editorMode = .edit(reminderId: reminder.id)
+        }
+    }
+
+    private func subtaskDragRow(_ child: ReminderSubtask, parent: Reminder, tint: Color) -> some View {
+        let row = ReminderDragRow.subtask(child.id)
+        return HStack(spacing: 10) {
+            Button { store.toggleCompleted(child.id) } label: {
+                if isPixel {
+                    PixelCheckBox(isOn: child.completed, ring: px.inkDim, fill: tint)
+                } else {
+                    Image(systemName: child.completed ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 19, weight: .medium))
+                        .foregroundStyle(child.completed ? tint : Color.secondary)
+                }
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(child.completed ? Text("Mark Incomplete") : Text("Mark Complete"))
+            Text(child.title)
+                .foregroundStyle(child.completed ? Color.secondary : Color.primary)
+                .strikethrough(child.completed)
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, 34)
+        .frame(minHeight: 30)
+        .contentShape(Rectangle())
+        .listRowDrag(reminderReorder, id: row.key, actions: parent.completed ? nil : dragActions(for: row))
+        .opacity(taskIsLifted(child.id) || taskIsLifted(parent.id) ||
+                 reminderReorder.source == ReminderDragRow.section(parent.sectionId).key ? 0 : 1)
+    }
+
+    private func taskIsLifted(_ id: String) -> Bool {
+        reminderReorder.source.flatMap { ReminderDragRow($0)?.taskID } == id
+    }
+
+    private func dragActions(for source: ReminderDragRow) -> ListRowDragActions? {
+        guard !selecting, inlineEdit.activeId == nil, let list = store.list(id: listId), !list.columns else { return nil }
+        return ListRowDragActions(
+            accepts: { key in
+                guard let current = store.list(id: listId), let target = ReminderDragRow(key),
+                      source.taskID == nil || source.taskID != target.taskID else { return false }
+                if case .section = source {
+                    guard let section = target.sectionID(in: current) else { return false }
+                    return section != source.sectionID(in: current)
+                }
+                switch target {
+                case .section: return true
+                case .subtask: return target.parent(in: current)?.completed == false
+                case .reminder(let id): return current.reminders.first { $0.id == id }?.completed == false
+                }
+            },
+            isSourcePlaceholder: { key in
+                source.taskID != nil && source.taskID == ReminderDragRow(key)?.taskID
+            },
+            canHold: { key in
+                guard let current = store.list(id: listId), let target = ReminderDragRow(key),
+                      let moving = source.taskID else { return false }
+                if case .section(let id) = target {
+                    return id.flatMap { id in current.sections.first { $0.id == id }?.collapsed } ?? current.othersCollapsed
+                }
+                guard case .reminder(let targetID) = target, moving != targetID else { return false }
+                if case .subtask = source { return true }
+                return current.reminders.first { $0.id == moving }?.subtasks.isEmpty == true
+            },
+            didHold: { key in
+                if case .reminder(let id)? = ReminderDragRow(key) { collapsedSubtasks.remove(id) }
+            },
+            commit: commitReminderDrag
+        )
+    }
+
+    private func commitReminderDrag(_ drop: ListRowDrop) {
+        guard let current = store.list(id: listId) else { return }
+        let newSectionID = UUID().uuidString
+        guard let updated = current.applyingReminderDrop(drop, newSectionID: newSectionID, collapsedParents: collapsedSubtasks) else { return }
+        store.updateDraggedReminderList(updated, replacing: current)
+        if let created = updated.sections.first(where: { $0.id == newSectionID }) {
+            startRename(created)
         }
     }
 
@@ -331,8 +475,23 @@ struct ListDetailView: View {
                 }
             }
         } else {
-            ListPixelHeader(text: String(localized: "Others"), color: isPixel ? px.inkDim : .secondary, size: 21)
+            Button {
+                guard var current = store.list(id: listId) else { return }
+                current.othersCollapsed.toggle()
+                withAnimation(.snappy) { store.updateList(current) }
+            } label: {
+                HStack {
+                    ListPixelHeader(text: String(localized: "Others"), color: isPixel ? px.inkDim : .secondary, size: 21)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.subheadline.bold())
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(list.othersCollapsed ? 0 : 90))
+                }
                 .textCase(nil)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -495,21 +654,7 @@ struct ListDetailView: View {
         DispatchQueue.main.async { focusedNewRow = key }
     }
 
-    /// Drag reordering is only offered for manual sort. Moves happen inside one section;
-    /// the section's new order is written back into the list's slots for that section.
-    private func moveHandler(_ list: ReminderList, reminders: [Reminder]) -> ((IndexSet, Int) -> Void)? {
-        guard list.sort == .manual else { return nil }
-        return { source, destination in
-            var ids = reminders.map(\.id)
-            ids.move(fromOffsets: source, toOffset: destination)
-            let members = Set(ids)
-            var iterator = ids.makeIterator()
-            let full = list.reminders.map { r -> String in
-                members.contains(r.id) ? (iterator.next() ?? r.id) : r.id
-            }
-            store.reorderReminders(in: list.id, orderedIds: full)
-        }
-    }
+
 }
 
 #Preview {

@@ -26,6 +26,17 @@ final class CourseStore: ObservableObject {
         persist()
     }
 
+    func reorderCourses(_ drop: ListRowDrop, termID: String?) {
+        guard book.currentTerm?.id == termID,
+              let courses = book.coursesForDisplay.applyingCourseDrop(drop),
+              courses != book.coursesForDisplay else { return }
+        let visible = Set(courses.map(\.id))
+        var ordered = courses.makeIterator()
+        update { book in
+            book.courses = book.courses.map { visible.contains($0.id) ? ordered.next() ?? $0 : $0 }
+        }
+    }
+
     /// Replaces the whole book (backup restore). Does not touch `updatedAt`.
     func replace(_ next: CourseBook) {
         book = next

@@ -76,6 +76,7 @@ struct TagBrowserView: View {
                             Button(role: .destructive) { deleting = tag } label: { Label("Delete Tag", systemImage: "trash").foregroundStyle(.red) }
                         }
                     } label: { Image(systemName: "ellipsis") }
+                    .tint(.primary)
                 }
             }
             .onAppear {
@@ -158,6 +159,7 @@ struct TagRemindersView: View {
                             Label("Delete Tag", systemImage: "trash").foregroundStyle(.red)
                         }
                     } label: { Image(systemName: "ellipsis") }
+                    .tint(.primary)
                 }
             }
             .sheet(isPresented: Binding(get: { editingReminder != nil }, set: { if !$0 { editingReminder = nil } })) {

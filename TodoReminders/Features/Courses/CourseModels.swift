@@ -241,7 +241,23 @@ struct Course: Identifiable, Equatable, Hashable {
     }
 }
 
+extension Array where Element == Course {
+    func applyingCourseDrop(_ drop: ListRowDrop) -> [Course]? {
+        guard var courses = drop.reordering(self, by: \.id),
+              let moving = courses.firstIndex(where: { $0.id == drop.source }),
+              let target = courses.first(where: { $0.id == drop.target }) else { return nil }
+        courses[moving].pinned = target.pinned
+        return courses
+    }
+}
+
 struct CourseBook: Equatable {
+    var coursesForDisplay: [Course] {
+        let termID = currentTerm?.id
+        let visible = courses.filter { $0.termId == nil || $0.termId == termID }
+        return visible.filter(\.pinned) + visible.filter { !$0.pinned }
+    }
+
     var bell = BellSchedule()
     var bellGenerator = BellGenerator()
     var terms: [CourseTerm] = []

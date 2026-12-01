@@ -19,6 +19,7 @@ struct QuadrantRootView: View {
         NavigationStack(path: pathBinding) {
             QuadrantOverview(onOpen: { pathBinding.wrappedValue.append($0) })
                 .appUtilityNavigation()
+                .sidebarToggleButton()
                 .navigationDestination(for: Quadrant.self) { QuadrantDetailView(quadrant: $0) }
                 .chromeAddAction(.quadrant, id: "quadrant", enabled: !store.reminderLists.isEmpty, rootOnly: true) {
                     controller.editorMode = .new(listId: nil, preset: nil)
@@ -60,6 +61,7 @@ private struct QuadrantOverview: View {
                     Divider()
                     AppUtilityMenuItems()
                 } label: { Image(systemName: "ellipsis") }
+                .tint(.primary)
                 .accessibilityLabel(Text("Matrix Options"))
             }
         }
@@ -309,7 +311,9 @@ private struct QuadrantDetailView: View {
                 Menu {
                     QuadrantOptionsMenuContent(onSelect: { selection = []; editMode = .active }, quadrants: [quadrant])
                     Button { ListPrintTools.printText(controller.printableText(rows, reminders: store, calendars: calendarStore), title: quadrant.title) } label: { Label("Print", systemImage: "printer") }
-                } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel(Text("Matrix Options"))
+                } label: { Image(systemName: "ellipsis.circle") }
+                .tint(.primary)
+                .accessibilityLabel(Text("Matrix Options"))
             }
         }
     }

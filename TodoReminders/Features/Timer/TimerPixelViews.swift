@@ -162,7 +162,7 @@ struct TimerPixelToolbarIcon: View {
 
     var body: some View {
         if isPixel {
-            PixelIcon(grid: grid, cell: 2)
+            PixelIcon(grid: grid, color: .primary, cell: 2)
         } else {
             Image(systemName: systemName)
         }

@@ -222,15 +222,23 @@ struct CalendarReminderRow: View {
 struct CalendarCountdownRow: View {
     let item: CountdownItem
 
+    /// Android CountdownCalendarCard: a rounded 18 pt card (cover photo under a scrim, or the card colour)
+    /// holding the same row as the Countdown tab; tap opens the detail.
     var body: some View {
+        let now = Date()
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         NavigationLink(value: CalendarRoute.countdown(id: item.id)) {
-            CountdownItemRow(item: item, now: Date(), height: 64)
-                .background(item.badgeColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            CountdownItemRow(item: item, now: now)
+                .background { CountdownRowBackground(item: item, ended: item.isEnded(now: now)) }
+                .clipShape(shape)
+                .contentShape(shape)
         }
         .buttonStyle(.plain)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 4)
         .listRowInsets(EdgeInsets())
         .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
         .accessibilityElement(children: .combine)
     }
 }

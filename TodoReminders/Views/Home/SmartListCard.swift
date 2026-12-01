@@ -1,6 +1,27 @@
 import SwiftUI
 import UIKit
 
+/// Give the cards their own SwiftUI host so List doesn't use the entire grid row as the menu preview.
+struct HomeCardGridHost<Content: View>: UIViewControllerRepresentable {
+    let content: Content
+
+    func makeUIViewController(context: Context) -> UIHostingController<Content> {
+        let controller = UIHostingController(rootView: content)
+        controller.safeAreaRegions = []
+        controller.view.backgroundColor = .clear
+        return controller
+    }
+
+    func updateUIViewController(_ controller: UIHostingController<Content>, context: Context) {
+        controller.rootView = content
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiViewController controller: UIHostingController<Content>, context: Context) -> CGSize? {
+        guard let width = proposal.width, width.isFinite else { return nil }
+        return controller.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
+    }
+}
+
 /// Matches SmartCardContent and smartCardGradientForColor on Android.
 struct HomeCardGradient: View {
     let colors: [Color]
@@ -102,7 +123,9 @@ struct SmartListCard: View {
             .frame(height: 80)
             .foregroundStyle(.white)
             .background { HomeCardGradient(colors: kind.cardColors) }
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(HomeCardPressStyle(pixel: isPixel))
         .accessibilityElement(children: .ignore)

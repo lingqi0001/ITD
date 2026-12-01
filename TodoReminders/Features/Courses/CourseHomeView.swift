@@ -20,6 +20,7 @@ struct CourseNavigator: View {
         NavigationStack(path: $path) {
             CourseHomeView(path: $path)
                 .appUtilityNavigation()
+                .sidebarToggleButton(enabled: !inSheet)
                 .toolbar {
                     if inSheet {
                         ToolbarItem(placement: .topBarLeading) {
@@ -29,8 +30,10 @@ struct CourseNavigator: View {
                     }
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         Button { path.append(.settings) } label: { Image(systemName: "gearshape") }
+                            .tint(.primary)
                             .accessibilityLabel(Text("Settings"))
                         Button { path.append(.edit(courseId: nil)) } label: { Image(systemName: "plus") }
+                            .tint(.accentColor)
                             .accessibilityLabel(Text("New Course"))
                     }
                 }
@@ -94,6 +97,7 @@ struct CourseHomeView: View {
     @State private var week = 1
     @State private var pendingDelete: Course?
     @State private var shownTermId: String?
+    @StateObject private var courseReorder = ListRowReorder()
 
     var body: some View {
         let book = courseStore.book
@@ -101,11 +105,11 @@ struct CourseHomeView: View {
         let today = CourseDay.today
         let todayWeek = term.map { min(max($0.weekOf(today), 1), $0.weekCount) } ?? 1
         let weekCount = term?.weekCount ?? 1
-        let courses = book.courses
-            .filter { $0.termId == nil || $0.termId == term?.id }
-            .enumerated()
-            .sorted { a, b in a.element.pinned != b.element.pinned ? a.element.pinned : a.offset < b.offset }
-            .map(\.element)
+        let currentCourses = book.coursesForDisplay
+        let courses = courseReorder.landing.flatMap { currentCourses.applyingCourseDrop($0) } ?? currentCourses
+        let dragActions = ListRowDragActions { drop in
+            courseStore.reorderCourses(drop, termID: term?.id)
+        }
         List {
             Section {
                 header(term: term, todayWeek: todayWeek, weekCount: weekCount)
@@ -130,6 +134,8 @@ struct CourseHomeView: View {
                 Section("Courses") {
                     ForEach(courses) { course in
                         courseRow(course, book: book)
+                            .listRowDrag(courseReorder, id: course.id, actions: dragActions)
+                            .opacity(courseReorder.source == course.id ? 0 : 1)
                     }
                 }
             }
@@ -498,9 +504,11 @@ struct TimetableGrid: View {
         LongPressGesture(minimumDuration: 0.4)
             .sequenced(before: DragGesture(minimumDistance: 0))
             .onChanged { value in
-                guard case .second(true, let drag) = value, periods > 0 else { return }
-                let location = drag?.location ?? .zero
-                let start = drag?.startLocation ?? location
+                // The long press completes before the drag reports a position; until it does the
+                // location would read (0, 0) and select the top-left cell, so wait for a real point.
+                guard case .second(true, let dragValue) = value, let drag = dragValue, periods > 0 else { return }
+                let location = drag.location
+                let start = drag.startLocation
                 let column = min(max(Int(start.x / max(colWidth, 1)), 0), 6)
                 let a = min(max(Int(start.y / Self.rowHeight), 0), periods - 1) + 1
                 let b = min(max(Int(location.y / Self.rowHeight), 0), periods - 1) + 1

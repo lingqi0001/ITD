@@ -65,8 +65,7 @@ enum HomeRoute: Hashable {
     case group(String)
 }
 
-/// App sections in the system TabView (Liquid Glass tab bar on iOS 26). Each root view owns its
-/// own NavigationStack; the round "+" floats above the tab bar (see AppChrome).
+/// The TabView retains the section stacks while compact glass and Pixel skins supply the bar.
 struct RootTabView: View {
     @EnvironmentObject private var store: ReminderStore
     @EnvironmentObject private var timerStore: TimerStore
@@ -86,6 +85,7 @@ struct RootTabView: View {
     @State private var showTimerSkin = false
     @State private var courseRoute: CourseRoute?
     @State private var moreExpanded = false
+    @ScaledMetric(relativeTo: .headline) private var moreHeaderHeight = GlassTabNavigation.defaultHeaderHeight
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.appSkin) private var skin
 
@@ -109,36 +109,15 @@ struct RootTabView: View {
     }
 
     var body: some View {
-        TabView(selection: selection) {
-            ForEach(tabs) { tab in
-                tabContent(tab)
-                    .chromeSuppressed(tab, "utility-page", chrome.tab == tab && utility != nil)
-                    .environment(\.appUtilityDestination, Binding(
-                        get: { chrome.tab == tab ? utility : nil },
-                        set: { if chrome.tab == tab { utility = $0 } }
-                    ))
-                    .chromeAddButton(for: tab)
-                    .tabItem { Label(tab.title, systemImage: tab.symbol) }
-                    .tag(tab)
+        HStack(spacing: 0) {
+            if sizeClass == .regular && chrome.sidebarExpanded {
+                AppSidebar(tabs: tabs)
+                    .frame(width: 280)
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+                Divider()
             }
+            tabView
         }
-        .toolbar(sizeClass == .compact || skin == .pixel ? .hidden : .visible, for: .tabBar)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if (sizeClass == .compact || skin == .pixel) && !navigationBarHidden {
-                Group {
-                    if skin == .pixel {
-                        PixelTabNavigation(tabs: tabs, selected: chrome.tab, moreExpanded: $moreExpanded,
-                                           onSelect: { chrome.select($0) }, onEdit: { utility = .settings })
-                    } else {
-                        compactNavigation
-                    }
-                }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 6)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-        .animation(.easeInOut(duration: 0.22), value: navigationBarHidden)
         .tint(chrome.tab == .timer ? chrome.navTint[.timer] : nil)
         .environmentObject(chrome)
         .environment(\.appChrome, chrome)
@@ -164,96 +143,98 @@ struct RootTabView: View {
         }
         .preferredColorScheme(appearance == "light" ? .light : (appearance == "dark" ? .dark : nil))
         .onChange(of: tabs) { _, shown in
+            if shown.count <= 4 { moreExpanded = false }
             if !shown.contains(chrome.tab) { chrome.tab = shown.first ?? .reminders }
             if let startup = AppTab(rawValue: startupTab), !shown.contains(startup) {
                 startupTab = (shown.first ?? .reminders).rawValue
             }
         }
+        .onChange(of: bottomBarHidden) { _, hidden in
+            if hidden { moreExpanded = false }
+        }
+        .onChange(of: sizeClass) { _, _ in moreExpanded = false }
+        .onChange(of: skin) { _, _ in moreExpanded = false }
         .sheet(isPresented: $showTimerSkin) { TimerSkinSheet() }
         .sheet(item: $courseRoute) { route in
             CourseNavigator(initial: route, inSheet: true)
         }
     }
 
-    private var navigationBarHidden: Bool {
+    private var tabView: some View {
+        TabView(selection: selection) {
+            ForEach(tabs) { tab in
+                tabContent(tab)
+                    .chromeSuppressed(tab, "utility-page", chrome.tab == tab && utility != nil)
+                    .environment(\.appUtilityDestination, Binding(
+                        get: { chrome.tab == tab ? utility : nil },
+                        set: { if chrome.tab == tab { utility = $0 } }
+                    ))
+                    .chromeAddButton(for: tab)
+                    .safeAreaPadding(.bottom, glassTabBarReserve(for: tab))
+                    .toolbar(usesCustomTabBar || isIntervalPreview(tab) ? .hidden : .automatic, for: .tabBar)
+                    .tabItem { Label(tab.title, systemImage: tab.symbol) }
+                    .tag(tab)
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if skin == .pixel && !bottomBarHidden {
+                PixelTabNavigation(tabs: tabs, selected: chrome.tab, moreExpanded: $moreExpanded,
+                                   onSelect: { chrome.select($0) }, onEdit: { utility = .settings })
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 6)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .overlay {
+            GeometryReader { geometry in
+                // Read the device inset after excluding the keyboard from this overlay.
+                let bottomGap = max(6, geometry.safeAreaInsets.bottom - 12)
+                Color.clear
+                    .allowsHitTesting(false)
+                    .overlay(alignment: .bottom) {
+                        if showsGlassTabBar {
+                            GlassTabNavigation(tabs: tabs, selected: chrome.tab, tint: chrome.navTint,
+                                               moreExpanded: $moreExpanded, headerHeight: moreHeaderHeight,
+                                               onSelect: { chrome.select($0) },
+                                               onEdit: { utility = .settings })
+                                .padding(.horizontal, 16)
+                                .padding(.bottom, bottomGap)
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                        }
+                    }
+                    .ignoresSafeArea(.container, edges: .bottom)
+            }
+            .ignoresSafeArea(.keyboard, edges: .bottom)
+            .allowsHitTesting(showsGlassTabBar)
+        }
+        .animation(.easeInOut(duration: 0.22), value: bottomBarHidden)
+    }
+
+    private var usesCustomTabBar: Bool {
+        sizeClass == .compact || skin == .pixel
+    }
+
+    private var showsGlassTabBar: Bool {
+        usesCustomTabBar && skin != .pixel && !bottomBarHidden
+    }
+
+    private func glassTabBarReserve(for tab: AppTab) -> CGFloat {
+        guard showsGlassTabBar else { return 0 }
+        return GlassTabNavigation.height(expanded: tab == .timer && moreExpanded && tabs.count > 4,
+                                         headerHeight: moreHeaderHeight)
+    }
+
+    /// Page transitions can hide the floating bottom bar without changing system toolbar visibility.
+    private var bottomBarHidden: Bool {
         (chrome.tab == .countdown && !chrome.isAtRoot(.countdown)) ||
+        isIntervalPreview(chrome.tab) ||
         !(chrome.suppressed[chrome.tab] ?? []).isDisjoint(with: [
             "timer-fullscreen", "home-search", "calendar-search", "countdown-search", "timer-search"
         ])
     }
 
-    private var compactNavigation: some View {
-        let primary = Array(tabs.prefix(4))
-        let extra = Array(tabs.dropFirst(4))
-        return VStack(spacing: 12) {
-            if moreExpanded && !extra.isEmpty {
-                HStack {
-                    Text("More").font(.headline)
-                    Spacer()
-                    Button("Edit") {
-                        withAnimation(.snappy) { moreExpanded = false }
-                        utility = .settings
-                    }
-                }
-                .padding(.horizontal, 14)
-                HStack(spacing: 0) {
-                    ForEach(extra) { tab in navigationItem(tab) }
-                    ForEach(0..<max(0, 5 - extra.count), id: \.self) { _ in
-                        Color.clear.frame(maxWidth: .infinity).frame(height: 52)
-                    }
-                }
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-            HStack(spacing: 0) {
-                ForEach(extra.isEmpty ? tabs : primary) { tab in navigationItem(tab) }
-                if !extra.isEmpty {
-                    Button {
-                        withAnimation(.spring(response: 0.38, dampingFraction: 0.84)) {
-                            moreExpanded.toggle()
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: 21, weight: .semibold))
-                            .foregroundStyle(extra.contains(chrome.tab) ? (chrome.navTint[chrome.tab] ?? Color.accentColor) : Color.primary)
-                            .frame(maxWidth: .infinity).frame(height: 52)
-                            .background {
-                                if extra.contains(chrome.tab) {
-                                    Capsule().fill(Color.primary.opacity(0.09)).padding(.horizontal, 3)
-                                }
-                            }
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text("More"))
-                    .accessibilityAddTraits(moreExpanded ? .isSelected : [])
-                }
-            }
-        }
-        .padding(8)
-        .navigationGlass()
-    }
-
-    private func navigationItem(_ tab: AppTab) -> some View {
-        Button {
-            withAnimation(.spring(response: 0.38, dampingFraction: 0.84)) {
-                chrome.select(tab)
-                moreExpanded = false
-            }
-        } label: {
-            Image(systemName: tab.symbol)
-                .font(.system(size: 21, weight: .semibold))
-                .foregroundStyle(chrome.tab == tab ? (chrome.navTint[tab] ?? Color.accentColor) : Color.primary)
-                .frame(maxWidth: .infinity).frame(height: 52)
-                .background {
-                    if chrome.tab == tab {
-                        Capsule().fill(Color.primary.opacity(0.09)).padding(.horizontal, 3)
-                    }
-                }
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text(tab.title))
-        .accessibilityAddTraits(chrome.tab == tab ? .isSelected : [])
+    private func isIntervalPreview(_ tab: AppTab) -> Bool {
+        tab == .timer && !chrome.isAtRoot(.timer)
     }
 
     @ViewBuilder
@@ -273,17 +254,6 @@ struct RootTabView: View {
         case "en": Locale(identifier: "en")
         case "zh": Locale(identifier: "zh-Hans")
         default: .current
-        }
-    }
-}
-
-private extension View {
-    @ViewBuilder
-    func navigationGlass() -> some View {
-        if #available(iOS 26.0, *) {
-            self.glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 32))
-        } else {
-            self.background(.regularMaterial, in: RoundedRectangle(cornerRadius: 32))
         }
     }
 }

@@ -50,6 +50,10 @@ final class AppChrome: ObservableObject {
     }
 
     @Published var tab: AppTab = .reminders
+    /// Android adaptiveNavigation.sidebarExpanded: the tablet sidebar, remembered between launches.
+    @Published var sidebarExpanded: Bool = UserDefaults.standard.bool(forKey: "app.sidebarExpanded") {
+        didSet { UserDefaults.standard.set(sidebarExpanded, forKey: "app.sidebarExpanded") }
+    }
     @Published private(set) var depth: [AppTab: Int] = [:]
     @Published private(set) var actions: [AppTab: [AddAction]] = [:]
     @Published private(set) var suppressed: [AppTab: Set<String>] = [:]
@@ -152,6 +156,7 @@ private struct ChromeAddModifier: ViewModifier {
             .onChange(of: enabled) { _, _ in sync() }
             .onChange(of: tint) { _, _ in sync() }
             .onChange(of: iconTint) { _, _ in sync() }
+            .onChange(of: label) { _, _ in sync() }
     }
 
     private func sync() {
@@ -346,5 +351,90 @@ struct ChromePressStyle: ButtonStyle {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.9 : 1)
             .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+    }
+}
+
+// MARK: - Tablet sidebar (Android sidebar-toggle header action + GlasmioAdaptiveNavigation sidebar)
+
+extension Notification.Name {
+    /// Posted by the sidebar to open a list / smart list on the Reminders tab.
+    static let openHomeRoute = Notification.Name("app.openHomeRoute")
+}
+
+private struct SidebarToggleModifier: ViewModifier {
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.appChrome) private var chrome
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        content.toolbar {
+            if enabled && sizeClass == .regular {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        withAnimation(.snappy) { chrome?.sidebarExpanded.toggle() }
+                    } label: { Image(systemName: "sidebar.left") }
+                        .accessibilityLabel("Show Sidebar")
+                }
+            }
+        }
+    }
+}
+
+extension View {
+    /// The wide-layout sidebar toggle in the leading toolbar slot of a tab's root page.
+    func sidebarToggleButton(enabled: Bool = true) -> some View {
+        modifier(SidebarToggleModifier(enabled: enabled))
+    }
+}
+
+/// Persistent tablet sidebar: the app sections, then the reminder smart lists and lists.
+struct AppSidebar: View {
+    @EnvironmentObject private var chrome: AppChrome
+    @EnvironmentObject private var store: ReminderStore
+    let tabs: [AppTab]
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(tabs) { tab in
+                    Button { chrome.select(tab) } label: {
+                        Label(tab.title, systemImage: tab.symbol)
+                            .foregroundStyle(chrome.tab == tab ? Color.accentColor : Color.primary)
+                    }
+                    .listRowBackground(chrome.tab == tab ? Color.primary.opacity(0.08) : Color.clear)
+                }
+            }
+            if tabs.contains(.reminders) {
+                reminderLists
+            }
+        }
+        .listStyle(.sidebar)
+    }
+
+    @ViewBuilder
+    private var reminderLists: some View {
+        Section("Smart Lists") {
+            ForEach(store.orderedSmartLists.filter { store.isSmartListVisible($0) }) { kind in
+                Button { open(.smart(kind)) } label: {
+                    HStack(spacing: 12) {
+                        SmartListIcon(kind: kind)
+                        Text(LocalizedStringKey(kind.englishTitle)).foregroundStyle(.primary)
+                        Spacer()
+                        if kind.showsCount { Text(store.count(for: kind), format: .number).foregroundStyle(.secondary) }
+                    }
+                }
+            }
+        }
+        Section("My Lists") {
+            ForEach(store.lists.filter { !$0.isGroup }) { list in
+                Button { open(.list(list.id)) } label: { HomeListRow(list: list) }
+            }
+        }
+    }
+
+    private func open(_ route: HomeRoute) {
+        if chrome.tab != .reminders { chrome.select(.reminders) }
+        // Let the Reminders tab come on screen before it receives the route.
+        DispatchQueue.main.async { NotificationCenter.default.post(name: .openHomeRoute, object: route) }
     }
 }

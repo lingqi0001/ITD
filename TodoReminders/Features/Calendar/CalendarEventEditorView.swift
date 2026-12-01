@@ -520,7 +520,7 @@ struct CalendarEventDetailView: View {
         .toolbar {
             if !readOnly {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Edit") { sheet = .editEvent(id: event.id) }
+                    Button("Edit") { sheet = .editEvent(id: event.id) }.tint(.primary)
                 }
                 #if compiler(>=6.2)
                 if #available(iOS 26.0, *) {
@@ -538,6 +538,7 @@ struct CalendarEventDetailView: View {
                 } label: {
                     Image(systemName: "square.and.arrow.up")
                 }
+                .tint(.primary)
                 .accessibilityLabel(Text("Share and Timer"))
             }
         }

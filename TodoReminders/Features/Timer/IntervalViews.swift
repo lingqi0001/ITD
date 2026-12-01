@@ -197,6 +197,7 @@ struct IntervalTimelineBar: View {
 struct IntervalDetailView: View {
     @EnvironmentObject private var store: TimerStore
     @Environment(\.dismiss) private var dismiss
+    @State private var cardSize: CGSize = .zero
     let sequenceId: String
     let onEdit: (IntervalSequence) -> Void
 
@@ -210,6 +211,19 @@ struct IntervalDetailView: View {
 
     /// Android IntervalDetailScreen: the same lifted portrait card as a countdown, with the cover photo
     /// (or the colour gradient and big icon), a Start pill, the total and the timeline bar.
+    /// Android: with a cover photo the bar takes its colours from the photo instead of the fixed blue/green set.
+    private func timelineColors(cover: UIImage?, textColor: Color) -> (IntervalKind) -> Color {
+        guard let dom = cover?.dominantCoverColor else { return { $0.color } }
+        return { kind in
+            switch kind {
+            case .focus: dom
+            case .warmup: CountdownPalette.mix(dom, textColor, 0.45)
+            case .rest: textColor.opacity(0.55)
+            case .cooldown: textColor.opacity(0.35)
+            }
+        }
+    }
+
     private func content(_ seq: IntervalSequence) -> some View {
         let timeline = seq.timeline()
         let total = timeline.totalSeconds
@@ -224,10 +238,7 @@ struct IntervalDetailView: View {
             return textColor == .white ? .white : .black
         }()
         let shape = RoundedRectangle(cornerRadius: 30, style: .continuous)
-        return ZStack {
-            CountdownDetailBackdrop(argb: argb, cover: cover)
-                .ignoresSafeArea()
-            ZStack(alignment: .bottom) {
+        let card = ZStack(alignment: .bottom) {
                 if let cover {
                     CountdownPhotoCardBackground(image: cover, tint: gradient[2])
                 } else {
@@ -280,7 +291,7 @@ struct IntervalDetailView: View {
                             .lineLimit(2)
                             .padding(.top, 10)
                     }
-                    IntervalTimelineBar(segments: timeline, height: 10)
+                    IntervalTimelineBar(segments: timeline, height: 10, colorOf: timelineColors(cover: cover, textColor: textColor))
                         .padding(.horizontal, 6)
                         .padding(.top, 14)
                 }
@@ -289,6 +300,11 @@ struct IntervalDetailView: View {
                 .padding(.bottom, 30)
             }
             .clipShape(shape)
+        return ZStack {
+            CountdownDetailBackdrop(argb: argb, cover: cover)
+                .ignoresSafeArea()
+            card
+                .measurePreviewCard($cardSize)
             .shadow(color: gradient[0].opacity(0.7), radius: 30)
             .padding(.horizontal, 16)
             .padding(.top, 8)
@@ -298,12 +314,12 @@ struct IntervalDetailView: View {
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
-        .toolbarColorScheme(.dark, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                ShareLink(item: seq.shareText) {
+                PreviewCardShareButton(size: cardSize) { card } label: {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
+                .tint(.primary)
             }
             #if compiler(>=6.2)
             if #available(iOS 26.0, *) {
@@ -311,7 +327,7 @@ struct IntervalDetailView: View {
             }
             #endif
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Edit") { onEdit(seq) }
+                Button("Edit") { onEdit(seq) }.tint(.primary)
             }
         }
     }

@@ -168,6 +168,8 @@ struct PixelCountdownList: View {
     let sections: [PixelCountdownSection]
     let columns: Int
     let now: Date
+    @ObservedObject var reorder: ListRowReorder
+    let dragActions: (String) -> ListRowDragActions?
     @PixelTheme private var px
     @Environment(\.displayScale) private var scale
 
@@ -230,6 +232,8 @@ struct PixelCountdownList: View {
     private func rowView(_ e: PixelCountdownEntry, height: CGFloat, top: Bool) -> some View {
         PixelCountdownRow(item: e.item, now: now, ended: e.ended, hidden: e.hidden,
                           height: height, showTopRule: top, action: e.open)
+            .listRowDrag(reorder, id: e.id, actions: dragActions(e.id))
+            .opacity(reorder.source == e.id ? 0 : 1)
             .contextMenu { e.menu }
     }
 }

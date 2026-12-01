@@ -331,6 +331,19 @@ final class CountdownStore: ObservableObject {
         persist()
     }
 
+    /// Reorder a local countdown and adopt the destination row's pinned state in one write.
+    func moveActiveCountdown(_ id: String, beside target: String, after: Bool) {
+        guard id != target, let source = items.firstIndex(where: { $0.id == id }),
+              let destination = items.firstIndex(where: { $0.id == target }) else { return }
+        var updated = items
+        var moving = updated.remove(at: source)
+        let targetIndex = destination - (source < destination ? 1 : 0)
+        moving.pinned = updated[targetIndex].pinned
+        updated.insert(moving, at: targetIndex + (after ? 1 : 0))
+        items = updated
+        persist()
+    }
+
     func toggleHidden(id: String) {
         if hiddenIds.contains(id) { hiddenIds.remove(id) } else { hiddenIds.insert(id) }
         saveSet(hiddenIds, Keys.hidden)
