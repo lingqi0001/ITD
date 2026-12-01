@@ -56,13 +56,6 @@ struct TimerSkinSheet: View {
                         .padding(.top, 12)
                         .transition(.opacity.combined(with: .move(edge: .top)))
                     }
-                    if store.style == .classic {
-                        Toggle("Animated Glow", isOn: $store.glowAnimated)
-                            .padding(.horizontal, 16).padding(.vertical, 10)
-                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(cardColor))
-                            .padding(.top, 24)
-                            .transition(.opacity)
-                    }
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)

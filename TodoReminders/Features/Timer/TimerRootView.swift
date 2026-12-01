@@ -543,7 +543,7 @@ private struct CountdownPage: View {
             dialSize: dialSize, availableWidth: width, phase: store.phase,
             progress: store.countdownProgress, runGeneration: store.runGeneration,
             restartedFromDone: store.restartedFromDone, remainingMs: store.remainingMs,
-            configuredSeconds: store.configuredSeconds, animated: store.activeGlowAnimated,
+            configuredSeconds: store.configuredSeconds, animated: false,
             seconds: store.shownSeconds, palette: palette, pageColor: pageColor, dark: dark
         )
         TimerFaceView(style: store.activeStyle, ctx: ctx, model: store.model,
@@ -593,9 +593,36 @@ private struct StopwatchPage: View {
 
     var body: some View {
         TimerStage(mode: .stopwatch, fullscreen: fullscreen, dial: dial) {
-            EmptyView()
+            lapsList
         } controls: {
             controls
+        }
+    }
+
+    @ViewBuilder private var lapsList: some View {
+        let splits = store.stopwatch.lapSplits
+        if !store.stopwatch.laps.isEmpty && !splits.isEmpty {
+            ScrollView {
+                LazyVStack(spacing: 6) {
+                    ForEach(Array(splits.enumerated()), id: \.offset) { idx, split in
+                        HStack {
+                            Text("Lap \(splits.count - idx)")
+                                .font(.subheadline.weight(idx == 0 ? .semibold : .regular))
+                                .foregroundStyle(idx == 0 ? palette.accent : .primary)
+                            Spacer()
+                            Text(TimerFormat.stopwatchMain(split) + TimerFormat.stopwatchFraction(split))
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(idx == 0 ? palette.accent : .secondary)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 4)
+                    }
+                }
+                .padding(.vertical, 6)
+            }
+            .frame(maxHeight: 112)
+            .background(Color.primary.opacity(dark ? 0.08 : 0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .padding(.horizontal, 24)
         }
     }
 
@@ -606,16 +633,18 @@ private struct StopwatchPage: View {
             .frame(width: width, height: height)
     }
 
-    /// Android: Start / Pause / Resume plus a round Stop that resets.
+    /// Android: Start / Pause / Resume plus Lap while running or Reset when paused.
     private var controls: some View {
         let sw = store.stopwatch
         let (icon, label): (String, String) = sw.running ? ("pause.fill", String(localized: "Pause"))
             : (sw.elapsedMs > 0 ? ("play.fill", String(localized: "Resume")) : ("play.fill", String(localized: "Start")))
+        let trailingIcon = sw.running ? "flag.fill" : "stop.fill"
+        let trailingLabel = sw.running ? String(localized: "Lap") : String(localized: "Reset")
         return TimerButtons(accent: palette.accent, icon: icon, label: label, onPrimary: {
             store.stopwatchToggle(); TimerHaptics.tap()
         }, trailing: {
-            TimerIconButton(icon: "stop.fill", label: "Reset", enabled: sw.running || sw.elapsedMs > 0) {
-                store.stopwatchReset(); TimerHaptics.tap()
+            TimerIconButton(icon: trailingIcon, label: trailingLabel, enabled: sw.running || sw.elapsedMs > 0) {
+                store.stopwatchLapOrReset(); TimerHaptics.tap()
             }
         })
     }
@@ -1133,7 +1162,6 @@ private struct TimerPresetSkinPicker: View {
                         } else {
                             draft.dialStyleId = store.style.rawValue
                             draft.paletteId = store.paletteId
-                            draft.glowAnimated = store.glowAnimated
                         }
                     }
                 ))
@@ -1166,12 +1194,6 @@ private struct TimerPresetSkinPicker: View {
                     }
                     .pickerStyle(.inline)
                     .labelsHidden()
-                    if (draft.dialStyleId.flatMap(TimerDialStyle.init(rawValue:)) ?? store.style) == .classic {
-                        Toggle("Animated Glow", isOn: Binding(
-                            get: { draft.glowAnimated ?? store.glowAnimated },
-                            set: { draft.glowAnimated = $0 }
-                        ))
-                    }
                 }
             }
         }

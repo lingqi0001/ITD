@@ -47,7 +47,7 @@ struct ClassicTimerFace: View {
                 setup: setup, restAngle: model.restAngle, dragging: dragging, coarse: model.coarse,
                 runGeneration: ctx.runGeneration, restartedFromDone: ctx.restartedFromDone,
                 configuredSeconds: ctx.configuredSeconds, remainingMs: ctx.remainingMs,
-                active: ctx.animated && !setup, progress: ctx.progress
+                progress: ctx.progress
             ))
             let speed = model.speed
             ZStack {
@@ -62,10 +62,6 @@ struct ClassicTimerFace: View {
                 readout(size: size, textColor: textColor, setup: setup)
             }
             .frame(width: size, height: size)
-            // Dial, ring, glow and digits are one soft body: it breathes, squashes and drifts like a jellyfish bell.
-            .scaleEffect(x: f.scaleX, y: f.scaleY)
-            .rotationEffect(.degrees(f.rotation))
-            .offset(x: CGFloat(f.translateX) * size, y: CGFloat(f.translateY) * size)
         }
         .frame(width: size, height: size)
         .contentShape(Rectangle())
@@ -372,7 +368,6 @@ final class ClassicDialAnimator {
         var restartedFromDone: Bool
         var configuredSeconds: Int
         var remainingMs: Int64
-        var active: Bool
         var progress: Double
     }
 
@@ -382,12 +377,6 @@ final class ClassicDialAnimator {
         var coarseMix: Double
         var t1: Double
         var t2: Double
-        var scaleX: Double = 1
-        var scaleY: Double = 1
-        var rotation: Double = 0
-        /// Fractions of the dial size.
-        var translateX: Double = 0
-        var translateY: Double = 0
     }
 
     private struct RunKey: Equatable { var generation: Int; var setup: Bool }
@@ -404,12 +393,7 @@ final class ClassicDialAnimator {
     private var startAngle: Double = 0
     private var startTransition: Double = 1
     private var transitionMs: Double = 1000
-    private var amp: Double = 0
-    private var ampFrom: Double = 0
-    private var ampTarget: Double = 0
-    private var ampStart: TimeInterval = 0
-    private var ampDuration: TimeInterval = 0.6
-    private var clockSec: Double = 1.6
+    private static let staticClockSec: Double = 1.6
 
     static func shortest(_ delta: Double) -> Double {
         ((delta.truncatingRemainder(dividingBy: 360) + 540).truncatingRemainder(dividingBy: 360)) - 180
@@ -433,10 +417,6 @@ final class ClassicDialAnimator {
             lag = hand
             lastTime = now
             coarseMix = i.coarse ? 1 : 0
-            // animate*AsState starts at its first target.
-            amp = i.active ? 1 : 0
-            ampFrom = amp
-            ampTarget = amp
         }
         let dt = min(max(now - lastTime, 0), 0.1)
         lastTime = now
@@ -471,43 +451,14 @@ final class ClassicDialAnimator {
 
         Self.spring(&coarseMix, &coarseVel, target: i.coarse ? 1 : 0, damping: 0.8, stiffness: 260, dt: dt)
 
-        // Amplitude of the jelly motion eases in after a short pause, and back out on stop.
-        let ampGoal: Double = i.active ? 1 : 0
-        if ampGoal != ampTarget {
-            ampFrom = amp
-            ampTarget = ampGoal
-            ampStart = now + (i.active ? 0.45 : 0)
-            ampDuration = i.active ? 1.3 : 0.6
-        }
-        if amp != ampTarget {
-            if now >= ampStart {
-                let p = min((now - ampStart) / ampDuration, 1)
-                amp = ampFrom + (ampTarget - ampFrom) * Self.fastOutSlowIn(p)
-                if p >= 1 { amp = ampTarget }
-            }
-        }
-        clockSec += dt * amp
-
         let displayedHand: Double
         if i.setup { displayedHand = hand }
         else if startTransition < 0.4 { displayedHand = startAngle * (1 - startTransition / 0.4) }
         else { displayedHand = i.progress * 360 * ((startTransition - 0.4) / 0.6) }
 
-        let t1 = (clockSec / 9).truncatingRemainder(dividingBy: 1)
-        let t2 = (clockSec / 14).truncatingRemainder(dividingBy: 1)
-        var f = Frame(hand: displayedHand, lag: lag, coarseMix: min(max(coarseMix, -0.2), 1.2), t1: t1, t2: t2)
-        if amp > 0 {
-            let tau = 2 * Double.pi
-            let a1 = t1 * tau, a2 = t2 * tau
-            let squash = 0.040 * sin(a1) * amp
-            let breathe = 0.016 * sin(2 * a1 + 1) * amp
-            f.scaleX = 1 + squash + breathe
-            f.scaleY = 1 - squash + breathe
-            f.rotation = 5 * sin(a2) * amp
-            f.translateX = 0.012 * sin(a2 + 0.6) * amp
-            f.translateY = 0.016 * sin(a1 + 2) * amp
-        }
-        return f
+        let t1 = (Self.staticClockSec / 9).truncatingRemainder(dividingBy: 1)
+        let t2 = (Self.staticClockSec / 14).truncatingRemainder(dividingBy: 1)
+        return Frame(hand: displayedHand, lag: lag, coarseMix: min(max(coarseMix, -0.2), 1.2), t1: t1, t2: t2)
     }
 
     /// Damped spring with Compose semantics (unit mass, dampingRatio, stiffness).

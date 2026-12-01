@@ -49,16 +49,22 @@ struct TagBrowserView: View {
                             }
                         }
                     }
+                    .listRowSeparator(.hidden)
                     Text(LocalizedStringKey(selectedTags.isEmpty ? "Show reminders that have any tag." : "Show reminders that match all selected tags."))
                         .font(.footnote).foregroundStyle(.secondary)
-                }.listRowBackground(Color.clear)
+                }
+                .listRowBackground(Color.clear)
                 Section {
                     ForEach(matchingReminders) { ref in
                         ReminderRow(ref: ref, showListName: true) { selectedReminder = ref.reminder.id }
                             .reminderRowActions(ref, leading: .none) { selectedReminder = ref.reminder.id }
+                            .listRowBackground(Color.clear)
                     }
                 }
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(ListPixelPageBackground())
             .overlay {
                 if tags.isEmpty { ContentUnavailableView("No Tags", systemImage: "number", description: Text("Tags added to reminders appear here.")) }
             }
@@ -138,8 +144,12 @@ struct TagRemindersView: View {
                 ForEach(store.reminders(tag: tag).filter { showCompleted || !$0.reminder.completed }) { ref in
                     ReminderRow(ref: ref, showListName: true) { editingReminder = ref.reminder.id }
                         .reminderRowActions(ref, leading: .none) { editingReminder = ref.reminder.id }
+                        .listRowBackground(Color.clear)
                 }
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(ListPixelPageBackground())
             .navigationTitle("#" + tag)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

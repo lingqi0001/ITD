@@ -31,7 +31,10 @@ private struct TimerLinkHeaderContent: View {
     @State private var sourceLink: TimerLink?
     @State private var logLink: TimerLink?
     @State private var dropTargeted = false
+    @State private var replaceTargeted = false
+    @State private var addTargeted = false
     @State private var pendingDrop: TimerLink?
+    @ObservedObject private var crossDrag = CrossScreenDrag.shared
     @Environment(\.isPixel) private var isPixel
     @PixelTheme private var px
 
@@ -67,7 +70,10 @@ private struct TimerLinkHeaderContent: View {
     var body: some View {
         let current = toast
         ZStack {
-            if let current {
+            if let dragLink = crossDrag.active?.timerLink {
+                crossDragDropRow(for: dragLink)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            } else if let current {
                 toastView(current)
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
             } else {
@@ -79,6 +85,7 @@ private struct TimerLinkHeaderContent: View {
         .padding(.horizontal, 16)
         .padding(.bottom, 10)
         .animation(.easeInOut(duration: 0.2), value: current?.key)
+        .animation(.snappy(duration: 0.22), value: crossDrag.active?.id)
         .task(id: current?.key) { await autoDismiss(current) }
         .sheet(item: $picker) { request in
             TimerLinkPickerSheet(mode: mode, current: request.target, adding: request.adding)
@@ -353,6 +360,90 @@ private struct TimerLinkHeaderContent: View {
         case 1: store.replaceLink(mode, target: linked[0], replacement: link)
         default: pendingDrop = link
         }
+    }
+
+    private func handleAddDrop(_ link: TimerLink) {
+        if !links.contains(where: { $0.sameTarget(link) }) {
+            store.addLink(mode, link)
+        }
+    }
+
+    /// Prominent drop capsules revealed while dragging a reminder or event across the app (Android TimerLinkUi).
+    @ViewBuilder
+    private func crossDragDropRow(for fallbackLink: TimerLink) -> some View {
+        if links.isEmpty {
+            dropCapsule(
+                title: String(localized: "Drop to Link"),
+                hovered: $replaceTargeted,
+                fallback: fallbackLink,
+                action: handleDrop
+            )
+        } else {
+            HStack(spacing: 8) {
+                dropCapsule(
+                    title: String(localized: "Change Link"),
+                    hovered: $replaceTargeted,
+                    fallback: fallbackLink,
+                    action: handleDrop
+                )
+                dropCapsule(
+                    title: String(localized: "Add Link"),
+                    hovered: $addTargeted,
+                    fallback: fallbackLink,
+                    action: handleAddDrop
+                )
+            }
+        }
+    }
+
+    private func dropCapsule(
+        title: String,
+        hovered: Binding<Bool>,
+        fallback: TimerLink,
+        action: @escaping (TimerLink) -> Void
+    ) -> some View {
+        let targeted = hovered.wrappedValue
+        return Group {
+            if isPixel {
+                PixelChromeText(title, color: px.ink, rows: 10, cell: 2, fit: true)
+                    .padding(.horizontal, 12)
+                    .frame(maxWidth: .infinity, minHeight: 56, maxHeight: 56)
+                    .background(PixelPanelBackground(style: .raised, fill: targeted ? px.panelHi : nil, shadow: true))
+            } else {
+                Text(title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .padding(.horizontal, 14)
+                    .frame(maxWidth: .infinity, minHeight: 58, maxHeight: 58)
+                    .background {
+                        if targeted { Capsule().fill(Color.accentColor.opacity(0.22)) }
+                    }
+                    .reminderGlass(cornerRadius: 29)
+            }
+        }
+        .scaleEffect(targeted ? 1.04 : 1)
+        .animation(.snappy(duration: 0.18), value: targeted)
+        .crossScreenDropTarget(
+            operation: .copy,
+            accepts: { $0.timerLink != nil },
+            onHoverChanged: { hovered.wrappedValue = $0 },
+            onDrop: { payload, _ in
+                let link = payload.timerLink ?? fallback
+                action(link)
+                hovered.wrappedValue = false
+                return true
+            }
+        )
+        .dropDestination(for: String.self) { values, _ in
+            guard let link = values.first.flatMap(TimerDropLink.read) ?? CrossScreenDrag.shared.active?.timerLink else {
+                return false
+            }
+            action(link)
+            hovered.wrappedValue = false
+            CrossScreenDrag.shared.markExternalCommit()
+            return true
+        } isTargeted: { hovered.wrappedValue = $0 }
     }
 
     // MARK: Toasts
@@ -952,5 +1043,10 @@ enum TimerDropLink {
         UIPasteboard.general.setItems([[typeId: text]], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(300)])
         return text
     }
-    static func read(_ text: String) -> TimerLink? { try? JSONDecoder().decode(TimerLink.self, from: Data(text.utf8)) }
+    static func read(_ text: String) -> TimerLink? {
+        if let direct = try? JSONDecoder().decode(TimerLink.self, from: Data(text.utf8)) {
+            return direct
+        }
+        return CrossScreenDragPayload.read(text)?.timerLink
+    }
 }

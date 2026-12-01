@@ -1,6 +1,7 @@
 import SwiftUI
 import PhotosUI
 import UIKit
+import CoreLocation
 
 /// "New Reminder" / "Details" sheet, laid out like Android's NewReminderSheet:
 ///
@@ -15,11 +16,13 @@ struct ReminderEditorView: View {
     enum Mode: Identifiable {
         case new(listId: String?, preset: SmartListKind?)
         case edit(reminderId: String)
+        case editSubtask(parentId: String, subtaskId: String)
 
         var id: String {
             switch self {
             case .new(let listId, let preset): "new-\(listId ?? "")-\(preset?.rawValue ?? "")"
             case .edit(let reminderId): "edit-\(reminderId)"
+            case .editSubtask(let parentId, let subtaskId): "edit-subtask-\(parentId)-\(subtaskId)"
             }
         }
     }
@@ -67,6 +70,11 @@ struct ReminderEditorView: View {
         return false
     }
 
+    private var isSubtask: Bool {
+        if case .editSubtask = mode { return true }
+        return false
+    }
+
     private var isDirty: Bool { draft != baseline || listId != baselineListId }
 
     private var canSave: Bool {
@@ -76,8 +84,11 @@ struct ReminderEditorView: View {
     private var selectedList: ReminderList? { store.list(id: listId) }
 
     private var reminderExists: Bool {
-        if case .edit(let id) = mode { return store.reminder(id: id) != nil }
-        return true
+        switch mode {
+        case .new: true
+        case .edit(let id): store.reminder(id: id) != nil
+        case .editSubtask(let parentId, let subtaskId): store.subtask(id: subtaskId, inParent: parentId) != nil
+        }
     }
 
     // MARK: - Body
@@ -88,11 +99,23 @@ struct ReminderEditorView: View {
                 if isNew || viewOnlyUntilEdit {
                     mainBody
                         .disabled(locked)
+                } else if isSubtask {
+                    Form {
+                        Section {
+                            TextField("Title", text: $draft.title, axis: .vertical)
+                            TextField("Notes", text: $draft.notes, axis: .vertical)
+                                .lineLimit(1...8)
+                            URLTextField(url: $draft.url)
+                        }
+                        ReminderDetailFields(draft: $draft)
+                        ReminderImagesSection(imageUris: $draft.imageUris)
+                    }
+                    .scrollDismissesKeyboard(.interactively)
                 } else {
                     ReminderDetailsPage(draft: $draft, listId: $listId, showSchedule: true)
                 }
             }
-            .navigationTitle(isNew ? Text("New Reminder") : viewOnlyUntilEdit ? Text("Edit Reminder") : Text("Details"))
+            .navigationTitle(isNew ? Text("New Reminder") : isSubtask ? Text("Subtask Details") : viewOnlyUntilEdit ? Text("Edit Reminder") : Text("Details"))
             .menusPixelPage()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -202,6 +225,23 @@ struct ReminderEditorView: View {
             listId = ref.listId
             baselineListId = ref.listId
             loaded = true
+        case .editSubtask(let parentId, let subtaskId):
+            guard let found = store.subtask(id: subtaskId, inParent: parentId) else {
+                loaded = true
+                finished = true
+                dismiss()
+                return
+            }
+            var initial = found.subtask.details ?? Reminder(id: found.subtask.id, title: found.subtask.title, completed: found.subtask.completed)
+            initial.id = found.subtask.id
+            initial.title = found.subtask.title
+            initial.completed = found.subtask.completed
+            initial.subtasks = []
+            draft = initial
+            baseline = initial
+            listId = found.listId
+            baselineListId = found.listId
+            loaded = true
         }
     }
 
@@ -222,6 +262,8 @@ struct ReminderEditorView: View {
             store.addReminder(reminder, to: listId)
         case .edit:
             store.updateReminder(reminder, in: listId)
+        case .editSubtask(let parentId, _):
+            store.updateSubtaskReminder(reminder, parentId: parentId, in: listId)
         }
         finished = true
         dismiss()
@@ -905,6 +947,7 @@ private struct ReminderFlagPrioritySection: View {
 private struct ReminderLocationSection: View {
     @Binding var draft: Reminder
     let showsHeader: Bool
+    @State private var locating = false
 
     private static let presets: [ReminderLocationPreset] = [.current, .home, .gettingIn, .gettingOut, .custom]
 
@@ -914,7 +957,28 @@ private struct ReminderLocationSection: View {
             if draft.locationEnabled {
                 presetCircles
                 if draft.locationPreset == .custom {
-                    TextField("Custom Location", text: $draft.locationName)
+                    HStack {
+                        TextField("Custom Location", text: $draft.locationName)
+                            .onChange(of: draft.locationName) { _, _ in
+                                draft.locationLatitude = nil
+                                draft.locationLongitude = nil
+                            }
+                        locateButton
+                    }
+                } else if draft.locationPreset == .current || draft.locationPreset == .home {
+                    HStack {
+                        if let lat = draft.locationLatitude, let lon = draft.locationLongitude {
+                            Text(String(format: "%.4f, %.4f", lat, lon))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text("Coordinates not resolved")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        locateButton
+                    }
                 }
                 Picker(selection: $draft.locationTrigger) {
                     ForEach(LocationTriggerType.allCases, id: \.self) { trigger in
@@ -929,8 +993,45 @@ private struct ReminderLocationSection: View {
             if showsHeader { Text("Places & People") }
         } footer: {
             if draft.locationEnabled {
-                Text("Location alerts are not yet available. This location is saved for reference.")
+                if draft.locationLatitude != nil && draft.locationLongitude != nil {
+                    Text("Geofence alert enabled for arrival or departure.")
+                } else if draft.locationPreset == .gettingIn || draft.locationPreset == .gettingOut {
+                    Text("Car-connection location alerts are saved for reference.")
+                } else {
+                    Text("Tap Locate to resolve coordinates for arrival or departure alerts.")
+                }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var locateButton: some View {
+        if locating {
+            ProgressView()
+                .controlSize(.small)
+        } else {
+            Button("Locate") {
+                Task { await resolveLocation() }
+            }
+            .font(.subheadline.weight(.medium))
+            .disabled(draft.locationPreset == .custom && draft.locationName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+    }
+
+    @MainActor
+    private func resolveLocation() async {
+        locating = true
+        defer { locating = false }
+        let coord: CLLocationCoordinate2D?
+        if draft.locationPreset == .custom {
+            let query = draft.locationName.trimmingCharacters(in: .whitespacesAndNewlines)
+            coord = query.isEmpty ? nil : await LocationAlertService.shared.geocode(address: query)
+        } else {
+            coord = await LocationAlertService.shared.requestCurrentCoordinate()
+        }
+        if let coord {
+            draft.locationLatitude = coord.latitude
+            draft.locationLongitude = coord.longitude
         }
     }
 
@@ -940,7 +1041,16 @@ private struct ReminderLocationSection: View {
                 ForEach(Self.presets, id: \.self) { preset in
                     let selected = draft.locationPreset == preset
                     Button {
-                        withAnimation(.snappy) { draft.locationPreset = preset }
+                        withAnimation(.snappy) {
+                            if draft.locationPreset != preset {
+                                draft.locationLatitude = nil
+                                draft.locationLongitude = nil
+                            }
+                            draft.locationPreset = preset
+                        }
+                        if preset == .current {
+                            Task { await resolveLocation() }
+                        }
                     } label: {
                         VStack(spacing: 6) {
                             Circle()
@@ -1015,6 +1125,13 @@ private struct ReminderLocationSection: View {
                 withAnimation {
                     draft.locationEnabled = on
                     if on && draft.locationPreset == .none { draft.locationPreset = .current }
+                    if !on {
+                        draft.locationLatitude = nil
+                        draft.locationLongitude = nil
+                    }
+                }
+                if on && draft.locationPreset == .current && draft.locationLatitude == nil {
+                    Task { await resolveLocation() }
                 }
             }
         )

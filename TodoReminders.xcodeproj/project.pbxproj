@@ -187,6 +187,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Todo;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Take photos to attach to your reminders.";
 				INFOPLIST_KEY_NSContactsUsageDescription = "Import birthdays from your contacts into Todo.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Trigger location-based reminder alerts when you arrive at or leave a place.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Todo needs access to devices on your local network to connect to calendar subscription and sync servers you choose.";
 				// Match Android's debug-only cleartext policy for local ICS/PocketBase testing.
 				INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsLocalNetworking = YES;
@@ -220,6 +221,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Todo;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Take photos to attach to your reminders.";
 				INFOPLIST_KEY_NSContactsUsageDescription = "Import birthdays from your contacts into Todo.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Trigger location-based reminder alerts when you arrive at or leave a place.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Todo needs access to devices on your local network to connect to calendar subscription and sync servers you choose.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;

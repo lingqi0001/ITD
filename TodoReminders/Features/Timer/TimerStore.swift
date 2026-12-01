@@ -13,14 +13,12 @@ final class TimerStore: ObservableObject {
     @Published var paletteId: String { didSet { defaults.set(paletteId, forKey: Keys.palette) } }
     /// The user's last custom pairing, so the "Custom" chip remembers it.
     @Published var customPaletteId: String { didSet { defaults.set(customPaletteId, forKey: Keys.customPalette) } }
-    @Published var glowAnimated: Bool { didSet { defaults.set(glowAnimated, forKey: Keys.glow) } }
     @Published var mode: TimerMode { didSet { defaults.set(mode.rawValue, forKey: Keys.mode) } }
 
     var palette: TimerPalette { TimerPalettes.palette(id: activePreset?.paletteId ?? paletteId) }
     var activeStyle: TimerDialStyle {
         activePreset?.dialStyleId.flatMap(TimerDialStyle.init(rawValue:)) ?? style
     }
-    var activeGlowAnimated: Bool { activePreset?.glowAnimated ?? glowAnimated }
 
     // MARK: Countdown
 
@@ -84,7 +82,6 @@ final class TimerStore: ObservableObject {
         static let style = "timer.style"
         static let palette = "timer.palette"
         static let customPalette = "timer.customPalette"
-        static let glow = "timer.glowAnimated"
         static let mode = "timer.mode"
         static let lastDuration = "timer.lastDuration"
         static let presets = "timer.presets"
@@ -103,7 +100,6 @@ final class TimerStore: ObservableObject {
         paletteId = d.string(forKey: Keys.palette) ?? TimerPalettes.all[0].id
         customPaletteId = d.string(forKey: Keys.customPalette)
             ?? TimerPalettes.customId(face: TimerPalettes.defaultCustomFace, accent: TimerPalettes.defaultCustomAccent)
-        glowAnimated = d.object(forKey: Keys.glow) as? Bool ?? true
         mode = d.string(forKey: Keys.mode).flatMap(TimerMode.init(rawValue:)) ?? .countdown
         let last = d.object(forKey: Keys.lastDuration) as? Int ?? 25 * 60
         let lastSeconds = min(max(last, TimerLimits.minSeconds), TimerLimits.maxSeconds)

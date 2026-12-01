@@ -1,15 +1,100 @@
 import Foundation
 import UserNotifications
+import CoreLocation
+import AudioToolbox
+
+struct UrgentAlarmItem: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let notes: String
+}
+
+/// Resolves current coordinates and geocoded custom addresses for CoreLocation geofence triggers.
+@MainActor
+final class LocationAlertService: NSObject, ObservableObject, CLLocationManagerDelegate {
+    static let shared = LocationAlertService()
+
+    @Published private(set) var authorizationStatus: CLAuthorizationStatus
+    private let manager = CLLocationManager()
+    private var locationContinuations: [CheckedContinuation<CLLocationCoordinate2D?, Never>] = []
+    private var authContinuation: CheckedContinuation<CLAuthorizationStatus, Never>?
+
+    private override init() {
+        authorizationStatus = manager.authorizationStatus
+        super.init()
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+    }
+
+    func requestCurrentCoordinate() async -> CLLocationCoordinate2D? {
+        let status = await ensureAuthorization()
+        guard status == .authorizedWhenInUse || status == .authorizedAlways else { return nil }
+        if let cached = manager.location, abs(cached.timestamp.timeIntervalSinceNow) < 120 {
+            return cached.coordinate
+        }
+        return await withCheckedContinuation { continuation in
+            locationContinuations.append(continuation)
+            manager.requestLocation()
+        }
+    }
+
+    func geocode(address: String) async -> CLLocationCoordinate2D? {
+        let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        _ = await ensureAuthorization()
+        let placemarks = try? await CLGeocoder().geocodeAddressString(trimmed)
+        return placemarks?.first?.location?.coordinate
+    }
+
+    private func ensureAuthorization() async -> CLAuthorizationStatus {
+        authorizationStatus = manager.authorizationStatus
+        guard authorizationStatus == .notDetermined else { return authorizationStatus }
+        return await withCheckedContinuation { continuation in
+            authContinuation = continuation
+            manager.requestWhenInUseAuthorization()
+        }
+    }
+
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        let status = manager.authorizationStatus
+        Task { @MainActor in
+            authorizationStatus = status
+            if status != .notDetermined, let cont = authContinuation {
+                authContinuation = nil
+                cont.resume(returning: status)
+            }
+        }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        let coord = locations.last?.coordinate
+        Task { @MainActor in
+            let continuations = locationContinuations
+            locationContinuations.removeAll()
+            continuations.forEach { $0.resume(returning: coord) }
+        }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        Task { @MainActor in
+            let continuations = locationContinuations
+            locationContinuations.removeAll()
+            continuations.forEach { $0.resume(returning: nil) }
+        }
+    }
+}
 
 private let reminderCompleteActionIdentifier = "todo.reminder.complete"
 private let reminderSnoozeActionIdentifier = "todo.reminder.snooze"
 
-/// Schedules one local notification per reminder (next occurrence only, plus an optional
-/// early alert). Identifiers: "<reminderId>" for the due alert, "<reminderId>.early" for the early one.
-/// All entry points are synchronous fire-and-forget so the store can call them inline.
+/// Schedules local notifications per reminder (due, early, snooze, and CoreLocation geofence).
+/// Identifiers: "<reminderId>", "<reminderId>.early", "<reminderId>.snooze", "<reminderId>.location".
 @MainActor
-final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
+final class NotificationScheduler: NSObject, ObservableObject, UNUserNotificationCenterDelegate {
     static let shared = NotificationScheduler()
+
+    @Published var activeUrgentAlarm: UrgentAlarmItem?
+    private var alarmTimer: Timer?
 
     private let categoryIdentifier = "todo.reminder.actions"
     private var completeReminder: (@MainActor (String) -> Void)?
@@ -93,7 +178,33 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
             }
             scheduleRequests(for: r, occurrence: occurrence, earlyOffset: earlyOffset, cal: cal, now: now)
         }
+        scheduleLocationAlert(for: r)
         scheduleSubtasks(r)
+    }
+
+    private func scheduleLocationAlert(for r: Reminder) {
+        guard !r.completed, r.locationEnabled,
+              (r.locationPreset == .current || r.locationPreset == .home || r.locationPreset == .custom),
+              let lat = r.locationLatitude, let lon = r.locationLongitude else { return }
+        let region = CLCircularRegion(
+            center: CLLocationCoordinate2D(latitude: lat, longitude: lon),
+            radius: 150,
+            identifier: "\(r.id).region"
+        )
+        region.notifyOnEntry = (r.locationTrigger == .arriving)
+        region.notifyOnExit = (r.locationTrigger == .leaving)
+        let content = UNMutableNotificationContent()
+        let title = r.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        content.title = title.isEmpty ? String(localized: "Reminder") : title
+        content.body = r.notes.isEmpty ? r.locationPreset.title : r.notes
+        content.sound = .default
+        content.threadIdentifier = "reminders"
+        content.categoryIdentifier = categoryIdentifier
+        content.userInfo = ["reminderId": r.id, "urgent": r.urgent]
+        if r.urgent { content.interruptionLevel = .timeSensitive }
+        let trigger = UNLocationNotificationTrigger(region: region, repeats: false)
+        let request = UNNotificationRequest(identifier: "\(r.id).location", content: content, trigger: trigger)
+        center.add(request, withCompletionHandler: nil)
     }
 
     private func scheduleSubtasks(_ parent: Reminder) {
@@ -106,12 +217,12 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// Removes pending and delivered notifications (due + early + snooze + child alarms) for reminder ids.
+    /// Removes pending and delivered notifications (due + early + snooze + location + child alarms) for reminder ids.
     func cancel(_ ids: [String]) {
         guard !ids.isEmpty else { return }
-        var identifiers = ids.flatMap { [$0, "\($0).early", "\($0).snooze"] }
+        var identifiers = ids.flatMap { [$0, "\($0).early", "\($0).snooze", "\($0).location"] }
         let children = ids.flatMap { Self.subtaskIds[$0] ?? [] }
-        identifiers.append(contentsOf: children.flatMap { [$0, "\($0).early", "\($0).snooze"] })
+        identifiers.append(contentsOf: children.flatMap { [$0, "\($0).early", "\($0).snooze", "\($0).location"] })
         center.removePendingNotificationRequests(withIdentifiers: identifiers)
         center.removeDeliveredNotifications(withIdentifiers: identifiers)
         for id in ids { Self.subtaskIds.removeValue(forKey: id) }
@@ -161,12 +272,19 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
 
     // MARK: - UNUserNotificationCenterDelegate
 
-    /// Show banners while the app is in the foreground.
+    /// Show banners while the app is in the foreground, and trigger the urgent full-screen alarm UI.
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
+        let content = notification.request.content
+        if content.interruptionLevel == .timeSensitive,
+           let id = content.userInfo["reminderId"] as? String {
+            let title = content.title
+            let body = content.body
+            Task { @MainActor in self.presentUrgentAlarm(id: id, title: title, notes: body) }
+        }
         completionHandler([.banner, .list, .sound])
     }
 
@@ -176,7 +294,8 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         let notification = response.notification
-        let id = notification.request.content.userInfo["reminderId"] as? String
+        let content = notification.request.content
+        let id = content.userInfo["reminderId"] as? String
         switch response.actionIdentifier {
         case reminderCompleteActionIdentifier:
             if let id {
@@ -187,16 +306,56 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
                 Task { @MainActor in
                     self.scheduleSnooze(
                         id: id,
-                        title: notification.request.content.title,
-                        body: notification.request.content.body,
-                        urgent: notification.request.content.interruptionLevel == .timeSensitive
+                        title: content.title,
+                        body: content.body,
+                        urgent: content.interruptionLevel == .timeSensitive
                     )
                 }
+            }
+        case UNNotificationDefaultActionIdentifier:
+            if content.interruptionLevel == .timeSensitive, let id {
+                let title = content.title
+                let body = content.body
+                Task { @MainActor in self.presentUrgentAlarm(id: id, title: title, notes: body) }
             }
         default:
             break
         }
         completionHandler()
+    }
+
+    func presentUrgentAlarm(id: String, title: String, notes: String) {
+        activeUrgentAlarm = UrgentAlarmItem(id: id, title: title, notes: notes)
+        startAlarmSound()
+    }
+
+    func snoozeActiveUrgentAlarm() {
+        guard let alarm = activeUrgentAlarm else { return }
+        scheduleSnooze(id: alarm.id, title: alarm.title, body: alarm.notes, urgent: true)
+        stopActiveUrgentAlarm()
+    }
+
+    func completeActiveUrgentAlarm() {
+        guard let alarm = activeUrgentAlarm else { return }
+        complete(alarm.id)
+        stopActiveUrgentAlarm()
+    }
+
+    func stopActiveUrgentAlarm() {
+        alarmTimer?.invalidate()
+        alarmTimer = nil
+        activeUrgentAlarm = nil
+    }
+
+    private func startAlarmSound() {
+        alarmTimer?.invalidate()
+        AudioServicesPlayAlertSound(SystemSoundID(1005))
+        alarmTimer = Timer.scheduledTimer(withTimeInterval: 2.5, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard self?.activeUrgentAlarm != nil else { return }
+                AudioServicesPlayAlertSound(SystemSoundID(1005))
+            }
+        }
     }
 
     private func scheduleSnooze(id: String, title: String, body: String, urgent: Bool) {

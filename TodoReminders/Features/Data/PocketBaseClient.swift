@@ -49,15 +49,30 @@ struct PocketBaseAuth: Decodable {
     struct AuthRecord: Decodable { var id: String; var email: String? }
 }
 
+struct SignInDiagnostic: Identifiable, Equatable {
+    let id = UUID()
+    let stage: String
+    let summary: String
+    let details: String
+}
+
 enum PocketBaseError: LocalizedError {
     case invalidServer, http(Int, String), invalidResponse, expiredSession
+    case diagnosed(message: String, diagnostic: SignInDiagnostic)
+
     var errorDescription: String? {
         switch self {
-        case .invalidServer: return "Enter a valid PocketBase server URL."
+        case .invalidServer: return String(localized: "Enter a valid PocketBase server URL.")
         case .http(let code, let body): return "PocketBase HTTP \(code): \(body)"
-        case .invalidResponse: return "PocketBase returned an invalid response."
-        case .expiredSession: return "Sign in again to continue."
+        case .invalidResponse: return String(localized: "PocketBase returned an invalid response.")
+        case .expiredSession: return String(localized: "Sign in again to continue.")
+        case .diagnosed(let message, _): return message
         }
+    }
+
+    var diagnostic: SignInDiagnostic? {
+        if case .diagnosed(_, let info) = self { return info }
+        return nil
     }
 }
 
@@ -111,14 +126,117 @@ actor PocketBaseClient {
     }
 
     func signIn(server: String, email: String, password: String) async throws -> PocketBaseSession {
-        let normalized = try Self.normalizeServer(server)
-        let body: BackupJSON = .object(["identity": .string(email.trimmingCharacters(in: .whitespaces)),
+        let normalized: String
+        do {
+            normalized = try Self.normalizeServer(server)
+        } catch {
+            throw PocketBaseError.diagnosed(
+                message: String(localized: "Enter a valid PocketBase server URL."),
+                diagnostic: SignInDiagnostic(
+                    stage: "Server URL",
+                    summary: "Invalid server URL",
+                    details: "Input: \(server)"
+                )
+            )
+        }
+        let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        let body: BackupJSON = .object(["identity": .string(trimmedEmail),
                                        "password": .string(password)])
-        let response = try await request(.POST, path: "/api/collections/users/auth-with-password", body: body,
-                                         token: nil, server: normalized)
-        let auth = try decodeAuth(response, server: normalized, email: email)
-        active = auth
-        return auth
+        do {
+            let response = try await request(.POST, path: "/api/collections/users/auth-with-password", body: body,
+                                             token: nil, server: normalized)
+            let auth = try decodeAuth(response, server: normalized, email: trimmedEmail)
+            active = auth
+            return auth
+        } catch let pb as PocketBaseError {
+            throw Self.wrapAuthError(pb, stage: "Sign-In Request", server: normalized, isSignUp: false)
+        } catch {
+            throw PocketBaseError.diagnosed(
+                message: error.localizedDescription,
+                diagnostic: SignInDiagnostic(
+                    stage: "Sign-In Connection",
+                    summary: error.localizedDescription,
+                    details: "Server: \(normalized)\nError: \(String(describing: error))"
+                )
+            )
+        }
+    }
+
+    func signUp(server: String, email: String, password: String, passwordConfirm: String) async throws -> PocketBaseSession {
+        let normalized: String
+        do {
+            normalized = try Self.normalizeServer(server)
+        } catch {
+            throw PocketBaseError.diagnosed(
+                message: String(localized: "Enter a valid PocketBase server URL."),
+                diagnostic: SignInDiagnostic(
+                    stage: "Server URL",
+                    summary: "Invalid server URL",
+                    details: "Input: \(server)"
+                )
+            )
+        }
+        let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        let body: BackupJSON = .object([
+            "email": .string(trimmedEmail),
+            "password": .string(password),
+            "passwordConfirm": .string(passwordConfirm),
+        ])
+        do {
+            _ = try await request(.POST, path: "/api/collections/users/records", body: body,
+                                  token: nil, server: normalized)
+        } catch let pb as PocketBaseError {
+            throw Self.wrapAuthError(pb, stage: "Registration Request", server: normalized, isSignUp: true)
+        } catch {
+            throw PocketBaseError.diagnosed(
+                message: error.localizedDescription,
+                diagnostic: SignInDiagnostic(
+                    stage: "Registration Connection",
+                    summary: error.localizedDescription,
+                    details: "Server: \(normalized)\nError: \(String(describing: error))"
+                )
+            )
+        }
+        return try await signIn(server: normalized, email: trimmedEmail, password: password)
+    }
+
+    private static func wrapAuthError(_ error: PocketBaseError, stage: String, server: String, isSignUp: Bool) -> PocketBaseError {
+        switch error {
+        case .diagnosed:
+            return error
+        case .http(let code, let body):
+            let friendly: String
+            if isSignUp && (code == 400 || code == 403) {
+                friendly = String(localized: "Registration was rejected by the server. Check your email and password.")
+            } else if !isSignUp && (code == 400 || code == 401) {
+                friendly = String(localized: "Incorrect email or password.")
+            } else {
+                friendly = "PocketBase HTTP \(code)"
+            }
+            return .diagnosed(
+                message: friendly,
+                diagnostic: SignInDiagnostic(
+                    stage: stage,
+                    summary: "HTTP \(code)",
+                    details: "Server: \(server)\nStatus: \(code)\nResponse: \(body)"
+                )
+            )
+        case .invalidServer:
+            return .diagnosed(
+                message: String(localized: "Enter a valid PocketBase server URL."),
+                diagnostic: SignInDiagnostic(stage: "Server URL", summary: "Invalid URL", details: "Server: \(server)")
+            )
+        case .invalidResponse:
+            return .diagnosed(
+                message: String(localized: "PocketBase returned an invalid response."),
+                diagnostic: SignInDiagnostic(stage: stage, summary: "Invalid response payload", details: "Server: \(server)")
+            )
+        case .expiredSession:
+            return .diagnosed(
+                message: String(localized: "Sign in again to continue."),
+                diagnostic: SignInDiagnostic(stage: stage, summary: "Expired session", details: "Server: \(server)")
+            )
+        }
     }
 
     func refresh() async throws -> PocketBaseSession {

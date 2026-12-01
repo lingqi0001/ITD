@@ -74,13 +74,8 @@ enum CloudSnapshotMerger {
         // On a first sync neither device is the common ancestor. Keep additions from either side.
         if base.isEmpty && local.isEmpty { return .array(remote) }
         if base.isEmpty && remote.isEmpty { return .array(local) }
-        let entityId: (BackupJSON) -> String? = { item in
-            if let id = item["id"]?.string { return id }
-            if let reminder = item["reminder"], let id = reminder["id"]?.string { return id }
-            return nil
-        }
-        let localIDs = local.compactMap(entityId)
-        let remoteIDs = remote.compactMap(entityId)
+        let localIDs = local.compactMap(\.entityId)
+        let remoteIDs = remote.compactMap(\.entityId)
         let allHaveIDs = !local.isEmpty && !remote.isEmpty && localIDs.count == local.count && remoteIDs.count == remote.count
         if allHaveIDs {
             let baseByID = Dictionary(base.compactMap { item in item.entityId.map { ($0, item) } }, uniquingKeysWith: { a, _ in a })
@@ -134,8 +129,12 @@ enum CloudSnapshotMerger {
         result.recentlyDeleted = result.recentlyDeleted.map { item in var item = item; item.reminder = attach(item.reminder); return item }
         let localEvents = Dictionary(local.events.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         result.events = result.events.map { e in var e = e; if e.imageUris.isEmpty { e.imageUris = localEvents[e.id]?.imageUris ?? [] }; return e }
+        let localDeletedEvents = Dictionary(local.deletedEvents.map { ($0.event.id, $0.event) }, uniquingKeysWith: { a, _ in a })
+        result.deletedEvents = result.deletedEvents.map { d in var d = d; if d.event.imageUris.isEmpty { d.event.imageUris = localDeletedEvents[d.event.id]?.imageUris ?? [] }; return d }
         let localCountdowns = Dictionary(local.countdowns.map { ($0.reminder.id, $0) }, uniquingKeysWith: { a, _ in a })
         result.countdowns = result.countdowns.map { c in var c = c; if c.imagePath == nil { c.imagePath = localCountdowns[c.reminder.id]?.imagePath }; c.reminder = attach(c.reminder); return c }
+        let localDeletedCountdowns = Dictionary(local.deletedCountdowns.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        result.deletedCountdowns = result.deletedCountdowns.map { d in var d = d; if d.item.imagePath == nil { d.item.imagePath = localDeletedCountdowns[d.id]?.item.imagePath }; d.item.reminder = attach(d.item.reminder); return d }
         let localIntervals = Dictionary(local.intervals.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         result.intervals = result.intervals.map { item in var item = item; if item.imagePath == nil { item.imagePath = localIntervals[item.id]?.imagePath }; return item }
         return result
@@ -146,6 +145,13 @@ private extension BackupJSON {
     var entityId: String? {
         if let id = self["id"]?.string { return id }
         if let reminder = self["reminder"], let id = reminder["id"]?.string { return id }
+        if let event = self["event"], let id = event["id"]?.string { return id }
+        if let payload = self["payload"]?.string,
+           let data = payload.data(using: .utf8),
+           let decoded = try? JSONDecoder().decode(CountdownPayload.self, from: data),
+           let id = decoded.items.first?.id {
+            return id
+        }
         return nil
     }
 }
@@ -184,14 +190,41 @@ final class CloudSyncService: ObservableObject {
         if enabled, session != nil { startPolling() }
     }
 
+    var hasSignedInBefore: Bool { defaults.bool(forKey: "cloud.sync.hasSignedInBefore") }
+
     func signIn(server: String, email: String, password: String) async throws {
         let transport = PocketBaseClient(PocketBaseSession(userId: "", email: email, server: server, token: ""))
         let newSession = try await transport.signIn(server: server, email: email, password: password)
-        guard KeychainSessionStore.save(newSession) else { throw BackupError("Could not save the session in Keychain") }
+        try applySignedInSession(newSession, transport: transport)
+    }
+
+    func signUp(server: String, email: String, password: String, passwordConfirm: String) async throws {
+        let transport = PocketBaseClient(PocketBaseSession(userId: "", email: email, server: server, token: ""))
+        let newSession = try await transport.signUp(server: server, email: email, password: password, passwordConfirm: passwordConfirm)
+        try applySignedInSession(newSession, transport: transport)
+    }
+
+    private func applySignedInSession(_ newSession: PocketBaseSession, transport: PocketBaseClient) throws {
+        guard KeychainSessionStore.save(newSession) else {
+            throw PocketBaseError.diagnosed(
+                message: String(localized: "Could not save the session in Keychain."),
+                diagnostic: SignInDiagnostic(stage: "Local Session Storage", summary: "Keychain write failed", details: "Could not persist session for \(newSession.email)")
+            )
+        }
+        defaults.set(true, forKey: "cloud.sync.hasSignedInBefore")
         session = newSession; client = transport; errorMessage = nil
     }
 
-    func signOut() {
+    func hasSyncedWithDifferentAccount(_ target: PocketBaseSession) -> Bool {
+        guard let previous = defaults.string(forKey: "cloud.sync.accountKey"), !previous.isEmpty else { return false }
+        return previous != target.accountKey
+    }
+
+    func recordSyncedAccount(_ target: PocketBaseSession) {
+        defaults.set(target.accountKey, forKey: "cloud.sync.accountKey")
+    }
+
+    func signOut(removeLocalData: Bool = false) {
         debounce?.cancel(); poll?.cancel()
         KeychainSessionStore.clear()
         session = nil; client = nil; enabled = false; remoteRecordId = nil; lastSyncedAt = nil
@@ -199,6 +232,20 @@ final class CloudSyncService: ObservableObject {
         defaults.removeObject(forKey: "cloud.sync.lastSyncedAt")
         status = .idle
         try? FileManager.default.removeItem(at: baselineURL)
+        if removeLocalData {
+            defaults.removeObject(forKey: "cloud.sync.accountKey")
+            let defaultLists = [ReminderList(id: "reminders", name: String(localized: "Reminders"), colorArgb: ListPalette.defaultArgb, icon: "list.bullet")]
+            let cleared = TodoBackupData(
+                reminders: TodoDataSnapshot(lists: defaultLists, recentlyDeleted: [],
+                                            templates: [], groceryPreferences: [], pinnedListIds: [],
+                                            smartListPreferences: SmartListKind.defaultOrder.map { SmartListPreference(id: $0.rawValue, isVisible: true) },
+                                            tagCatalog: [], todaySectionOrder: ["Morning", "Afternoon", "Tonight"], mergeMap: []),
+                calendars: EventCalendar.defaults,
+                events: [],
+                countdowns: []
+            )
+            try? backup.apply(FullTodoSnapshot(data: cleared, mergeMap: []))
+        }
     }
 
     func setEnabled(_ value: Bool) {
@@ -290,10 +337,6 @@ final class CloudSyncService: ObservableObject {
                     }
                     target.data = try CloudSnapshotMerger.merge(base: compatibleBase, local: local.data,
                         remote: compatibleRemote, remoteIsNewer: latest.date >= (lastSyncedAt ?? .distantPast))
-                    // iOS cannot edit these Android sections; carry the server copy verbatim.
-                    target.data.deletedEvents = compatibleRemote.deletedEvents
-                    target.data.deletedCountdowns = compatibleRemote.deletedCountdowns
-                    target.data.preferences = compatibleRemote.preferences
                     target.mergeMap = local.mergeMap
                     shouldUpload = !CloudSnapshotMerger.equivalent(TodoBackupCodec.withoutMedia(target.data), latest.envelope.data)
                 } else {

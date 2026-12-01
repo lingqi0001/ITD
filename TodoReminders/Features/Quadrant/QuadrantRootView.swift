@@ -135,6 +135,12 @@ private struct QuadrantCard: View {
             Button { controller.eventEditorMode = .new(start: ReminderStore.quadrantNextHour()) } label: { Label("New Event", systemImage: "calendar.badge.plus") }
         }
         .dropDestination(for: String.self) { ids, _ in drop(ids, before: nil) } isTargeted: { cardTargeted = $0 }
+        .crossScreenDropTarget(
+            operation: .move,
+            accepts: { $0.kind == .reminder || $0.kind == .event },
+            onHoverChanged: { cardTargeted = $0 },
+            onDrop: { payload, _ in dropPayload(payload, before: nil) }
+        )
         .animation(.easeOut(duration: 0.15), value: cardTargeted || targetedRow != nil)
         .accessibilityAction(named: Text("Open")) { onOpen() }
     }
@@ -169,12 +175,28 @@ private struct QuadrantCard: View {
                 .dropDestination(for: String.self) { ids, _ in drop(ids, before: item) } isTargeted: { on in
                     if on { targetedRow = item.key } else if targetedRow == item.key { targetedRow = nil }
                 }
+                .crossScreenDropTarget(
+                    operation: .move,
+                    accepts: { $0.kind == .reminder || $0.kind == .event },
+                    onHoverChanged: { on in
+                        if on { targetedRow = item.key } else if targetedRow == item.key { targetedRow = nil }
+                    },
+                    onDrop: { payload, _ in dropPayload(payload, before: item) }
+                )
             }
         }
     }
     private func drop(_ ids: [String], before: QuadrantItem?) -> Bool {
         targetedRow = nil; cardTargeted = false
         guard let id = ids.first, let item = controller.find(id, reminders: store, calendars: calendarStore) else { return false }
+        controller.move(item, to: quadrant, before: before, reminders: store, calendars: calendarStore)
+        CrossScreenDrag.shared.markExternalCommit()
+        return true
+    }
+
+    private func dropPayload(_ payload: CrossScreenDragPayload, before: QuadrantItem?) -> Bool {
+        targetedRow = nil; cardTargeted = false
+        guard let item = controller.resolveCrossScreenItem(payload, reminders: store, calendars: calendarStore) else { return false }
         controller.move(item, to: quadrant, before: before, reminders: store, calendars: calendarStore)
         return true
     }
@@ -188,6 +210,7 @@ private struct QuadrantCompactRow: View {
     @EnvironmentObject private var controller: QuadrantController
 
     var body: some View {
+        let payload = CrossScreenDragPayload.quadrantItem(item, store: store, calendarStore: calendarStore)
         HStack(spacing: 4) {
             if let r = item.reminder {
                 QuadrantCompletionButton(reminderId: r.id, completed: item.completed, tint: quadrant.accent, size: 22)
@@ -202,7 +225,10 @@ private struct QuadrantCompactRow: View {
         }.padding(.trailing, 4).contentShape(Rectangle())
         .onTapGesture { open() }
         .contextMenu { QuadrantItemMenu(item: item) }
-        .draggable(item.key) { QuadrantDragPreview(title: item.title, tint: item.event.map { calendarStore.color(for: $0) } ?? quadrant.accent) }
+        .draggable(payload.encodedString) {
+            QuadrantDragPreview(title: item.title, tint: item.event.map { calendarStore.color(for: $0) } ?? quadrant.accent)
+                .onAppear { CrossScreenDrag.shared.begin(payload: payload) }
+        }
     }
     private var eventColor: Color { item.event.map { calendarStore.color(for: $0) } ?? quadrant.accent }
     private func open() {
@@ -235,6 +261,7 @@ private struct QuadrantDetailView: View {
     @State private var editMode: EditMode = .inactive
     @State private var newTitle = ""
     @State private var confirmBulkDelete = false
+    @State private var dropTargeted = false
     @FocusState private var addFocused: Bool
     @Environment(\.isPixel) private var isPixel
     @PixelTheme private var px
@@ -264,6 +291,39 @@ private struct QuadrantDetailView: View {
         .listStyle(.plain)
         .scrollContentBackground(isPixel ? .hidden : .automatic)
         .background { if isPixel { ListPixelPageBackground() } }
+        .overlay {
+            if dropTargeted {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(quadrant.accent.opacity(0.16))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .strokeBorder(quadrant.accent, lineWidth: 2)
+                    )
+                    .padding(8)
+                    .allowsHitTesting(false)
+            }
+        }
+        .crossScreenDropTarget(
+            operation: .move,
+            accepts: { $0.kind == .reminder || $0.kind == .event },
+            onHoverChanged: { dropTargeted = $0 },
+            onDrop: { payload, _ in
+                dropTargeted = false
+                guard let item = controller.resolveCrossScreenItem(payload, reminders: store, calendars: calendarStore) else {
+                    return false
+                }
+                controller.move(item, to: quadrant, before: nil, reminders: store, calendars: calendarStore)
+                return true
+            }
+        )
+        .dropDestination(for: String.self) { ids, _ in
+            dropTargeted = false
+            guard let id = ids.first, let item = controller.find(id, reminders: store, calendars: calendarStore) else { return false }
+            controller.move(item, to: quadrant, before: nil, reminders: store, calendars: calendarStore)
+            CrossScreenDrag.shared.markExternalCommit()
+            return true
+        } isTargeted: { dropTargeted = $0 }
+        .animation(.easeOut(duration: 0.15), value: dropTargeted)
         .contextMenu(forSelectionType: String.self) { ids in selectionMenu(ids, rows: rows) } primaryAction: { ids in
             guard !editMode.isEditing, ids.count == 1, let item = rows.first(where: { $0.key == ids.first }) else { return }
             open(item)
@@ -350,10 +410,12 @@ private struct QuadrantDetailRow: View {
     let item: QuadrantItem
     let quadrant: Quadrant
     let listName: String
+    @EnvironmentObject private var store: ReminderStore
     @EnvironmentObject private var calendarStore: CalendarStore
     @EnvironmentObject private var controller: QuadrantController
 
     var body: some View {
+        let payload = CrossScreenDragPayload.quadrantItem(item, store: store, calendarStore: calendarStore)
         HStack(alignment: .top, spacing: 10) {
             if let r = item.reminder {
                 QuadrantCompletionButton(reminderId: r.id, completed: item.completed, tint: quadrant.accent, size: 22)
@@ -375,6 +437,10 @@ private struct QuadrantDetailRow: View {
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
         }.padding(.vertical, 6).contentShape(Rectangle())
+        .draggable(payload.encodedString) {
+            QuadrantDragPreview(title: item.title, tint: item.event.map { calendarStore.color(for: $0) } ?? quadrant.accent)
+                .onAppear { CrossScreenDrag.shared.begin(payload: payload) }
+        }
     }
     private var attributes: String {
         var parts: [String] = []

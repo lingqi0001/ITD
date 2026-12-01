@@ -7,17 +7,23 @@ import UIKit
 enum ReminderLeadingSwipe {
     case none
     case indent
+    case outdent
     case reschedule
     case dateTimeOnly
 }
 
-/// Swipe actions + long-press menu shared by every reminder row (port of Android
+/// Swipe actions + long-press menu shared by every reminder and subtask row (port of Android
 /// `ReminderRowInteractions` / `ReminderContextMenuOverlay`).
 struct ReminderRowActions: ViewModifier {
     let ref: ReminderRef
+    /// When set, `ref.reminder` represents a subtask under this parent reminder id.
+    var parentId: String? = nil
     /// Reminder directly above this one (Android: indent target for the right swipe).
     var indentParentId: String? = nil
     var leading: ReminderLeadingSwipe = .indent
+    /// When provided, uses ScrollView-compatible horizontal swipe actions instead of List `.swipeActions`.
+    var scrollSwipe: Binding<String?>? = nil
+    var dragDisabled: Bool = false
     var onDetails: () -> Void
 
     @EnvironmentObject private var store: ReminderStore
@@ -32,24 +38,75 @@ struct ReminderRowActions: ViewModifier {
     @State private var pendingCountdownId: String?
 
     private var reminderId: String { ref.reminder.id }
+    private var isSubtask: Bool { parentId != nil }
     /// Live copy, so menus opened after an edit show the current state.
-    private var reminder: Reminder { store.reminder(id: reminderId)?.reminder ?? ref.reminder }
-    private var listId: String { store.reminder(id: reminderId)?.listId ?? ref.listId }
+    private var reminder: Reminder {
+        if let parentId, let found = store.subtask(id: reminderId, inParent: parentId) {
+            var r = found.subtask.details ?? Reminder(id: found.subtask.id, title: found.subtask.title, completed: found.subtask.completed)
+            r.id = found.subtask.id
+            r.title = found.subtask.title
+            r.completed = found.subtask.completed
+            r.subtasks = []
+            return r
+        }
+        return store.reminder(id: reminderId)?.reminder ?? ref.reminder
+    }
+    private var listId: String {
+        if let parentId { return store.subtask(id: reminderId, inParent: parentId)?.listId ?? ref.listId }
+        return store.reminder(id: reminderId)?.listId ?? ref.listId
+    }
     private var sections: [ListSection] { store.list(id: listId)?.sections ?? [] }
 
+    @ViewBuilder
     func body(content: Content) -> some View {
-        content
+        Group {
+            if let scrollSwipe {
+                ScrollSwipeRow(
+                    rowId: reminderId,
+                    activeId: scrollSwipe,
+                    dragDisabled: dragDisabled,
+                    leading: scrollLeadingAction,
+                    trailing: scrollTrailingActions
+                ) {
+                    content
+                }
+            } else {
+                listRowWithSwipeActions(content)
+            }
+        }
+        .contextMenu { menu }
+        .sheet(isPresented: $showingDateTime) {
+            ReminderDateTimeSheet(reminder: reminder) { updated in
+                if let parentId {
+                    store.updateSubtaskReminder(updated, parentId: parentId, in: listId)
+                } else {
+                    store.updateReminder(updated, in: listId)
+                }
+            }
+        }
+        .sheet(item: $countdownDraft, onDismiss: linkNewCountdown) { draft in
+            CountdownItemEditor(original: nil, prefill: draft.item)
+        }
+        .linkedTimerScreen(isPresented: $showingTimer)
+    }
+
+    private var brownColor: Color { Color(argb: colorScheme == .dark ? 0xFFAC8E68 : 0xFFA2845E) }
+    private var grayColor: Color { Color(argb: colorScheme == .dark ? 0xFF46454A : 0xFF8E8E93) }
+
+    @ViewBuilder
+    private func listRowWithSwipeActions(_ content: Content) -> some View {
+        let base = content
             .swipeActions(edge: .leading, allowsFullSwipe: true) { leadingButtons }
             // Android left swipe: Details · Flag · Delete; a full swipe deletes.
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                 Button(role: .destructive) {
-                    withAnimation { store.deleteReminder(reminderId) }
+                    performDelete()
                 } label: {
                     ListPixelSwipeLabel(title: "Delete", systemImage: "trash.fill")
                 }
                 .tint(.red)
                 Button {
-                    store.toggleFlag(reminderId)
+                    performToggleFlag()
                 } label: {
                     ListPixelSwipeLabel(title: reminder.flagged ? "Unflag" : "Flag",
                                         systemImage: reminder.flagged ? "flag.slash.fill" : "flag.fill")
@@ -58,18 +115,59 @@ struct ReminderRowActions: ViewModifier {
                 Button(action: onDetails) {
                     ListPixelSwipeLabel(title: "Details", systemImage: "info.circle")
                 }
-                .tint(Color(argb: colorScheme == .dark ? 0xFF46454A : 0xFF8E8E93))
+                .tint(grayColor)
             }
-            .contextMenu { menu }
-            .sheet(isPresented: $showingDateTime) {
-                ReminderDateTimeSheet(reminder: reminder) { updated in
-                    store.updateReminder(updated, in: listId)
+        if !isSubtask {
+            base.crossScreenReminderDraggable(ref, list: store.list(id: listId))
+        } else {
+            base
+        }
+    }
+
+    private var scrollLeadingAction: ScrollSwipeAction? {
+        switch leading {
+        case .indent:
+            guard let indentParentId else { return nil }
+            return ScrollSwipeAction(title: "Indent", systemImage: "increase.indent", tint: brownColor) {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
+                    store.indentReminder(reminderId, into: indentParentId)
                 }
             }
-            .sheet(item: $countdownDraft, onDismiss: linkNewCountdown) { draft in
-                CountdownItemEditor(original: nil, prefill: draft.item)
+        case .outdent:
+            guard let parentId else { return nil }
+            return ScrollSwipeAction(title: "Outdent", systemImage: "decrease.indent", tint: brownColor) {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
+                    store.outdentSubtask(reminderId, from: parentId)
+                }
             }
-            .linkedTimerScreen(isPresented: $showingTimer)
+        default:
+            return nil
+        }
+    }
+
+    private var scrollTrailingActions: [ScrollSwipeAction] {
+        [
+            ScrollSwipeAction(title: "Details", systemImage: "info.circle", tint: grayColor, action: onDetails),
+            ScrollSwipeAction(
+                title: reminder.flagged ? "Unflag" : "Flag",
+                systemImage: reminder.flagged ? "flag.slash.fill" : "flag.fill",
+                tint: Color(argb: 0xFFFF9500),
+                action: performToggleFlag
+            ),
+            ScrollSwipeAction(title: "Delete", systemImage: "trash.fill", tint: Color(argb: 0xFFFF453A), isDestructive: true, action: performDelete),
+        ]
+    }
+
+    private func performToggleFlag() {
+        if let parentId { store.toggleSubtaskFlag(reminderId, parentId: parentId) }
+        else { store.toggleFlag(reminderId) }
+    }
+
+    private func performDelete() {
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
+            if let parentId { store.deleteSubtask(reminderId, from: parentId) }
+            else { store.deleteReminder(reminderId) }
+        }
     }
 
     // MARK: - Swipe
@@ -86,7 +184,16 @@ struct ReminderRowActions: ViewModifier {
                 } label: {
                     ListPixelSwipeLabel(title: "Indent", systemImage: "increase.indent")
                 }
-                .tint(Color(argb: colorScheme == .dark ? 0xFFAC8E68 : 0xFFA2845E))
+                .tint(brownColor)
+            }
+        case .outdent:
+            if let parentId {
+                Button {
+                    withAnimation { store.outdentSubtask(reminderId, from: parentId) }
+                } label: {
+                    ListPixelSwipeLabel(title: "Outdent", systemImage: "decrease.indent")
+                }
+                .tint(brownColor)
             }
         case .reschedule:
             Button { reschedule(to: Self.tomorrow()) } label: {
@@ -117,10 +224,8 @@ struct ReminderRowActions: ViewModifier {
         // Android header row: Details · Flag · Delete.
         ControlGroup {
             Button(action: onDetails) { Label("Details", systemImage: "info.circle") }
-            Button { store.toggleFlag(reminderId) } label: { flagLabel }
-            Button(role: .destructive) {
-                withAnimation { store.deleteReminder(reminderId) }
-            } label: {
+            Button(action: performToggleFlag) { flagLabel }
+            Button(role: .destructive, action: performDelete) {
                 Label("Delete", systemImage: "trash").foregroundStyle(.red)
             }
         }
@@ -187,36 +292,38 @@ struct ReminderRowActions: ViewModifier {
         }
 
         Section {
-            let targets = store.reminderLists
-            if !targets.isEmpty {
-                Menu {
-                    ForEach(targets) { list in
-                        Button {
-                            guard list.id != listId else { return }
-                            var moved = reminder
-                            moved.sectionId = nil
-                            withAnimation { store.updateReminder(moved, in: list.id) }
-                        } label: {
-                            if list.id == listId { Label(list.name, systemImage: "checkmark") } else { Text(list.name) }
+            if !isSubtask {
+                let targets = store.reminderLists
+                if !targets.isEmpty {
+                    Menu {
+                        ForEach(targets) { list in
+                            Button {
+                                guard list.id != listId else { return }
+                                var moved = reminder
+                                moved.sectionId = nil
+                                withAnimation { store.updateReminder(moved, in: list.id) }
+                            } label: {
+                                if list.id == listId { Label(list.name, systemImage: "checkmark") } else { Text(list.name) }
+                            }
                         }
+                    } label: {
+                        Label("Move to List", systemImage: "list.bullet")
                     }
-                } label: {
-                    Label("Move to List", systemImage: "list.bullet")
                 }
-            }
 
-            if !sections.isEmpty {
-                Menu {
-                    Button { moveToSection(nil) } label: {
-                        if currentSectionId == nil { Label("Others", systemImage: "checkmark") } else { Text("Others") }
-                    }
-                    ForEach(sections) { s in
-                        Button { moveToSection(s.id) } label: {
-                            if currentSectionId == s.id { Label(s.title, systemImage: "checkmark") } else { Text(s.title) }
+                if !sections.isEmpty {
+                    Menu {
+                        Button { moveToSection(nil) } label: {
+                            if currentSectionId == nil { Label("Others", systemImage: "checkmark") } else { Text("Others") }
                         }
+                        ForEach(sections) { s in
+                            Button { moveToSection(s.id) } label: {
+                                if currentSectionId == s.id { Label(s.title, systemImage: "checkmark") } else { Text(s.title) }
+                            }
+                        }
+                    } label: {
+                        Label("Move to Section", systemImage: "folder")
                     }
-                } label: {
-                    Label("Move to Section", systemImage: "folder")
                 }
             }
 
@@ -256,6 +363,12 @@ struct ReminderRowActions: ViewModifier {
                 } label: {
                     Label("Indent Reminder", systemImage: "increase.indent")
                 }
+            } else if leading == .outdent, let parentId {
+                Button {
+                    withAnimation { store.outdentSubtask(reminderId, from: parentId) }
+                } label: {
+                    Label("Outdent Reminder", systemImage: "decrease.indent")
+                }
             }
         }
 
@@ -264,7 +377,7 @@ struct ReminderRowActions: ViewModifier {
                 var text = reminder.title
                 if !reminder.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { text += "\n" + reminder.notes }
                 UIPasteboard.general.string = text
-                withAnimation { store.deleteReminder(reminderId) }
+                performDelete()
             } label: {
                 Label("Cut", systemImage: "scissors")
             }
@@ -293,6 +406,12 @@ struct ReminderRowActions: ViewModifier {
     }
 
     private func update(_ change: (inout Reminder) -> Void) {
+        if let parentId {
+            var updated = reminder
+            change(&updated)
+            withAnimation { store.updateSubtaskReminder(updated, parentId: parentId, in: listId) }
+            return
+        }
         guard let found = store.reminder(id: reminderId) else { return }
         var updated = found.reminder
         change(&updated)
@@ -433,12 +552,415 @@ struct ReminderDateTimeSheet: View {
     }
 }
 
+// MARK: - ScrollView Swipe Row
+
+struct ScrollSwipeAction {
+    let title: LocalizedStringKey
+    let systemImage: String
+    let tint: Color
+    var isDestructive: Bool = false
+    let action: () -> Void
+}
+
+private struct VerticalSwipeLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(spacing: 4) {
+            configuration.icon
+                .font(.system(size: 18, weight: .medium))
+            configuration.title
+                .font(.system(size: 11, weight: .medium))
+                .lineLimit(1)
+        }
+    }
+}
+
+struct ScrollSwipeRow<Content: View>: View {
+    let rowId: String
+    @Binding var activeId: String?
+    let dragDisabled: Bool
+    let leading: ScrollSwipeAction?
+    let trailing: [ScrollSwipeAction]
+    @ViewBuilder var content: () -> Content
+
+    init(
+        rowId: String,
+        activeId: Binding<String?>,
+        dragDisabled: Bool = false,
+        leading: ScrollSwipeAction? = nil,
+        trailing: [ScrollSwipeAction] = [],
+        @ViewBuilder content: @escaping () -> Content
+    ) {
+        self.rowId = rowId
+        self._activeId = activeId
+        self.dragDisabled = dragDisabled
+        self.leading = leading
+        self.trailing = trailing
+        self.content = content
+    }
+
+    @State private var offset: CGFloat = 0
+    @State private var baseOffset: CGFloat = 0
+    @State private var rowWidth: CGFloat = 340
+    @State private var crossedFullSwipe = false
+
+    private var trailingRestingWidth: CGFloat { CGFloat(trailing.count) * 74 }
+    private var leadingRestingWidth: CGFloat { 82 }
+    private var leadingFullThreshold: CGFloat { max(rowWidth * 0.45, 132) }
+    private var trailingFullThreshold: CGFloat { max(rowWidth * 0.58, trailingRestingWidth + 48) }
+    private var hasFullDestructive: Bool {
+        trailing.contains(where: \.isDestructive) && -offset >= trailingFullThreshold
+    }
+    private var hasFullLeading: Bool {
+        leading != nil && offset >= leadingFullThreshold
+    }
+
+    var body: some View {
+        ZStack {
+            if let leading, offset > 0.5 {
+                HStack(spacing: 0) {
+                    actionButton(leading, width: offset) {
+                        triggerAndClose(leading.action)
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+
+            if !trailing.isEmpty, offset < -0.5 {
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    trailingStrip(totalWidth: -offset)
+                }
+            }
+
+            content()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .offset(x: offset)
+                .simultaneousGesture(
+                    TapGesture().onEnded {
+                        if offset != 0 { close() }
+                    },
+                    including: offset != 0 ? .all : .subviews
+                )
+        }
+        .clipped()
+        .background(
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { rowWidth = max(geo.size.width, 1) }
+                    .onChange(of: geo.size.width) { _, w in rowWidth = max(w, 1) }
+            }
+        )
+        .background(
+            HorizontalPanBridge(
+                dragDisabled: dragDisabled,
+                canSwipeRight: leading != nil || offset < 0,
+                canSwipeLeft: !trailing.isEmpty || offset > 0,
+                onBegan: {
+                    baseOffset = offset
+                    crossedFullSwipe = false
+                    if activeId != rowId { activeId = rowId }
+                },
+                onChanged: { dx in
+                    updateOffset(forTranslationX: dx)
+                },
+                onEnded: { velocityX in
+                    finishSwipe(velocityX: velocityX)
+                }
+            )
+        )
+        .onChange(of: activeId) { _, newId in
+            if newId != rowId, offset != 0 {
+                close()
+            }
+        }
+        .onChange(of: dragDisabled) { _, disabled in
+            if disabled, offset != 0 {
+                close()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func trailingStrip(totalWidth: CGFloat) -> some View {
+        let fullDelete = hasFullDestructive
+        HStack(spacing: 0) {
+            ForEach(Array(trailing.enumerated()), id: \.offset) { _, item in
+                let width: CGFloat = if fullDelete {
+                    item.isDestructive ? totalWidth : 0
+                } else {
+                    totalWidth / CGFloat(max(trailing.count, 1))
+                }
+                if width > 0.5 {
+                    actionButton(item, width: width) {
+                        triggerAndClose(item.action)
+                    }
+                }
+            }
+        }
+        .frame(width: totalWidth)
+        .clipped()
+        .animation(.spring(response: 0.22, dampingFraction: 0.85), value: fullDelete)
+    }
+
+    private func actionButton(_ item: ScrollSwipeAction, width: CGFloat, onTap: @escaping () -> Void) -> some View {
+        Button(action: onTap) {
+            ListPixelSwipeLabel(title: item.title, systemImage: item.systemImage)
+                .labelStyle(VerticalSwipeLabelStyle())
+                .foregroundStyle(.white)
+                .frame(width: max(width, 0), maxHeight: .infinity)
+                .background(item.tint)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .clipped()
+    }
+
+    private func updateOffset(forTranslationX dx: CGFloat) {
+        var raw = baseOffset + dx
+        if leading == nil, raw > 0 { raw = 0 }
+        if trailing.isEmpty, raw < 0 { raw = 0 }
+
+        if raw > leadingFullThreshold {
+            raw = leadingFullThreshold + (raw - leadingFullThreshold) * 0.35
+        } else if raw < -trailingFullThreshold {
+            raw = -trailingFullThreshold + (raw + trailingFullThreshold) * 0.35
+        }
+
+        let nowFull = (leading != nil && raw >= leadingFullThreshold)
+            || (trailing.contains(where: \.isDestructive) && raw <= -trailingFullThreshold)
+        if nowFull != crossedFullSwipe {
+            crossedFullSwipe = nowFull
+            UIImpactFeedbackGenerator(style: nowFull ? .medium : .light).impactOccurred()
+        }
+        offset = raw
+    }
+
+    private func finishSwipe(velocityX: CGFloat) {
+        let projected = offset + velocityX * 0.08
+        if let leading, offset >= leadingFullThreshold || (baseOffset == 0 && projected >= leadingFullThreshold * 1.1) {
+            triggerAndClose(leading.action)
+            return
+        }
+        if let destructive = trailing.last(where: \.isDestructive),
+           -offset >= trailingFullThreshold || (baseOffset == 0 && -projected >= trailingFullThreshold * 1.1) {
+            triggerAndClose(destructive.action)
+            return
+        }
+
+        let target: CGFloat
+        if offset > 0, leading != nil {
+            target = (offset > leadingRestingWidth * 0.45 || velocityX > 320) ? leadingRestingWidth : 0
+        } else if offset < 0, !trailing.isEmpty {
+            target = (-offset > trailingRestingWidth * 0.38 || velocityX < -320) ? -trailingRestingWidth : 0
+        } else {
+            target = 0
+        }
+
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+            offset = target
+        }
+        if target == 0, activeId == rowId {
+            activeId = nil
+        }
+    }
+
+    private func triggerAndClose(_ action: @escaping () -> Void) {
+        close()
+        action()
+    }
+
+    private func close() {
+        withAnimation(.spring(response: 0.26, dampingFraction: 0.88)) {
+            offset = 0
+        }
+        if activeId == rowId {
+            activeId = nil
+        }
+    }
+}
+
+private struct HorizontalPanBridge: UIViewRepresentable {
+    let dragDisabled: Bool
+    let canSwipeRight: Bool
+    let canSwipeLeft: Bool
+    let onBegan: () -> Void
+    let onChanged: (CGFloat) -> Void
+    let onEnded: (CGFloat) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+    func makeUIView(context: Context) -> PanAnchorView {
+        let view = PanAnchorView()
+        view.isUserInteractionEnabled = false
+        view.isAccessibilityElement = false
+        view.coordinator = context.coordinator
+        return view
+    }
+
+    func updateUIView(_ view: PanAnchorView, context: Context) {
+        context.coordinator.parent = self
+        view.coordinator = context.coordinator
+        view.attachIfNeeded()
+    }
+
+    static func dismantleUIView(_ view: PanAnchorView, coordinator: Coordinator) {
+        coordinator.detach()
+    }
+
+    @MainActor
+    final class PanAnchorView: UIView {
+        weak var coordinator: Coordinator?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window == nil {
+                coordinator?.detach()
+            } else {
+                attachIfNeeded()
+            }
+        }
+
+        func attachIfNeeded() {
+            coordinator?.attach(anchor: self)
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var parent: HorizontalPanBridge
+        private weak var anchorView: UIView?
+        private weak var attachedHost: UIView?
+        private weak var hostScrollView: UIScrollView?
+        private var pan: UIPanGestureRecognizer?
+
+        init(parent: HorizontalPanBridge) {
+            self.parent = parent
+        }
+
+        func attach(anchor: UIView) {
+            anchorView = anchor
+            var candidate = anchor.superview
+            var contextHost: UIView?
+            var fallbackHost: UIView? = anchor.superview
+            var scroll: UIScrollView?
+            while let view = candidate {
+                if let s = view as? UIScrollView {
+                    scroll = s
+                    break
+                }
+                if view.interactions.contains(where: { $0 is UIContextMenuInteraction }) {
+                    contextHost = view
+                }
+                fallbackHost = view
+                candidate = view.superview
+            }
+            hostScrollView = scroll
+            let targetHost = contextHost ?? fallbackHost
+            guard let host = targetHost else { return }
+            if attachedHost === host, pan != nil { return }
+            detach()
+
+            let recognizer = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+            recognizer.maximumNumberOfTouches = 1
+            recognizer.delegate = self
+            host.addGestureRecognizer(recognizer)
+            attachedHost = host
+            pan = recognizer
+        }
+
+        func detach() {
+            if let pan, let host = attachedHost {
+                host.removeGestureRecognizer(pan)
+            }
+            pan = nil
+            attachedHost = nil
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard !parent.dragDisabled,
+                  let pan = gestureRecognizer as? UIPanGestureRecognizer,
+                  let anchor = anchorView, anchor.window != nil,
+                  let host = gestureRecognizer.view else { return false }
+
+            let locationInAnchor = pan.location(in: anchor)
+            guard anchor.bounds.contains(locationInAnchor) else { return false }
+
+            let velocity = pan.velocity(in: host)
+            guard abs(velocity.x) > abs(velocity.y) * 1.25 else { return false }
+
+            // Preserve the system back-swipe gesture from the leading screen edge.
+            if let window = anchor.window, pan.location(in: window).x < 22, velocity.x > 0 {
+                return false
+            }
+            if velocity.x > 0 && !parent.canSwipeRight { return false }
+            if velocity.x < 0 && !parent.canSwipeLeft { return false }
+            return true
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            false
+        }
+
+        @objc private func handlePan(_ recognizer: UIPanGestureRecognizer) {
+            guard let host = recognizer.view else { return }
+            switch recognizer.state {
+            case .began:
+                if let scrollPan = hostScrollView?.panGestureRecognizer, scrollPan.isEnabled {
+                    scrollPan.isEnabled = false
+                    scrollPan.isEnabled = true
+                }
+                parent.onBegan()
+            case .changed:
+                parent.onChanged(recognizer.translation(in: host).x)
+            case .ended, .cancelled, .failed:
+                parent.onEnded(recognizer.velocity(in: host).x)
+            default:
+                break
+            }
+        }
+    }
+}
+
 extension View {
     /// Android reminder row gestures: right swipe (indent / reschedule), left swipe
     /// (Details · Flag · Delete, full swipe deletes) and the long-press menu.
     func reminderRowActions(_ ref: ReminderRef, indentParentId: String? = nil,
                             leading: ReminderLeadingSwipe = .indent,
+                            scrollSwipe: Binding<String?>? = nil,
+                            dragDisabled: Bool = false,
                             onDetails: @escaping () -> Void) -> some View {
-        modifier(ReminderRowActions(ref: ref, indentParentId: indentParentId, leading: leading, onDetails: onDetails))
+        modifier(ReminderRowActions(
+            ref: ref,
+            indentParentId: indentParentId,
+            leading: leading,
+            scrollSwipe: scrollSwipe,
+            dragDisabled: dragDisabled,
+            onDetails: onDetails
+        ))
+    }
+
+    /// Subtask row gestures inside ScrollView: right swipe Outdent, left swipe Details · Flag · Delete,
+    /// and the long-press menu.
+    func subtaskRowActions(_ subtask: ReminderSubtask, parentId: String, listId: String,
+                           scrollSwipe: Binding<String?>? = nil,
+                           dragDisabled: Bool = false,
+                           onDetails: @escaping () -> Void) -> some View {
+        var r = subtask.details ?? Reminder(id: subtask.id, title: subtask.title, completed: subtask.completed)
+        r.id = subtask.id
+        r.title = subtask.title
+        r.completed = subtask.completed
+        r.subtasks = []
+        let ref = ReminderRef(listId: listId, reminder: r)
+        return modifier(ReminderRowActions(
+            ref: ref,
+            parentId: parentId,
+            indentParentId: nil,
+            leading: .outdent,
+            scrollSwipe: scrollSwipe,
+            dragDisabled: dragDisabled,
+            onDetails: onDetails
+        ))
     }
 }

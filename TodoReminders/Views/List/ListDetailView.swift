@@ -5,9 +5,12 @@ struct ListDetailView: View {
     let listId: String
 
     @EnvironmentObject private var store: ReminderStore
+    @EnvironmentObject private var cloud: CloudSyncService
+    @EnvironmentObject private var sharing: SharingService
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isPixel) private var isPixel
+    @Environment(\.displayScale) private var displayScale
     @PixelTheme private var px
 
     @State private var editorMode: ReminderEditorView.Mode?
@@ -25,9 +28,10 @@ struct ListDetailView: View {
     @State private var showSaveTemplate = false
     @State private var templateName = ""
     @State private var selecting = false
-    @StateObject private var reminderReorder = ListRowReorder()
+    @StateObject private var reminderReorder = ListRowReorder(liveIndentOverlay: true)
     @ObservedObject private var inlineEdit = InlineEditCoordinator.shared
     @State private var collapsedSubtasks: Set<String> = []
+    @State private var activeSwipeId: String? = nil
     @State private var selectedIds: Set<String> = []
     @State private var confirmDeleteSelection = false
     @State private var showShare = false
@@ -63,7 +67,12 @@ struct ListDetailView: View {
 
     private func standardContent(_ currentList: ReminderList) -> some View {
         let list = reminderReorder.landing.flatMap {
-            currentList.applyingReminderDrop($0, newSectionID: "__drag_section_preview__", collapsedParents: collapsedSubtasks)
+            currentList.applyingReminderDrop(
+                $0,
+                newSectionID: "__drag_section_preview__",
+                collapsedParents: collapsedSubtasks,
+                expandCollapsedTarget: false
+            )
         } ?? currentList
         let visible = list.sortedReminders.filter { list.showCompleted || !$0.completed }
         let sectionIds = Set(list.sections.map(\.id))
@@ -93,25 +102,29 @@ struct ListDetailView: View {
     }
 
     private func reminderList(_ list: ReminderList, visible: [Reminder], others: [Reminder], completedCount: Int) -> some View {
-        List {
-            // Android list header: 34pt extra-bold in the list colour.
-            ListPixelTitle(text: list.name, color: list.color, size: 34)
-                .listRowSeparator(.hidden)
-                .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 4, trailing: 20))
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                // Android list header: 34pt extra-bold in the list colour.
+                ListPixelTitle(text: list.name, color: list.color, size: 34)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 4)
+                    .padding(.bottom, 6)
 
-            if completedCount > 0 {
-                completedBar(list, count: completedCount)
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
+                if completedCount > 0 {
+                    completedBar(list, count: completedCount)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 6)
+                }
+
+                ForEach(list.sections) { section in
+                    sectionView(list, section: section, reminders: visible.filter { $0.sectionId == section.id }, showHeader: true)
+                }
+
+                sectionView(list, section: nil, reminders: others, showHeader: !list.sections.isEmpty)
             }
-
-            ForEach(list.sections) { section in
-                sectionView(list, section: section, reminders: visible.filter { $0.sectionId == section.id }, showHeader: true)
-            }
-
-            sectionView(list, section: nil, reminders: others, showHeader: !list.sections.isEmpty)
+            .padding(.bottom, 28)
         }
-        .listStyle(.plain)
+        .scrollDismissesKeyboard(.interactively)
         .todoListScrollChrome(Text(list.name))
         .scrollContentBackground(.hidden)
         .background(ListPixelPageBackground())
@@ -237,6 +250,12 @@ struct ListDetailView: View {
             Text("This will delete all reminders in this list.")
         }
         .sheet(isPresented: $showShare) { ListShareSheet(listId: listId) }
+        .task(id: "\(listId)|\(cloud.session?.accountKey ?? "")") {
+            guard let session = cloud.session, let client = cloud.activeClient else { return }
+            let state = sharing.listState(list, session: session)
+            guard state.isShared, let remoteId = state.remoteRecordId, !remoteId.isEmpty else { return }
+            try? await sharing.pullSharedList(state, client: client, session: session, reminders: store)
+        }
     }
 
     // MARK: - Completed bar
@@ -266,18 +285,32 @@ struct ListDetailView: View {
     @ViewBuilder
     private func sectionView(_ list: ReminderList, section: ListSection?, reminders: [Reminder], showHeader: Bool) -> some View {
         if showHeader {
-            Section {
+            let row = ReminderDragRow.section(section?.id)
+            let isCollapsed = section?.collapsed ?? list.othersCollapsed
+            let isHighlighted = isCollapsed
+                && reminderReorder.landing?.target == row.key
+                && (reminderReorder.landing?.position == .inside || reminderReorder.landing?.position == .after)
+            let draggingThisSection = section != nil && reminderReorder.source == row.key
+
+            sectionHeader(list, section: section)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 10)
+                .background {
+                    if isHighlighted {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(list.color.opacity(0.14))
+                            .padding(.horizontal, 12)
+                    }
+                }
+                .contentShape(Rectangle())
+                .listRowDrag(reminderReorder, id: row.key, actions: section == nil ? nil : dragActions(for: row))
+                .opacity(draggingThisSection ? 0 : 1)
+
+            if !draggingThisSection {
                 sectionRows(list, section: section, reminders: reminders)
-            } header: {
-                let row = ReminderDragRow.section(section?.id)
-                sectionHeader(list, section: section)
-                    .listRowDrag(reminderReorder, id: row.key, actions: section == nil ? nil : dragActions(for: row))
-                    .opacity(reminderReorder.source == row.key ? 0 : 1)
             }
         } else {
-            Section {
-                sectionRows(list, section: section, reminders: reminders)
-            }
+            sectionRows(list, section: section, reminders: reminders)
         }
     }
 
@@ -287,21 +320,17 @@ struct ListDetailView: View {
             if selecting {
                 selectionRows(list, reminders: reminders)
             } else {
-                // One flat ForEach (reminders and their open subtasks) so native onMove sees every row.
+                // One flat ForEach (reminders and their open subtasks) so drag preview tracks every row.
                 let rows = flatRows(reminders)
                 ForEach(rows, id: \.key) { row in
                     switch row {
                     case .reminder(let r, let indentParent):
                         reminderDragRow(ReminderRef(listId: list.id, reminder: r), indentParent: indentParent)
                             .id(r.id)
-                            .moveDisabled(r.completed)
                     case .subtask(let child, let parent):
-                        subtaskDragRow(child, parent: parent, tint: list.color)
-                            .moveDisabled(parent.completed)
+                        subtaskDragRow(child, parent: parent, listId: list.id, tint: list.color)
                     }
                 }
-                .onRowMove(rows.map(\.key)) { key in ReminderDragRow(key).flatMap { dragActions(for: $0) } }
-                .listRowBackground(Color.clear)
 
                 newReminderRow(list, sectionId: section?.id)
             }
@@ -332,85 +361,183 @@ struct ListDetailView: View {
 
     private func selectionRows(_ list: ReminderList, reminders: [Reminder]) -> some View {
         ForEach(reminders) { r in
-                    Button {
-                        if selectedIds.contains(r.id) { selectedIds.remove(r.id) } else { selectedIds.insert(r.id) }
-                    } label: {
-                        HStack(spacing: 12) {
-                            if isPixel {
-                                PixelCheckBox(isOn: selectedIds.contains(r.id), ring: selectedIds.contains(r.id) ? list.color : px.inkDim, fill: list.color)
-                            } else {
-                                Image(systemName: selectedIds.contains(r.id) ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(selectedIds.contains(r.id) ? list.color : Color.secondary)
-                            }
-                            Text(r.title).foregroundStyle(.primary)
-                            Spacer()
-                        }.contentShape(Rectangle())
-                    }.buttonStyle(.plain)
+            VStack(spacing: 0) {
+                Button {
+                    if selectedIds.contains(r.id) { selectedIds.remove(r.id) } else { selectedIds.insert(r.id) }
+                } label: {
+                    HStack(spacing: 12) {
+                        if isPixel {
+                            PixelCheckBox(isOn: selectedIds.contains(r.id), ring: selectedIds.contains(r.id) ? list.color : px.inkDim, fill: list.color)
+                        } else {
+                            Image(systemName: selectedIds.contains(r.id) ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(selectedIds.contains(r.id) ? list.color : Color.secondary)
+                        }
+                        Text(r.title).foregroundStyle(.primary)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 10)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                rowSeparator(inset: 54)
+            }
         }
-        .listRowBackground(Color.clear)
     }
 
     private func reminderDragRow(_ ref: ReminderRef, indentParent: String?) -> some View {
         let reminder = ref.reminder
         let row = ReminderDragRow.reminder(reminder.id)
-        return HStack(spacing: 0) {
-            ReminderRow(ref: ref) {
-                editorMode = .edit(reminderId: reminder.id)
-            }
-            if !reminder.subtasks.isEmpty {
-                Button {
-                    withAnimation(.snappy) {
-                        if collapsedSubtasks.contains(reminder.id) { collapsedSubtasks.remove(reminder.id) }
-                        else { collapsedSubtasks.insert(reminder.id) }
-                    }
-                } label: {
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.bold())
-                        .foregroundStyle(.secondary)
-                        .rotationEffect(.degrees(collapsedSubtasks.contains(reminder.id) ? 0 : 90))
-                        .frame(width: 30, height: 36)
+        return VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                ReminderRow(ref: ref) {
+                    editorMode = .edit(reminderId: reminder.id)
                 }
-                .buttonStyle(.borderless)
-                .accessibilityLabel(collapsedSubtasks.contains(reminder.id) ? Text("Expand Subtasks") : Text("Collapse Subtasks"))
+                if !reminder.subtasks.isEmpty {
+                    Button {
+                        withAnimation(.snappy) {
+                            if collapsedSubtasks.contains(reminder.id) { collapsedSubtasks.remove(reminder.id) }
+                            else { collapsedSubtasks.insert(reminder.id) }
+                        }
+                    } label: {
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.bold())
+                            .foregroundStyle(.secondary)
+                            .rotationEffect(.degrees(collapsedSubtasks.contains(reminder.id) ? 0 : 90))
+                            .frame(width: 30, height: 36)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(collapsedSubtasks.contains(reminder.id) ? Text("Expand Subtasks") : Text("Collapse Subtasks"))
+                }
             }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 3)
+
+            rowSeparator(inset: 54)
         }
         .background {
             if reminderReorder.landing?.target == row.key && reminderReorder.landing?.position == .inside {
-                RoundedRectangle(cornerRadius: 10).fill(Color.accentColor.opacity(0.12))
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.accentColor.opacity(0.12))
+                    .padding(.horizontal, 12)
             }
         }
         .listRowDrag(reminderReorder, id: row.key, actions: reminder.completed ? nil : dragActions(for: row))
         .opacity(taskIsLifted(reminder.id) || reminderReorder.source == ReminderDragRow.section(reminder.sectionId).key ? 0 : 1)
-        .reminderRowActions(ref, indentParentId: indentParent) {
+        .reminderRowActions(
+            ref,
+            indentParentId: indentParent,
+            scrollSwipe: $activeSwipeId,
+            dragDisabled: reminderReorder.source != nil
+        ) {
             editorMode = .edit(reminderId: reminder.id)
         }
     }
 
-    private func subtaskDragRow(_ child: ReminderSubtask, parent: Reminder, tint: Color) -> some View {
+    private func subtaskDragRow(_ child: ReminderSubtask, parent: Reminder, listId: String, tint: Color) -> some View {
         let row = ReminderDragRow.subtask(child.id)
-        return HStack(spacing: 10) {
-            Button { store.toggleCompleted(child.id) } label: {
-                if isPixel {
-                    PixelCheckBox(isOn: child.completed, ring: px.inkDim, fill: tint)
-                } else {
-                    Image(systemName: child.completed ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: 19, weight: .medium))
-                        .foregroundStyle(child.completed ? tint : Color.secondary)
+        let details = child.details
+        let notes = details?.notes.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let due = details.flatMap { ReminderFormatting.dueText($0) }
+        let isOverdue = details?.isOverdue == true && !child.completed
+        let marks = details?.priorityLevel.marks ?? ""
+        let flagged = details?.flagged == true
+
+        return VStack(spacing: 0) {
+            HStack(alignment: .top, spacing: 10) {
+                Button {
+                    withAnimation { store.toggleCompleted(child.id) }
+                } label: {
+                    if isPixel {
+                        PixelCheckBox(isOn: child.completed, ring: px.inkDim, fill: tint)
+                    } else {
+                        Image(systemName: child.completed ? "checkmark.circle.fill" : "circle")
+                            .font(.system(size: 19, weight: .medium))
+                            .foregroundStyle(child.completed ? tint : Color.secondary)
+                    }
+                }
+                .buttonStyle(.borderless)
+                .padding(.top, 1)
+                .accessibilityLabel(child.completed ? Text("Mark Incomplete") : Text("Mark Complete"))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    subtaskTitleText(child.title, marks: marks, completed: child.completed, tint: tint)
+                        .strikethrough(child.completed)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                    if !notes.isEmpty {
+                        Text(notes)
+                            .font(.system(size: 13))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    }
+
+                    if due != nil || details?.urgent == true {
+                        HStack(spacing: 6) {
+                            if let due {
+                                Text(due)
+                                    .foregroundStyle(isOverdue ? Color.red : Color.secondary)
+                            }
+                            if details?.urgent == true {
+                                Image(systemName: "alarm")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(isOverdue ? Color.red : Color.secondary)
+                            }
+                        }
+                        .font(.system(size: 13))
+                    }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    editorMode = .editSubtask(parentId: parent.id, subtaskId: child.id)
+                }
+
+                if flagged {
+                    Image(systemName: "flag.fill")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color(argb: 0xFFFF9500))
+                        .padding(.top, 3)
                 }
             }
-            .buttonStyle(.borderless)
-            .accessibilityLabel(child.completed ? Text("Mark Incomplete") : Text("Mark Complete"))
-            Text(child.title)
-                .foregroundStyle(child.completed ? Color.secondary : Color.primary)
-                .strikethrough(child.completed)
-            Spacer(minLength: 0)
+            .padding(.leading, 54)
+            .padding(.trailing, 20)
+            .padding(.vertical, 6)
+            .listPixelRowRule(inset: 54)
+
+            rowSeparator(inset: 54)
         }
-        .padding(.leading, 34)
-        .frame(minHeight: 30)
         .contentShape(Rectangle())
         .listRowDrag(reminderReorder, id: row.key, actions: parent.completed ? nil : dragActions(for: row))
         .opacity(taskIsLifted(child.id) || taskIsLifted(parent.id) ||
                  reminderReorder.source == ReminderDragRow.section(parent.sectionId).key ? 0 : 1)
+        .subtaskRowActions(
+            child,
+            parentId: parent.id,
+            listId: listId,
+            scrollSwipe: $activeSwipeId,
+            dragDisabled: reminderReorder.source != nil
+        ) {
+            editorMode = .editSubtask(parentId: parent.id, subtaskId: child.id)
+        }
+    }
+
+    private func subtaskTitleText(_ rawTitle: String, marks: String, completed: Bool, tint: Color) -> Text {
+        let title = rawTitle.isEmpty ? String(localized: "New Reminder") : rawTitle
+        let base = Text(title).font(.system(size: 16)).foregroundColor(completed ? .secondary : .primary)
+        guard !marks.isEmpty else { return base }
+        return Text(marks + " ").font(.system(size: 16, weight: .semibold))
+            .foregroundColor(completed ? .secondary : tint) + base
+    }
+
+    @ViewBuilder
+    private func rowSeparator(inset: CGFloat) -> some View {
+        if !isPixel {
+            Rectangle()
+                .fill(Color(uiColor: .separator).opacity(0.45))
+                .frame(height: 1.0 / max(displayScale, 1))
+                .padding(.leading, inset)
+        }
     }
 
     private func taskIsLifted(_ id: String) -> Bool {
@@ -419,13 +546,14 @@ struct ListDetailView: View {
 
     private func dragActions(for source: ReminderDragRow) -> ListRowDragActions? {
         guard !selecting, inlineEdit.activeId == nil, let list = store.list(id: listId), !list.columns else { return nil }
+        let startsIndented: Bool = if case .subtask = source { true } else { false }
         return ListRowDragActions(
             accepts: { key in
                 guard let current = store.list(id: listId), let target = ReminderDragRow(key),
                       source.taskID == nil || source.taskID != target.taskID else { return false }
                 if case .section = source {
-                    guard let section = target.sectionID(in: current) else { return false }
-                    return section != source.sectionID(in: current)
+                    guard case .section(let targetID) = target, targetID != nil else { return false }
+                    return targetID != source.sectionID(in: current)
                 }
                 switch target {
                 case .section: return true
@@ -436,6 +564,12 @@ struct ListDetailView: View {
             isSourcePlaceholder: { key in
                 source.taskID != nil && source.taskID == ReminderDragRow(key)?.taskID
             },
+            startsIndented: startsIndented,
+            isPreviewIndented: { drop in
+                guard let drop, let current = store.list(id: listId) else { return startsIndented }
+                return current.isDropNestedAsSubtask(drop, collapsedParents: collapsedSubtasks)
+            },
+            crossScreenPayload: crossScreenPayload(for: source, in: list),
             canHold: { key in
                 guard let current = store.list(id: listId), let target = ReminderDragRow(key),
                       let moving = source.taskID else { return false }
@@ -451,6 +585,21 @@ struct ListDetailView: View {
             },
             commit: commitReminderDrag
         )
+    }
+
+    private func crossScreenPayload(for source: ReminderDragRow, in list: ReminderList) -> CrossScreenDragPayload? {
+        switch source {
+        case .reminder(let id):
+            guard let r = list.reminders.first(where: { $0.id == id }) else { return nil }
+            return CrossScreenDragPayload.reminder(r, in: list)
+        case .subtask(let id):
+            guard let parent = source.parent(in: list),
+                  let sub = parent.subtasks.first(where: { $0.id == id }) else { return nil }
+            return CrossScreenDragPayload.subtask(sub, parentId: parent.id, in: list)
+        case .section(let id):
+            guard let id, let section = list.sections.first(where: { $0.id == id }) else { return nil }
+            return CrossScreenDragPayload.section(section, in: list)
+        }
     }
 
     private func commitReminderDrag(_ drop: ListRowDrop) {
@@ -538,9 +687,8 @@ struct ListDetailView: View {
                 .submitLabel(.next)
                 .onSubmit { submitNewReminder(key: key, sectionId: sectionId) }
         }
-        .padding(.vertical, 4)
-        .listRowSeparator(.hidden)
-        .moveDisabled(true)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
     }
 
     // MARK: - Toolbar menu

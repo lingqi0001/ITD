@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // Port of Android CourseScreens.kt (CourseScheduleHost / CourseMainScreen / CourseHomePage /
 // TimetableGrid). The course pages share one NavigationStack: shown as the Courses tab, or as a
@@ -340,10 +341,18 @@ struct TimetableGrid: View {
                 GeometryReader { geo in
                     let colWidth = geo.size.width / 7
                     ZStack(alignment: .topLeading) {
-                        // Empty grid: long-press + drag selects periods for a new course.
-                        Color.clear
-                            .contentShape(Rectangle())
-                            .gesture(newCourseGesture(colWidth: colWidth, periods: periods.count, weekdays: weekdays))
+                        // Empty grid: long-press + drag selects periods for a new course while quick drags scroll freely.
+                        TimetableLongPressOverlay(
+                            onBeganOrChanged: { start, current in
+                                handleNewCourseDrag(start: start, current: current, colWidth: colWidth, periods: periods.count)
+                            },
+                            onEnded: { cancelled in
+                                if !cancelled, let s = selection {
+                                    path.append(.edit(courseId: nil, weekday: weekdays[s.column], periodStart: s.from, periodEnd: s.to))
+                                }
+                                selection = nil
+                            }
+                        )
                         ForEach(Array(periods.indices.dropFirst()), id: \.self) { row in
                             Rectangle()
                                 .fill(Color.secondary.opacity(0.15))
@@ -501,26 +510,131 @@ struct TimetableGrid: View {
         }
     }
 
-    private func newCourseGesture(colWidth: CGFloat, periods: Int, weekdays: [Int]) -> some Gesture {
-        LongPressGesture(minimumDuration: 0.4)
-            .sequenced(before: DragGesture(minimumDistance: 0))
-            .onChanged { value in
-                // The long press completes before the drag reports a position; until it does the
-                // location would read (0, 0) and select the top-left cell, so wait for a real point.
-                guard case .second(true, let dragValue) = value, let drag = dragValue, periods > 0 else { return }
-                let location = drag.location
-                let start = drag.startLocation
-                let column = min(max(Int(start.x / max(colWidth, 1)), 0), 6)
-                let a = min(max(Int(start.y / Self.rowHeight), 0), periods - 1) + 1
-                let b = min(max(Int(location.y / Self.rowHeight), 0), periods - 1) + 1
-                if selection == nil { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
-                selection = (column, min(a, b), max(a, b))
+    private func handleNewCourseDrag(start: CGPoint, current: CGPoint, colWidth: CGFloat, periods: Int) {
+        guard periods > 0 else { return }
+        let column = min(max(Int(start.x / max(colWidth, 1)), 0), 6)
+        let a = min(max(Int(start.y / Self.rowHeight), 0), periods - 1) + 1
+        let b = min(max(Int(current.y / Self.rowHeight), 0), periods - 1) + 1
+        if selection == nil { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
+        selection = (column, min(a, b), max(a, b))
+    }
+}
+
+/// UIKit long-press recognizer that stays passive during quick vertical/horizontal drags so the
+/// enclosing `List` and `TabView(.page)` scroll freely, then locks scroll views once a 0.4s
+/// long press begins to select a period range.
+private struct TimetableLongPressOverlay: UIViewRepresentable {
+    var onBeganOrChanged: (_ start: CGPoint, _ current: CGPoint) -> Void
+    var onEnded: (_ cancelled: Bool) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onBeganOrChanged: onBeganOrChanged, onEnded: onEnded)
+    }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .clear
+        let press = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handle(_:)))
+        press.minimumPressDuration = 0.4
+        press.allowableMovement = 10
+        press.delaysTouchesBegan = false
+        press.delaysTouchesEnded = false
+        press.cancelsTouchesInView = true
+        press.delegate = context.coordinator
+        view.addGestureRecognizer(press)
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        context.coordinator.onBeganOrChanged = onBeganOrChanged
+        context.coordinator.onEnded = onEnded
+    }
+
+    static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) {
+        coordinator.restoreScrollViews()
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        private struct LockedScroll {
+            weak var scrollView: UIScrollView?
+            let wasEnabled: Bool
+        }
+
+        var onBeganOrChanged: (_ start: CGPoint, _ current: CGPoint) -> Void
+        var onEnded: (_ cancelled: Bool) -> Void
+        private var startPoint: CGPoint?
+        private var lockedScrolls: [LockedScroll] = []
+
+        init(onBeganOrChanged: @escaping (_ start: CGPoint, _ current: CGPoint) -> Void,
+             onEnded: @escaping (_ cancelled: Bool) -> Void) {
+            self.onBeganOrChanged = onBeganOrChanged
+            self.onEnded = onEnded
+        }
+
+        @objc func handle(_ recognizer: UILongPressGestureRecognizer) {
+            guard let view = recognizer.view else { return }
+            let location = recognizer.location(in: view)
+            switch recognizer.state {
+            case .began:
+                lockAncestorScrollViews(from: view)
+                startPoint = location
+                onBeganOrChanged(location, location)
+            case .changed:
+                let start = startPoint ?? location
+                onBeganOrChanged(start, location)
+            case .ended:
+                restoreScrollViews()
+                startPoint = nil
+                onEnded(false)
+            case .cancelled, .failed:
+                restoreScrollViews()
+                startPoint = nil
+                onEnded(true)
+            default:
+                break
             }
-            .onEnded { _ in
-                if let s = selection {
-                    path.append(.edit(courseId: nil, weekday: weekdays[s.column], periodStart: s.from, periodEnd: s.to))
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let view = gestureRecognizer.view else { return false }
+            return !hasDraggingAncestorScrollView(from: view)
+        }
+
+        private func hasDraggingAncestorScrollView(from view: UIView) -> Bool {
+            var node = view.superview
+            while let current = node {
+                if let scrollView = current as? UIScrollView, scrollView.isDragging || scrollView.isDecelerating {
+                    return true
                 }
-                selection = nil
+                node = current.superview
             }
+            return false
+        }
+
+        private func lockAncestorScrollViews(from view: UIView) {
+            restoreScrollViews()
+            var node = view.superview
+            while let current = node {
+                if let scrollView = current as? UIScrollView {
+                    lockedScrolls.append(LockedScroll(scrollView: scrollView, wasEnabled: scrollView.isScrollEnabled))
+                    scrollView.isScrollEnabled = false
+                }
+                node = current.superview
+            }
+        }
+
+        func restoreScrollViews() {
+            for entry in lockedScrolls {
+                entry.scrollView?.isScrollEnabled = entry.wasEnabled
+            }
+            lockedScrolls.removeAll()
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            // Allow scroll and page pan gestures to win immediately unless the long press has engaged.
+            gestureRecognizer.state == .possible
+        }
     }
 }

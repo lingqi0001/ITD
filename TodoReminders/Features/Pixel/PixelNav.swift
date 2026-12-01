@@ -62,6 +62,9 @@ struct PixelNavBar<ID: Hashable>: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel(Text(item.title))
                     .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+                    .crossScreenSpringLoad(enabled: !selected, highlightRadius: 4) {
+                        onSelect(item.id)
+                    }
                 }
             }
             .padding(.horizontal, u * 2)

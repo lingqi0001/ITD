@@ -133,6 +133,7 @@ struct SidebarHomeView: View {
             .listRowDrag(reorder, id: list.id, actions: store.pinnedListIds.contains(list.id) ? nil : dragActions(list))
             .opacity(reorder.source == list.id ? 0 : 1)
             .homePixelPlainRow()
+            .crossScreenListDropTarget(list: list, store: store)
     }
 
     private func moveActions(_ id: String) -> ListRowDragActions? {

@@ -463,7 +463,7 @@ private struct IntervalRunPage: View {
                 let ctx = TimerFaceContext(
                     dialSize: dial, availableWidth: geo.size.width, phase: facePhase, progress: progress,
                     runGeneration: run.index, restartedFromDone: true, remainingMs: run.remainingMs,
-                    configuredSeconds: seg?.seconds ?? 0, animated: store.glowAnimated, seconds: seconds,
+                    configuredSeconds: seg?.seconds ?? 0, animated: false, seconds: seconds,
                     palette: palette, pageColor: pageColor, dark: dark
                 )
                 TimerFaceView(style: store.style, ctx: ctx, model: faceModel,

@@ -436,6 +436,9 @@ struct AppSidebar: View {
                             .foregroundStyle(chrome.tab == tab ? Color.accentColor : Color.primary)
                     }
                     .listRowBackground(chrome.tab == tab ? Color.primary.opacity(0.08) : Color.clear)
+                    .crossScreenSpringLoad(enabled: chrome.tab != tab, highlightRadius: 10) {
+                        chrome.select(tab)
+                    }
                 }
             }
             if tabs.contains(.reminders) {
@@ -462,6 +465,7 @@ struct AppSidebar: View {
         Section("My Lists") {
             ForEach(store.lists.filter { !$0.isGroup }) { list in
                 Button { open(.list(list.id)) } label: { HomeListRow(list: list) }
+                    .crossScreenListDropTarget(list: list, store: store)
             }
         }
     }

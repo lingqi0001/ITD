@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 @main
 struct TodoRemindersApp: App {
@@ -10,6 +11,7 @@ struct TodoRemindersApp: App {
     @StateObject private var backupService: TodoBackupService
     @StateObject private var cloudSync: CloudSyncService
     @StateObject private var sharing = SharingService()
+    @ObservedObject private var notificationScheduler = NotificationScheduler.shared
     @State private var skinController = AppSkinController()
 
     init() {
@@ -50,10 +52,94 @@ struct TodoRemindersApp: App {
                 .onReceive(courseStore.$book.dropFirst()) { _ in cloudSync.localChanged() }
                 .onReceive(calendarStore.$calendars.dropFirst()) { _ in cloudSync.localChanged() }
                 .onReceive(calendarStore.$events.dropFirst()) { _ in cloudSync.localChanged() }
+                .onReceive(calendarStore.$deletedEvents.dropFirst()) { _ in cloudSync.localChanged() }
                 .onReceive(countdownStore.$items.dropFirst()) { _ in cloudSync.localChanged() }
+                .onReceive(countdownStore.$deletedCountdowns.dropFirst()) { _ in cloudSync.localChanged() }
                 .onReceive(timerStore.$presets.dropFirst()) { _ in cloudSync.localChanged() }
                 .onReceive(timerStore.$sequences.dropFirst()) { _ in cloudSync.localChanged() }
                 .onReceive(timerStore.logs.$entries.dropFirst()) { _ in cloudSync.localChanged() }
+                .fullScreenCover(item: $notificationScheduler.activeUrgentAlarm) { alarm in
+                    UrgentAlarmView(alarm: alarm)
+                }
+        }
+    }
+}
+
+private struct UrgentAlarmView: View {
+    let alarm: UrgentAlarmItem
+
+    var body: some View {
+        ZStack {
+            LinearGradient(
+                colors: [Color(red: 0.14, green: 0.04, blue: 0.05), .black],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea()
+
+            VStack(spacing: 28) {
+                Spacer()
+                Image(systemName: "alarm.fill")
+                    .font(.system(size: 56, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 112, height: 112)
+                    .background(Circle().fill(Color.red.opacity(0.88)))
+                VStack(spacing: 10) {
+                    Text("Urgent Reminder")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.red.opacity(0.9))
+                        .textCase(.uppercase)
+                    Text(alarm.title.isEmpty ? String(localized: "Reminder") : alarm.title)
+                        .font(.largeTitle.weight(.bold))
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                    if !alarm.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text(alarm.notes)
+                            .font(.body)
+                            .foregroundStyle(.white.opacity(0.8))
+                            .multilineTextAlignment(.center)
+                            .lineLimit(4)
+                    }
+                }
+                .padding(.horizontal, 28)
+                Spacer()
+                VStack(spacing: 12) {
+                    Button {
+                        NotificationScheduler.shared.snoozeActiveUrgentAlarm()
+                    } label: {
+                        Text("Snooze 9 Minutes")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 16)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.orange)
+
+                    Button {
+                        NotificationScheduler.shared.completeActiveUrgentAlarm()
+                    } label: {
+                        Text("Mark Completed")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 16)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.green)
+
+                    Button(role: .cancel) {
+                        NotificationScheduler.shared.stopActiveUrgentAlarm()
+                    } label: {
+                        Text("Stop")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 16)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.white)
+                }
+                .padding(.horizontal, 24)
+                .padding(.bottom, 28)
+            }
         }
     }
 }
@@ -88,6 +174,7 @@ struct RootTabView: View {
     /// System-bar mode only: the custom bar is standing in for the system bar while "More" is open.
     @State private var moreOverlay = false
     @State private var loadedTabs: Set<AppTab> = []
+    @ObservedObject private var crossDrag = CrossScreenDrag.shared
     @ScaledMetric(relativeTo: .headline) private var moreHeaderHeight = GlassTabNavigation.defaultHeaderHeight
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.appSkin) private var skin
@@ -150,7 +237,11 @@ struct RootTabView: View {
         .onChange(of: chrome.tab) { _, tab in
             storedTab = tab.rawValue
             utility = nil
+            if tab == .timer, crossDrag.active != nil, timerStore.mode == .interval {
+                timerStore.mode = .countdown
+            }
         }
+        .background { CrossScreenRootWindowDropOverlay() }
         .preferredColorScheme(appearance == "light" ? .light : (appearance == "dark" ? .dark : nil))
         .onChange(of: tabs) { _, shown in
             if shown.count <= 4 { moreExpanded = false }
@@ -221,7 +312,7 @@ struct RootTabView: View {
                 ForEach(systemPrimaryTabs) { tab in
                     tabPage(tab)
                         .toolbar(systemBarHidden(for: tab) ? .hidden : .automatic, for: .tabBar)
-                        .background(SystemTabBarFade(hidden: moreOverlay))
+                        .background(SystemTabBarFade(hidden: moreOverlay, primaryTabs: systemPrimaryTabs, hasMore: !systemOverflow.isEmpty, onSelect: { chrome.select($0) }, onMore: openSystemMore))
                         .tabItem { Label(tab.title, systemImage: tab.symbol) }
                         .tag(RootTabTag.tab(tab))
                 }
@@ -242,7 +333,7 @@ struct RootTabView: View {
                         }
                     }
                     .toolbar(systemBarHidden(for: chrome.tab) ? .hidden : .automatic, for: .tabBar)
-                    .background(SystemTabBarFade(hidden: moreOverlay))
+                    .background(SystemTabBarFade(hidden: moreOverlay, primaryTabs: systemPrimaryTabs, hasMore: !systemOverflow.isEmpty, onSelect: { chrome.select($0) }, onMore: openSystemMore))
                     .tabItem { Label("More", systemImage: "ellipsis") }
                     .tag(RootTabTag.more)
                 }
@@ -301,7 +392,7 @@ struct RootTabView: View {
         .overlay {
             GeometryReader { geometry in
                 // Read the device inset after excluding the keyboard from this overlay.
-                let bottomGap = max(6, geometry.safeAreaInsets.bottom - 12)
+                let bottomGap = max(8, geometry.safeAreaInsets.bottom - 13)
                 Color.clear
                     .allowsHitTesting(false)
                     .overlay(alignment: .bottom) {
@@ -310,7 +401,7 @@ struct RootTabView: View {
                                                moreExpanded: $moreExpanded, headerHeight: moreHeaderHeight,
                                                onSelect: { chrome.select($0) },
                                                onEdit: { utility = .settings })
-                                .padding(.horizontal, 16)
+                                .padding(.horizontal, 21)
                                 .padding(.bottom, bottomGap)
                                 .transition(.move(edge: .bottom).combined(with: .opacity))
                         }
@@ -340,9 +431,11 @@ struct RootTabView: View {
 
     /// Page transitions can hide the floating bottom bar without changing system toolbar visibility.
     private var bottomBarHidden: Bool {
-        (chrome.tab == .countdown && !chrome.isAtRoot(.countdown)) ||
-        isIntervalPreview(chrome.tab) ||
-        !(chrome.suppressed[chrome.tab] ?? []).isDisjoint(with: [
+        let dragOverride = crossDrag.active?.canSwitchTabs == true
+        if !dragOverride && ((chrome.tab == .countdown && !chrome.isAtRoot(.countdown)) || isIntervalPreview(chrome.tab)) {
+            return true
+        }
+        return !(chrome.suppressed[chrome.tab] ?? []).isDisjoint(with: [
             "timer-fullscreen", "home-search", "calendar-search", "countdown-search", "timer-search"
         ])
     }
@@ -382,6 +475,12 @@ enum RootTabTag: Hashable {
 /// toolbar) keeps the bar's safe-area space, so the page underneath does not jump.
 private struct SystemTabBarFade: UIViewControllerRepresentable {
     let hidden: Bool
+    let primaryTabs: [AppTab]
+    let hasMore: Bool
+    let onSelect: @MainActor (AppTab) -> Void
+    let onMore: @MainActor () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
     func makeUIViewController(context: Context) -> UIViewController {
         let controller = UIViewController()
@@ -390,10 +489,75 @@ private struct SystemTabBarFade: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: UIViewController, context: Context) {
+        context.coordinator.parent = self
         let alpha: CGFloat = hidden ? 0 : 1
         // The tab bar controller is only reachable once this child is attached.
         DispatchQueue.main.async {
-            controller.tabBarController?.tabBar.alpha = alpha
+            guard let tabBar = controller.tabBarController?.tabBar else { return }
+            tabBar.alpha = alpha
+            context.coordinator.attach(to: tabBar)
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UIDropInteractionDelegate {
+        var parent: SystemTabBarFade
+        private weak var attachedTabBar: UITabBar?
+        private var interaction: UIDropInteraction?
+        private var hoveredSlot: Int?
+        private var hoverTask: Task<Void, Never>?
+
+        init(parent: SystemTabBarFade) { self.parent = parent }
+
+        func attach(to tabBar: UITabBar) {
+            guard attachedTabBar !== tabBar else { return }
+            if let old = attachedTabBar, let interaction { old.removeInteraction(interaction) }
+            let drop = UIDropInteraction(delegate: self)
+            tabBar.addInteraction(drop)
+            attachedTabBar = tabBar
+            interaction = drop
+        }
+
+        func dropInteraction(_ interaction: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
+            CrossScreenDrag.shared.active?.canSwitchTabs == true
+        }
+
+        func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal {
+            guard let tabBar = attachedTabBar else { return UIDropProposal(operation: .cancel) }
+            if let window = tabBar.window {
+                CrossScreenDrag.shared.updatePoint(session.location(in: window))
+            }
+            let totalSlots = parent.primaryTabs.count + (parent.hasMore ? 1 : 0)
+            guard totalSlots > 0, tabBar.bounds.width > 0 else { return UIDropProposal(operation: .cancel) }
+            let x = session.location(in: tabBar).x
+            let slot = min(max(Int((x / tabBar.bounds.width) * CGFloat(totalSlots)), 0), totalSlots - 1)
+            if hoveredSlot != slot {
+                hoveredSlot = slot
+                hoverTask?.cancel()
+                hoverTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .milliseconds(350))
+                    guard !Task.isCancelled, let self, self.hoveredSlot == slot else { return }
+                    UISelectionFeedbackGenerator().selectionChanged()
+                    if slot < self.parent.primaryTabs.count {
+                        self.parent.onSelect(self.parent.primaryTabs[slot])
+                    } else if self.parent.hasMore {
+                        self.parent.onMore()
+                    }
+                }
+            }
+            return UIDropProposal(operation: .copy)
+        }
+
+        func dropInteraction(_ interaction: UIDropInteraction, sessionDidExit session: UIDropSession) {
+            hoveredSlot = nil
+            hoverTask?.cancel()
+            hoverTask = nil
+        }
+
+        func dropInteraction(_ interaction: UIDropInteraction, sessionDidEnd session: UIDropSession) {
+            hoveredSlot = nil
+            hoverTask?.cancel()
+            hoverTask = nil
         }
     }
 }

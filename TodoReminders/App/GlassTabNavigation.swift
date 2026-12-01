@@ -19,10 +19,10 @@ struct GlassTabNavigation: View {
     @State private var lensOrigin: CGFloat?
     @State private var settling = false
 
-    private static let cellHeight: CGFloat = 52
-    private static let inset: CGFloat = 8
+    private static let cellHeight: CGFloat = 54
+    private static let inset: CGFloat = 4
     private static let rowSpacing: CGFloat = 8
-    private static let cornerRadius: CGFloat = 32
+    private static let cornerRadius: CGFloat = 31
     private static let space = "glass-tab-navigation"
     static let collapsedHeight = cellHeight + inset * 2
     static let defaultHeaderHeight: CGFloat = 30
@@ -102,9 +102,9 @@ struct GlassTabNavigation: View {
                 Capsule()
                     .fill(Color.primary)
                     .opacity(lens.lifted ? (usesLiquidGlass ? 0 : 0.17) : 0.09)
-                    .scaleEffect(lens.lifted && !usesLiquidGlass && !reduceMotion ? 1.10 : 1)
+                    .scaleEffect(lens.lifted && !usesLiquidGlass && !reduceMotion ? 1.08 : 1)
                     .modifier(LensTravel(center: lens.center, origin: lens.origin,
-                                         size: CGSize(width: lens.width, height: Self.cellHeight - 8),
+                                         size: CGSize(width: lens.width, height: Self.cellHeight),
                                          reach: stretchReach(lens, in: size)))
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -162,50 +162,48 @@ struct GlassTabNavigation: View {
     }
 
     private func row(_ slots: [Slot], size: CGSize, response: GlassTabLensPosition) -> some View {
-        let width = cellWidth(in: size.width)
-        return HStack(spacing: 0) {
-            ForEach(0..<slotCount, id: \.self) { column in
-                if column < slots.count {
-                    let slot = slots[column]
-                    item(for: slot)
-                        .foregroundStyle(color(for: slot))
-                        .modifier(GlassTabIconMagnification(center: center(of: slot, in: size) ?? .zero,
-                                                            lens: response, reach: width))
-                        .frame(width: width, height: Self.cellHeight)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(Text(title(for: slot)))
-                        .accessibilityAddTraits(isActive(slot) ? [.isButton, .isSelected] : .isButton)
-                        .accessibilityAction { activate(slot, from: nil, in: size) }
-                } else {
-                    Color.clear
-                        .frame(width: width, height: Self.cellHeight)
-                        .accessibilityHidden(true)
-                }
+        let metrics = slotMetrics(in: size.width)
+        let labelMaxWidth = labelMaxWidth(metrics: metrics)
+        return ZStack(alignment: .leading) {
+            ForEach(slots.indices, id: \.self) { column in
+                let slot = slots[column]
+                item(for: slot, labelMaxWidth: labelMaxWidth)
+                    .foregroundStyle(color(for: slot))
+                    .modifier(GlassTabIconMagnification(center: center(of: slot, in: size) ?? .zero,
+                                                        lens: response, reach: metrics.slotWidth))
+                    .frame(width: metrics.slotWidth, height: Self.cellHeight)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(title(for: slot)))
+                    .accessibilityAddTraits(isActive(slot) ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityAction { activate(slot, from: nil, in: size) }
+                    .crossScreenSpringLoad(enabled: !isActive(slot), highlightRadius: Self.cellHeight / 2) {
+                        activate(slot, from: nil, in: size)
+                    }
+                    .padding(.leading, CGFloat(column) * metrics.step)
             }
         }
+        .frame(width: max(0, size.width - Self.inset * 2), height: Self.cellHeight, alignment: .leading)
     }
 
-    /// Liquid Glass stands in for the system tab bar, so it shows titles like the system items.
+    /// Native UIKit tab item metrics: 18pt Medium Large Symbol in a 28pt slot + 10pt label.
     @ViewBuilder
-    private func item(for slot: Slot) -> some View {
-        if usesLiquidGlass {
-            VStack(spacing: 2) {
-                Image(systemName: symbol(for: slot))
-                    .font(.system(size: 18, weight: .medium))
-                    .frame(height: 24)
-                Text(title(for: slot))
-                    .font(.system(size: 10, weight: .semibold))
-                    .lineLimit(1)
-            }
-        } else {
+    private func item(for slot: Slot, labelMaxWidth: CGFloat) -> some View {
+        VStack(spacing: 1) {
             Image(systemName: symbol(for: slot))
-                .font(.system(size: 21, weight: .semibold))
+                .font(.system(size: 18, weight: .medium))
+                .imageScale(.large)
+                .frame(height: 28)
+            Text(title(for: slot))
+                .font(.system(size: 10, weight: isActive(slot) ? .semibold : .medium))
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .frame(maxWidth: labelMaxWidth)
         }
     }
 
     private func selectionLens(in size: CGSize) -> SelectionLens? {
         guard var point = center(of: selectedSlot, in: size) else { return nil }
-        let width = max(0, cellWidth(in: size.width) - 6)
+        let width = slotMetrics(in: size.width).slotWidth
         let lifted = touch != nil || lensMotion != nil
         let left = min(Self.inset + width / 2, size.width / 2)
         if let value = touch, isDrag(value) {
@@ -213,21 +211,19 @@ struct GlassTabNavigation: View {
             point.x = min(max(value.location.x, left), size.width - left)
         }
 
-        if usesLiquidGlass && lifted && !reduceMotion { point.y -= settling ? 1 : 4 }
         return SelectionLens(center: point, width: width, lifted: lifted,
                              origin: touch == nil && lensMotion != nil ? lensOrigin : nil)
     }
 
     private func stretchReach(_ lens: SelectionLens, in size: CGSize) -> CGFloat {
         guard let origin = lens.origin, !reduceMotion else { return 0 }
-        return min(cellWidth(in: size.width) * 0.55, abs(lens.center.x - origin) * 0.3)
+        return min(slotMetrics(in: size.width).slotWidth * 0.55, abs(lens.center.x - origin) * 0.3)
     }
 
     @available(iOS 26.0, *)
     private func foregroundLens(_ lens: SelectionLens, reach: CGFloat) -> some View {
         let raised = lens.lifted && !reduceMotion
-        let extraWidth = raised ? min(24, lens.width * (settling ? 0.29 : 0.23)) : 0
-        let extraHeight: CGFloat = raised ? (settling ? 8 : 20) : 0
+        let extra: CGFloat = raised ? (settling ? 8 : 16) : 0
         return GlassEffectContainer(spacing: 0) {
             ZStack {
                 if lens.lifted {
@@ -238,13 +234,36 @@ struct GlassTabNavigation: View {
             }
         }
         .modifier(LensTravel(center: lens.center, origin: lens.origin,
-                             size: CGSize(width: lens.width + extraWidth,
-                                          height: Self.cellHeight - 8 + extraHeight),
+                             size: CGSize(width: lens.width + extra,
+                                          height: Self.cellHeight + extra),
                              reach: reach))
     }
 
-    private func cellWidth(in width: CGFloat) -> CGFloat {
-        max(0, width - Self.inset * 2) / CGFloat(slotCount)
+    private func slotMetrics(in width: CGFloat) -> (slotWidth: CGFloat, step: CGFloat) {
+        let contentWidth = max(1, width - Self.inset * 2)
+        let slotWidth: CGFloat
+        if slotCount == 4 || slotCount == 5 {
+            let edgeInset: CGFloat = slotCount == 4 ? 24 : 15
+            let available = width - 2 * edgeInset
+            let gapCount = CGFloat(slotCount - 1)
+            if (available - CGFloat(slotCount) * 54) / gapCount < 14 {
+                slotWidth = min(contentWidth, (width - 28) / CGFloat(slotCount) + 20)
+            } else {
+                let outset = edgeInset - 4
+                let allocation = max(min(54, (available - 2 * gapCount) / CGFloat(slotCount)),
+                                     available / CGFloat(slotCount) - outset)
+                slotWidth = min(contentWidth, allocation + 2 * outset)
+            }
+        } else {
+            slotWidth = contentWidth / CGFloat(slotCount)
+        }
+        let step = slotCount > 1 ? (contentWidth - slotWidth) / CGFloat(slotCount - 1) : 0
+        return (max(1, slotWidth), max(0, step))
+    }
+
+    private func labelMaxWidth(metrics: (slotWidth: CGFloat, step: CGFloat)) -> CGFloat {
+        let available = slotCount > 1 ? min(metrics.slotWidth, metrics.step) : metrics.slotWidth
+        return max(1, available - 4)
     }
 
     private func rowCenter(in height: CGFloat, upper: Bool) -> CGFloat {
@@ -256,21 +275,25 @@ struct GlassTabNavigation: View {
         let upper = !bottomRow.contains(slot)
         guard let column = (upper && expanded ? overflow.map(Slot.tab) : bottomRow).firstIndex(of: slot)
         else { return nil }
-        let distance = Self.inset + cellWidth(in: size.width) * (CGFloat(column) + 0.5)
+        let metrics = slotMetrics(in: size.width)
+        let distance = Self.inset + metrics.slotWidth / 2 + CGFloat(column) * metrics.step
         return CGPoint(x: layoutDirection == .rightToLeft ? size.width - distance : distance,
                        y: rowCenter(in: size.height, upper: upper))
     }
 
-    private func column(at x: CGFloat, in size: CGSize) -> CGFloat? {
-        let width = cellWidth(in: size.width)
-        guard width > 0 else { return nil }
-        return ((layoutDirection == .rightToLeft ? size.width - x : x) - Self.inset) / width
+    private func columnIndex(at x: CGFloat, in size: CGSize, clamp: Bool) -> Int? {
+        let contentWidth = max(0, size.width - Self.inset * 2)
+        guard contentWidth > 0 else { return nil }
+        let localX = (layoutDirection == .rightToLeft ? size.width - x : x) - Self.inset
+        if !clamp && (localX < 0 || localX > contentWidth) { return nil }
+        let metrics = slotMetrics(in: size.width)
+        guard slotCount > 1, metrics.step > 0 else { return 0 }
+        let raw = Int(((localX - metrics.slotWidth / 2) / metrics.step).rounded())
+        return min(max(raw, 0), slotCount - 1)
     }
 
     private func slot(at location: CGPoint, in size: CGSize) -> Slot? {
-        guard let position = column(at: location.x, in: size),
-              position >= 0, position < CGFloat(slotCount) else { return nil }
-        let column = Int(position)
+        guard let column = columnIndex(at: location.x, in: size, clamp: false) else { return nil }
 
         if abs(location.y - rowCenter(in: size.height, upper: false)) <= Self.cellHeight / 2 {
             return bottomRow.indices.contains(column) ? bottomRow[column] : nil
@@ -283,8 +306,8 @@ struct GlassTabNavigation: View {
 
     /// The bottom-row slot under (or nearest to) a horizontal position, ignoring vertical drift.
     private func nearestBottomSlot(to x: CGFloat, in size: CGSize) -> Slot? {
-        guard !bottomRow.isEmpty, let position = column(at: x, in: size) else { return nil }
-        return bottomRow[min(max(Int(position.rounded(.down)), 0), bottomRow.count - 1)]
+        guard !bottomRow.isEmpty, let column = columnIndex(at: x, in: size, clamp: true) else { return nil }
+        return bottomRow[min(column, bottomRow.count - 1)]
     }
 
     private func navigationGesture(in size: CGSize) -> some Gesture {
@@ -334,7 +357,7 @@ struct GlassTabNavigation: View {
                 }
                 return
             }
-            let width = max(0, cellWidth(in: size.width) - 6)
+            let width = slotMetrics(in: size.width).slotWidth
             let left = min(Self.inset + width / 2, size.width / 2)
             let origin = fingerX.map { min(max($0, left), size.width - left) }
                 ?? center(of: selectedSlot, in: size)?.x
@@ -480,7 +503,7 @@ private struct GlassTabIconMagnification: ViewModifier, Animatable {
 
     func body(content: Content) -> some View {
         let focus = lens.influence(at: center, horizontalReach: reach, verticalReach: 37)
-        content.scaleEffect(x: 1 + 0.15 * focus, y: 1 + 0.09 * focus)
+        content.scaleEffect(1 + 0.16 * focus)
     }
 }
 

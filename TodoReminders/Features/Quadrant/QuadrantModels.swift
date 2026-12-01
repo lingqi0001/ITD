@@ -250,7 +250,34 @@ final class QuadrantController: ObservableObject {
     func setCalendar(_ id: String, included: Bool) { if included { excludedCalendarIds.remove(id) } else { excludedCalendarIds.insert(id) } }
 
     func find(_ key: String, reminders: ReminderStore, calendars: CalendarStore) -> QuadrantItem? {
-        sortedItems(reminders, calendars: calendars).first { $0.key == key }
+        if let existing = sortedItems(reminders, calendars: calendars).first(where: { $0.key == key }) {
+            return existing
+        }
+        if let payload = CrossScreenDragPayload.read(key) {
+            return resolveCrossScreenItem(payload, reminders: reminders, calendars: calendars)
+        }
+        if key.hasPrefix("r:"), let id = key.split(separator: ":").last.map(String.init),
+           let ref = reminders.reminder(id: id) {
+            return QuadrantItem(listId: ref.listId, reminder: ref.reminder)
+        }
+        return nil
+    }
+
+    func resolveCrossScreenItem(_ payload: CrossScreenDragPayload, reminders: ReminderStore, calendars: CalendarStore) -> QuadrantItem? {
+        if let qKey = payload.quadrantKey,
+           let existing = sortedItems(reminders, calendars: calendars).first(where: { $0.key == qKey }) {
+            return existing
+        }
+        switch payload.kind {
+        case .reminder:
+            guard let ref = reminders.reminder(id: payload.id) else { return nil }
+            return QuadrantItem(listId: ref.listId, reminder: ref.reminder)
+        case .event:
+            guard let event = calendars.events.first(where: { $0.id == payload.id }) else { return nil }
+            return QuadrantItem(event: event)
+        case .subtask, .section:
+            return nil
+        }
     }
 
     /// Moves either kind of source item. Successful moves switch to manual order.

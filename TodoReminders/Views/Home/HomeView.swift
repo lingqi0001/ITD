@@ -10,6 +10,7 @@ struct HomeView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.openAppUtility) private var openUtility
     @Environment(\.isPixel) private var isPixel
+    @Environment(\.displayScale) private var displayScale
     @State private var expandedGroups: Set<String> = []
 
     @State private var path: [HomeRoute] = []
@@ -21,8 +22,9 @@ struct HomeView: View {
     @State private var showNewGroup = false
     @State private var groupName = ""
     @State private var isEditingLists = false
-    @StateObject private var editReorder = ListRowReorder()
-    @StateObject private var homeReorder = ListRowReorder()
+    @StateObject private var editReorder = ListRowReorder(liveIndentOverlay: true, indentOffset: 12)
+    @StateObject private var homeReorder = ListRowReorder(liveIndentOverlay: true, indentOffset: 16)
+    @State private var activeSwipeId: String? = nil
     @State private var newGroupMembers: [String] = []
     @State private var homeWidth: CGFloat = 390
     @AppStorage("home.tagsExpanded") private var tagsExpanded = true
@@ -105,8 +107,11 @@ struct HomeView: View {
             Button("Cancel", role: .cancel) { groupName = ""; newGroupMembers = [] }
             Button("Add") {
                 withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
-                    if newGroupMembers.isEmpty { store.addGroup(name: groupName) }
-                    else { store.createHomeGroup(name: groupName, listIds: newGroupMembers) }
+                    if newGroupMembers.isEmpty {
+                        store.addGroup(name: groupName)
+                    } else if let createdId = store.createHomeGroup(name: groupName, listIds: newGroupMembers) {
+                        expandedGroups.insert(createdId)
+                    }
                 }
                 groupName = ""; newGroupMembers = []
             }
@@ -219,58 +224,44 @@ struct HomeView: View {
             }
         }
         .environment(\.locale, locale)
+        .environment(\.colorScheme, colorScheme)
         .environment(\.appSkin, appSkin)
         .environment(\.pixelPalette, pixelPalette)
     }
 
     private var homeList: some View {
-        List {
-            if isEditingLists {
-                editSmartSection
-                editUserListsSection
-            } else {
-                Section {
-                    HomeCardGridHost(content: homeCardGrid)
-                        .listRowInsets(isPixel ? EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20) : EdgeInsets())
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                }
-
-                if isPixel {
-                    pixelListsSection
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 20) {
+                if isEditingLists {
+                    editSmartSection
+                    editUserListsSection
                 } else {
-                Section {
-                    ForEach(visibleHomeDragLists) { item in
-                        if item.isGroup {
-                            homeGroupRow(item)
-                        } else {
-                            listRow(item, indent: item.parentGroupId == nil ? 0 : 16)
-                        }
+                    homeCardGrid
+                        .padding(.horizontal, 16)
+
+                    if isPixel {
+                        pixelListsSection
+                            .padding(.horizontal, 20)
+                    } else {
+                        normalListsSection
+                            .padding(.horizontal, 20)
                     }
-                    .onRowMove(visibleHomeDragLists.map(\.id)) { id in store.list(id: id).map { homeDragActions(for: $0) } }
-                    if !store.recentlyDeleted.isEmpty {
-                        Button { sheet = .recentlyDeleted } label: {
-                            HStack(spacing: 12) {
-                                ListIconCircle(color: .gray, systemImage: "trash.fill")
-                                Text("Recently Deleted").foregroundStyle(.primary)
-                                Spacer()
-                                Text(store.recentlyDeleted.count, format: .number).foregroundStyle(.secondary)
-                                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                            }
-                        }
+
+                    if !store.allTags.isEmpty {
+                        homeTagsSection
+                            .padding(.horizontal, 20)
                     }
-                } header: {
-                    Text("My Lists").font(.system(size: 22, weight: .bold))
-                        .foregroundStyle(.primary).textCase(nil)
                 }
-                }
-                if !store.allTags.isEmpty { homeTagsSection }
             }
+            .padding(.top, 8)
+            .padding(.bottom, searchPresented ? 88 : 28)
         }
-        .homeListStyle(pixel: isPixel)
+        .scrollIndicators(.hidden)
+        .scrollContentBackground(.hidden)
+        .background {
+            if isPixel { HomePixelTrack() } else { colorScheme == .dark ? Color.black : Color(argb: 0xFFF2F1F6) }
+        }
         .todoNativeTopScrollEdge()
-        .safeAreaPadding(.bottom, searchPresented ? 72 : 0)
-        .listSectionSpacing(24)
         .confirmationDialog("Delete group?", isPresented: Binding(
             get: { pendingGroupDelete != nil },
             set: { if !$0 { pendingGroupDelete = nil } }
@@ -424,6 +415,15 @@ struct HomeView: View {
                 source != nil && source?.id == editListID(target)
             },
             canHold: { target in source?.isGroup == false && target.hasPrefix("list:") },
+            startsIndented: source?.isGroup == false && source?.parentGroupId != nil,
+            isPreviewIndented: { drop in
+                guard let drop, case .lists(let list, _)? = placement(for: drop) else { return false }
+                return list.parentGroupId != nil
+            },
+            isMergeTarget: { drop in
+                guard let drop, case .group? = placement(for: drop) else { return false }
+                return true
+            },
             commit: { drop in
                 switch placement(for: drop) {
                 case .cards(let card, let before):
@@ -446,115 +446,124 @@ struct HomeView: View {
 
     private var editSmartSection: some View {
         let cards = editCardPreview
-        return Section {
-            ForEach(cards, id: \.self) { id in
-                if let kind = SmartListKind(rawValue: id) {
-                    HStack(spacing: 12) {
-                        Button {
-                            withAnimation { store.setSmartListVisible(kind, visible: !store.isSmartListVisible(kind)) }
-                        } label: {
-                            Image(systemName: store.isSmartListVisible(kind) ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(store.isSmartListVisible(kind) ? Color.blue : Color.secondary)
-                                .font(.system(size: 22))
-                        }.buttonStyle(.plain)
-                        SmartListIcon(kind: kind)
-                        Text(LocalizedStringKey(kind.englishTitle)).lineLimit(1)
-                        Spacer()
-                        Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
-                    }
-                    .frame(minHeight: 44).contentShape(Rectangle())
-                    .homePixelRow(first: id == cards.first, last: id == cards.last)
-                    .listRowDrag(editReorder, id: id, actions: editDragActions(for: id))
-                    .opacity(editRowIsLifted(id) ? 0 : 1)
-                } else if id.hasPrefix("pinned:"), let list = store.list(id: String(id.dropFirst(7))) {
-                    HStack(spacing: 12) {
-                        Button { withAnimation { store.unpinHomeList(list.id) } } label: {
-                            Image(systemName: "minus.circle.fill").font(.system(size: 22)).foregroundStyle(.red)
-                        }.buttonStyle(.plain)
-                        ListIconCircle(color: list.color, systemImage: list.icon, size: 32)
-                        Text(list.name).lineLimit(1)
-                        Spacer()
-                        Button { sheet = list.isSmartList ? .smartListEditor(list.id) : .listInfo(list.id) } label: {
-                            Image(systemName: "info.circle").foregroundStyle(.blue)
-                        }.buttonStyle(.plain)
-                        Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
-                    }
-                    .frame(minHeight: 44).contentShape(Rectangle())
-                    .homePixelRow(first: id == cards.first, last: id == cards.last)
-                    .listRowDrag(editReorder, id: id, actions: editDragActions(for: id))
-                    .opacity(editRowIsLifted(id) ? 0 : 1)
-                    .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                        Button { store.unpinHomeList(list.id) } label: { Label("Unpin List", systemImage: "pin.slash") }.tint(.orange)
+        return homeCardGroup(firstCount: cards.count) {
+            ForEach(Array(cards.enumerated()), id: \.element) { index, id in
+                VStack(spacing: 0) {
+                    if index > 0 && !isPixel { homeRowSeparator(inset: 52, isPixel: false) }
+                    if let kind = SmartListKind(rawValue: id) {
+                        HStack(spacing: 12) {
+                            Button {
+                                withAnimation { store.setSmartListVisible(kind, visible: !store.isSmartListVisible(kind)) }
+                            } label: {
+                                Image(systemName: store.isSmartListVisible(kind) ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(store.isSmartListVisible(kind) ? Color.blue : Color.secondary)
+                                    .font(.system(size: 22))
+                            }.buttonStyle(.plain)
+                            SmartListIcon(kind: kind)
+                            Text(LocalizedStringKey(kind.englishTitle)).lineLimit(1)
+                            Spacer()
+                            Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
+                        }
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 50)
+                        .contentShape(Rectangle())
+                        .homePixelSurface(first: index == 0, last: index == cards.count - 1)
+                        .listRowDrag(editReorder, id: id, actions: editDragActions(for: id))
+                        .opacity(editRowIsLifted(id) ? 0 : 1)
+                    } else if id.hasPrefix("pinned:"), let list = store.list(id: String(id.dropFirst(7))) {
+                        HStack(spacing: 12) {
+                            Button { withAnimation { store.unpinHomeList(list.id) } } label: {
+                                Image(systemName: "minus.circle.fill").font(.system(size: 22)).foregroundStyle(.red)
+                            }.buttonStyle(.plain)
+                            ListIconCircle(color: list.color, systemImage: list.icon, size: 32)
+                            Text(list.name).lineLimit(1)
+                            Spacer()
+                            Button { sheet = list.isSmartList ? .smartListEditor(list.id) : .listInfo(list.id) } label: {
+                                Image(systemName: "info.circle").foregroundStyle(.blue)
+                            }.buttonStyle(.plain)
+                            Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
+                        }
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 50)
+                        .contentShape(Rectangle())
+                        .homePixelSurface(first: index == 0, last: index == cards.count - 1)
+                        .listRowDrag(editReorder, id: id, actions: editDragActions(for: id))
+                        .opacity(editRowIsLifted(id) ? 0 : 1)
                     }
                 }
             }
-            .onRowMove(cards) { editDragActions(for: $0) }
-            Color.clear.frame(height: 8).contentShape(Rectangle()).listRowSeparator(.hidden).listRowBackground(Color.clear)
+            Color.clear.frame(height: 12).contentShape(Rectangle())
                 .listRowDrag(editReorder, id: Self.editCardsEnd)
         }
+        .padding(.horizontal, 20)
     }
 
     private var editUserListsSection: some View {
         let lists = editListPreview
-        return Section {
-            ForEach(lists) { list in
-                let dragId = "list:" + list.id
-                HStack(spacing: 12) {
-                    Button { if list.isGroup { pendingGroupDelete = list } else { pendingDelete = list } } label: {
-                        Image(systemName: "minus.circle.fill").font(.system(size: 22)).foregroundStyle(.red)
-                    }.buttonStyle(.plain)
-                    HStack(spacing: 12) {
-                        if list.isGroup {
-                            Image(systemName: "folder.fill").foregroundStyle(.secondary).frame(width: 32, height: 32)
-                        } else {
-                            ListIconCircle(color: list.color, systemImage: list.icon, size: 32)
-                        }
-                        Text(list.name).fontWeight(list.isGroup ? .bold : .regular).lineLimit(1)
-                    }.padding(.leading, list.parentGroupId == nil ? 0 : 12)
-                    Spacer()
-                    Button { sheet = list.isSmartList ? .smartListEditor(list.id) : .listInfo(list.id) } label: {
-                        Image(systemName: "info.circle").foregroundStyle(.blue)
-                    }.buttonStyle(.plain)
-                    Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
-                }
-                .frame(minHeight: 44).contentShape(Rectangle())
-                .homePixelRow(first: list.id == lists.first?.id, last: list.id == lists.last?.id)
-                .background {
-                    if editReorder.landing?.target == dragId && editReorder.landing?.position == .inside {
-                        RoundedRectangle(cornerRadius: 10).fill(Color.accentColor.opacity(0.12))
-                    }
-                }
-                .listRowDrag(editReorder, id: dragId, actions: editDragActions(for: dragId))
-                .opacity(editRowIsLifted(dragId) ? 0 : 1)
-                .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                    if !list.isGroup {
-                        Button { store.pinHomeList(list.id) } label: { Label("Pin List", systemImage: "pin.fill") }.tint(.orange)
-                    }
-                }
-                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                    Button(role: .destructive) { if list.isGroup { pendingGroupDelete = list } else { pendingDelete = list } } label: { Label("Delete", systemImage: "trash") }
-                    Button { sheet = list.isSmartList ? .smartListEditor(list.id) : .listInfo(list.id) } label: { Label("Info", systemImage: "info.circle") }.tint(.gray)
-                }
-                .contextMenu {
-                    if !list.isGroup {
-                        Button { store.pinHomeList(list.id) } label: { Label("Pin List", systemImage: "pin.fill") }
-                        Menu("Move to Group") {
-                            Button("None") { store.moveList(list.id, toGroup: nil) }
-                            ForEach(groups) { group in Button(group.name) { store.moveList(list.id, toGroup: group.id) } }
-                        }
-                    }
-                }
-            }
-            .onRowMove(lists.map { "list:" + $0.id }) { editDragActions(for: $0) }
-            Color.clear.frame(height: 8).contentShape(Rectangle())
-                .listRowDrag(editReorder, id: Self.editListsEnd)
-        } header: {
+        return VStack(alignment: .leading, spacing: 8) {
             if isPixel {
-                HomePixelHeader(title: String(localized: "My Lists")).homeHeaderRowStyle(top: 8)
+                HomePixelHeader(title: String(localized: "My Lists"))
+                    .padding(.leading, 16)
+                    .padding(.trailing, 8)
             } else {
-                Text("My Lists").font(.system(size: 22, weight: .bold)).foregroundStyle(.primary).textCase(nil)
+                Text("My Lists").font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 12)
+            }
+            homeCardGroup(firstCount: lists.count) {
+                ForEach(Array(lists.enumerated()), id: \.element.id) { index, list in
+                    let dragId = "list:" + list.id
+                    let isMerge = editReorder.landing?.target == dragId && editReorder.landing?.position == .inside
+                    VStack(spacing: 0) {
+                        if index > 0 && !isPixel { homeRowSeparator(inset: 52 + (list.parentGroupId == nil ? 0 : 12), isPixel: false) }
+                        HStack(spacing: 12) {
+                            Button { if list.isGroup { pendingGroupDelete = list } else { pendingDelete = list } } label: {
+                                Image(systemName: "minus.circle.fill").font(.system(size: 22)).foregroundStyle(.red)
+                            }.buttonStyle(.plain)
+                            HStack(spacing: 12) {
+                                if list.isGroup {
+                                    Image(systemName: "folder.fill").foregroundStyle(.secondary).frame(width: 32, height: 32)
+                                } else {
+                                    ListIconCircle(color: list.color, systemImage: list.icon, size: 32)
+                                }
+                                Text(list.name).fontWeight(list.isGroup ? .bold : .regular).lineLimit(1)
+                            }.padding(.leading, list.parentGroupId == nil ? 0 : 12)
+                            Spacer()
+                            if isMerge && !list.isGroup {
+                                Image(systemName: "folder.badge.plus")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(Color.accentColor)
+                            }
+                            Button { sheet = list.isSmartList ? .smartListEditor(list.id) : .listInfo(list.id) } label: {
+                                Image(systemName: "info.circle").foregroundStyle(.blue)
+                            }.buttonStyle(.plain)
+                            Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
+                        }
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 50)
+                        .contentShape(Rectangle())
+                        .background { homeDropHighlight(dragId, in: editReorder) }
+                        .scaleEffect(isMerge ? 1.02 : 1)
+                        .animation(.spring(response: 0.24, dampingFraction: 0.85), value: isMerge)
+                        .homePixelSurface(first: index == 0, last: index == lists.count - 1)
+                        .listRowDrag(editReorder, id: dragId, actions: editDragActions(for: dragId))
+                        .opacity(editRowIsLifted(dragId) ? 0 : 1)
+                        .contextMenu {
+                            if !list.isGroup {
+                                Button { store.pinHomeList(list.id) } label: { Label("Pin List", systemImage: "pin.fill") }
+                                Menu("Move to Group") {
+                                    Button("None") { store.moveList(list.id, toGroup: nil) }
+                                    ForEach(groups) { group in Button(group.name) { store.moveList(list.id, toGroup: group.id) } }
+                                }
+                            }
+                        }
+                    }
+                }
+                Color.clear.frame(height: 12).contentShape(Rectangle())
+                    .listRowDrag(editReorder, id: Self.editListsEnd)
             }
         }
+        .padding(.horizontal, 20)
     }
 
     @ToolbarContentBuilder
@@ -696,9 +705,6 @@ struct HomeView: View {
             .accessibilityHidden(!tagsExpanded)
         }
         .animation(.spring(response: 0.35, dampingFraction: 0.86), value: tagsExpanded)
-        .listRowInsets(EdgeInsets(top: 6, leading: 20, bottom: 6, trailing: 20))
-        .listRowBackground(Color.clear)
-        .listRowSeparator(.hidden)
     }
 
     private var tagsHeader: some View {
@@ -767,10 +773,13 @@ struct HomeView: View {
     private var visibleHomeDragLists: [ReminderList] {
         let lists = previewHomeLists
         let groupIDs = Set(lists.filter(\.isGroup).map(\.id))
+        let draggingGroupId = homeReorder.source.flatMap { id in
+            store.list(id: id)?.isGroup == true ? id : nil
+        }
         return lists
             .filter { $0.parentGroupId.map { !groupIDs.contains($0) } ?? true }
             .flatMap { list in
-                guard list.isGroup, expandedGroups.contains(list.id) else { return [list] }
+                guard list.isGroup, expandedGroups.contains(list.id), list.id != draggingGroupId else { return [list] }
                 return [list] + lists.filter { $0.parentGroupId == list.id }
             }
     }
@@ -814,12 +823,33 @@ struct HomeView: View {
     private func homeDragActions(for list: ReminderList) -> ListRowDragActions {
         ListRowDragActions(
             accepts: { target in
-                !store.pinnedListIds.contains(target) &&
-                    (!list.isGroup || store.list(id: target)?.parentGroupId != list.id)
+                guard target != list.id, !store.pinnedListIds.contains(target) else { return false }
+                if list.isGroup {
+                    return store.list(id: target)?.parentGroupId != list.id
+                }
+                return true
             },
-            canHold: { _ in !list.isGroup },
+            isSourcePlaceholder: { target in
+                target == list.id || (list.isGroup && store.list(id: target)?.parentGroupId == list.id)
+            },
+            canHold: { target in
+                !list.isGroup && !store.pinnedListIds.contains(target) && target != list.id
+            },
             didHold: { target in
-                if store.list(id: target)?.isGroup == true { expandedGroups.insert(target) }
+                if store.list(id: target)?.isGroup == true {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
+                        expandedGroups.insert(target)
+                    }
+                }
+            },
+            startsIndented: !list.isGroup && list.parentGroupId != nil,
+            isPreviewIndented: { drop in
+                guard let drop, !list.isGroup, let move = homeMove(for: drop) else { return false }
+                return move.group != nil
+            },
+            isMergeTarget: { drop in
+                guard let drop, drop.position == .inside, !list.isGroup else { return false }
+                return store.list(id: drop.target)?.isGroup == false
             },
             commit: { drop in
                 if drop.position == .inside, store.list(id: drop.target)?.isGroup == false,
@@ -828,48 +858,149 @@ struct HomeView: View {
                     groupName = ""
                     showNewGroup = true
                 } else if let move = homeMove(for: drop) {
-                    store.moveHomeList(drop.source, before: move.before, into: move.group)
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
+                        store.moveHomeList(drop.source, before: move.before, into: move.group)
+                    }
                 }
             }
         )
     }
 
-    @ViewBuilder private func homeDropHighlight(_ id: String) -> some View {
-        if homeReorder.landing?.target == id && homeReorder.landing?.position == .inside {
-            RoundedRectangle(cornerRadius: 10).fill(Color.accentColor.opacity(0.12))
+    @ViewBuilder
+    private func homeDropHighlight(_ id: String, in reorder: ListRowReorder? = nil) -> some View {
+        let activeReorder = reorder ?? homeReorder
+        if activeReorder.landing?.target == id && activeReorder.landing?.position == .inside {
+            let mergeLists = store.list(id: id)?.isGroup == false ||
+                (id.hasPrefix("list:") && store.list(id: String(id.dropFirst(5)))?.isGroup == false)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color.accentColor.opacity(0.16))
+                .overlay {
+                    if mergeLists {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(Color.accentColor.opacity(0.45), lineWidth: 1.5)
+                    }
+                }
+                .padding(.horizontal, 4)
+                .padding(.vertical, 2)
         }
     }
 
-    private func homeGroupRow(_ group: ReminderList) -> some View {
-        let expanded = expandedGroups.contains(group.id)
-        let children = userLists.filter { $0.parentGroupId == group.id }
-        return Button {
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
-                if expanded { expandedGroups.remove(group.id) } else { expandedGroups.insert(group.id) }
+    private var normalListsSection: some View {
+        let items = visibleHomeDragLists
+        let hasDeleted = !store.recentlyDeleted.isEmpty
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("My Lists")
+                .font(.system(size: 22, weight: .bold))
+                .foregroundStyle(.primary)
+                .padding(.horizontal, 12)
+            homeCardGroup(firstCount: items.count + (hasDeleted ? 1 : 0)) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    VStack(spacing: 0) {
+                        if index > 0 {
+                            homeRowSeparator(inset: item.parentGroupId == nil ? 60 : 76, isPixel: false)
+                        }
+                        if item.isGroup {
+                            homeGroupRow(item)
+                        } else {
+                            listRow(item, indent: item.parentGroupId == nil ? 0 : 16)
+                        }
+                    }
+                }
+                if hasDeleted {
+                    if !items.isEmpty { homeRowSeparator(inset: 60, isPixel: false) }
+                    recentlyDeletedRow(first: items.isEmpty, last: true)
+                }
             }
-        } label: {
+        }
+    }
+
+    private func homeCardGroup<Content: View>(firstCount: Int, @ViewBuilder content: () -> Content) -> some View {
+        VStack(spacing: 0) {
+            content()
+        }
+        .background {
+            if !isPixel && firstCount > 0 {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(Color(uiColor: .secondarySystemGroupedBackground))
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: isPixel ? 0 : 18, style: .continuous))
+    }
+
+    @ViewBuilder
+    private func homeRowSeparator(inset: CGFloat, isPixel pixel: Bool) -> some View {
+        if pixel {
+            PixelDottedRule().padding(.leading, inset).padding(.trailing, 6)
+        } else {
+            Rectangle()
+                .fill(Color(uiColor: .separator).opacity(0.45))
+                .frame(height: 1.0 / max(displayScale, 1))
+                .padding(.leading, inset)
+        }
+    }
+
+    @ViewBuilder
+    private func recentlyDeletedRow(first: Bool, last: Bool) -> some View {
+        Button { sheet = .recentlyDeleted } label: {
             HStack(spacing: 12) {
-                Image(systemName: "folder.fill").foregroundStyle(.secondary).frame(width: 32)
-                Text(group.name).fontWeight(.bold).lineLimit(1)
+                ListIconCircle(color: .gray, systemImage: "trash.fill", size: 32)
+                Text("Recently Deleted").foregroundStyle(.primary)
                 Spacer()
-                Text(children.reduce(0) { $0 + ($1.isSmartList ? store.customSmartReminders(for: $1).count : $1.incompleteCount) }, format: .number)
-                    .foregroundStyle(.secondary)
-                    .opacity(expanded ? 0 : 1)
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .rotationEffect(.degrees(expanded ? 90 : 0))
+                Text(store.recentlyDeleted.count, format: .number).foregroundStyle(.secondary)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
             }
-            .frame(minHeight: 44)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 52)
             .contentShape(Rectangle())
-            .background { homeDropHighlight(group.id) }
         }
         .buttonStyle(.plain)
-        .listRowDrag(homeReorder, id: group.id, actions: homeDragActions(for: group))
-        .opacity(homeReorder.source == group.id ? 0 : 1)
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            Button(role: .destructive) { pendingGroupDelete = group } label: { Label("Delete", systemImage: "trash") }
+        .homePixelSurface(first: first, last: last)
+    }
+
+    private func homeGroupRow(_ group: ReminderList, first: Bool = false, last: Bool = false) -> some View {
+        let expanded = expandedGroups.contains(group.id)
+        let children = userLists.filter { $0.parentGroupId == group.id }
+        let isHovered = homeReorder.landing?.target == group.id && homeReorder.landing?.position == .inside
+        let count = children.reduce(0) { $0 + ($1.isSmartList ? store.customSmartReminders(for: $1).count : $1.incompleteCount) }
+        return ScrollSwipeRow(
+            rowId: group.id,
+            activeId: $activeSwipeId,
+            dragDisabled: homeReorder.source != nil,
+            trailing: [
+                ScrollSwipeAction(title: "Delete", systemImage: "trash.fill", tint: Color(argb: 0xFFFF453A), isDestructive: true) {
+                    pendingGroupDelete = group
+                }
+            ]
+        ) {
+            Button {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
+                    if expanded { expandedGroups.remove(group.id) } else { expandedGroups.insert(group.id) }
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "folder.fill").foregroundStyle(.secondary).frame(width: 32)
+                    Text(group.name).fontWeight(.bold).lineLimit(1)
+                    Spacer()
+                    Text(count, format: .number)
+                        .foregroundStyle(.secondary)
+                        .opacity(expanded ? 0 : 1)
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                }
+                .padding(.horizontal, 16)
+                .frame(minHeight: 52)
+                .contentShape(Rectangle())
+                .background { homeDropHighlight(group.id) }
+                .scaleEffect(isHovered ? 1.02 : 1)
+                .animation(.spring(response: 0.24, dampingFraction: 0.85), value: isHovered)
+            }
+            .buttonStyle(.plain)
+            .homePixelSurface(first: first, last: last)
+            .listRowDrag(homeReorder, id: group.id, actions: homeDragActions(for: group))
         }
+        .opacity(homeReorder.source == group.id ? 0 : 1)
         .contextMenu {
             Button(role: .destructive) { pendingGroupDelete = group } label: {
                 Label("Delete Group", systemImage: "trash")
@@ -877,51 +1008,79 @@ struct HomeView: View {
         }
     }
 
-    private func listRow(_ list: ReminderList, indent: CGFloat = 0) -> some View {
+    private func listRow(_ list: ReminderList, indent: CGFloat = 0, first: Bool = false, last: Bool = false) -> some View {
         let pinned = store.pinnedListIds.contains(list.id)
-        return NavigationLink(value: HomeRoute.list(list.id)) {
-            HomeListRow(list: list, indent: indent)
-                .background { homeDropHighlight(list.id) }
-        }
-        .listRowDrag(homeReorder, id: list.id, actions: homeDragActions(for: list))
-        .opacity(homeReorder.source == list.id ? 0 : 1)
-            // Android right swipe: yellow pin pill; a full swipe pins.
-            .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                Button { withAnimation { store.togglePinned(list.id) } } label: {
-                    Label(pinned ? "Unpin List" : "Pin List", systemImage: pinned ? "pin.slash.fill" : "pin.fill")
-                }.tint(Color(argb: 0xFFFFD60A))
-            }
-            // Android left swipe: Info · Delete; a full swipe deletes (with confirmation).
-            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                Button(role: .destructive) { pendingDelete = list } label: {
-                    Label("Delete", systemImage: "trash")
-                }
-                Button { sheet = list.isSmartList ? .smartListEditor(list.id) : .listInfo(list.id) } label: {
-                    Label("Info", systemImage: "info.circle")
-                }.tint(Color(argb: colorScheme == .dark ? 0xFF46454A : 0xFF8E8E93))
-            }
-            .contextMenu {
-                Button {
+        let isMerge = homeReorder.landing?.target == list.id && homeReorder.landing?.position == .inside
+        let hiddenAsChild = list.parentGroupId != nil && homeReorder.source == list.parentGroupId
+        let grayColor = Color(argb: colorScheme == .dark ? 0xFF46454A : 0xFF8E8E93)
+        return ScrollSwipeRow(
+            rowId: list.id,
+            activeId: $activeSwipeId,
+            dragDisabled: homeReorder.source != nil,
+            leading: ScrollSwipeAction(
+                title: pinned ? "Unpin List" : "Pin List",
+                systemImage: pinned ? "pin.slash.fill" : "pin.fill",
+                tint: Color(argb: 0xFFFFD60A)
+            ) {
+                withAnimation { store.togglePinned(list.id) }
+            },
+            trailing: [
+                ScrollSwipeAction(title: "Info", systemImage: "info.circle", tint: grayColor) {
                     sheet = list.isSmartList ? .smartListEditor(list.id) : .listInfo(list.id)
-                } label: {
-                    Label("Show List Info", systemImage: "info.circle")
-                }
-                Button { store.togglePinned(list.id) } label: {
-                    Label(store.pinnedListIds.contains(list.id) ? "Unpin List" : "Pin List",
-                          systemImage: store.pinnedListIds.contains(list.id) ? "pin.slash.fill" : "pin.fill")
-                }
-                if !groups.isEmpty {
-                    Menu("Move to Group") {
-                        Button("None") { store.moveList(list.id, toGroup: nil) }
-                        ForEach(groups) { group in
-                            Button(group.name) { store.moveList(list.id, toGroup: group.id) }
-                        }
+                },
+                ScrollSwipeAction(title: "Delete", systemImage: "trash.fill", tint: Color(argb: 0xFFFF453A), isDestructive: true) {
+                    pendingDelete = list
+                },
+            ]
+        ) {
+            NavigationLink(value: HomeRoute.list(list.id)) {
+                HStack(spacing: 10) {
+                    HomeListRow(list: list, indent: indent)
+                    if isMerge {
+                        Image(systemName: "folder.badge.plus")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.accentColor)
+                            .transition(.scale.combined(with: .opacity))
+                    } else {
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
                     }
                 }
-                Button(role: .destructive) { pendingDelete = list } label: {
-                    Label("Delete List", systemImage: "trash").foregroundStyle(.red)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 52)
+                .contentShape(Rectangle())
+                .background { homeDropHighlight(list.id) }
+                .scaleEffect(isMerge ? 1.02 : 1)
+                .animation(.spring(response: 0.24, dampingFraction: 0.85), value: isMerge)
+            }
+            .buttonStyle(.plain)
+            .homePixelSurface(first: first, last: last)
+            .listRowDrag(homeReorder, id: list.id, actions: homeDragActions(for: list))
+        }
+        .opacity(homeReorder.source == list.id || hiddenAsChild ? 0 : 1)
+        .contextMenu {
+            Button {
+                sheet = list.isSmartList ? .smartListEditor(list.id) : .listInfo(list.id)
+            } label: {
+                Label("Show List Info", systemImage: "info.circle")
+            }
+            Button { store.togglePinned(list.id) } label: {
+                Label(store.pinnedListIds.contains(list.id) ? "Unpin List" : "Pin List",
+                      systemImage: store.pinnedListIds.contains(list.id) ? "pin.slash.fill" : "pin.fill")
+            }
+            if !groups.isEmpty {
+                Menu("Move to Group") {
+                    Button("None") { store.moveList(list.id, toGroup: nil) }
+                    ForEach(groups) { group in
+                        Button(group.name) { store.moveList(list.id, toGroup: group.id) }
+                    }
                 }
             }
+            Button(role: .destructive) { pendingDelete = list } label: {
+                Label("Delete List", systemImage: "trash").foregroundStyle(.red)
+            }
+        }
     }
 
 }
@@ -964,7 +1123,6 @@ private struct HomePixelListEntry: Identifiable {
 
 private extension HomeView {
 
-
     var pixelListEntries: [HomePixelListEntry] {
         visibleHomeDragLists.map { HomePixelListEntry(list: $0, depth: $0.parentGroupId == nil ? 0 : 1) }
     }
@@ -973,38 +1131,54 @@ private extension HomeView {
         let entries = pixelListEntries
         let hasDeleted = !store.recentlyDeleted.isEmpty
         let total = entries.count + (hasDeleted ? 1 : 0)
-        Section {
-            HomePixelHeader(title: String(localized: "My Lists")).homeHeaderRowStyle()
-            ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-                pixelListEntryRow(entry)
-                    .homePixelRow(first: index == 0, last: index == total - 1, ruleInset: entry.depth == 0 ? 60 : 76)
-            }
-            .onRowMove(entries.map { $0.list.id }) { id in store.list(id: id).map { homeDragActions(for: $0) } }
-            if hasDeleted {
-                Button { sheet = .recentlyDeleted } label: {
-                    HStack(spacing: 12) {
-                        ListIconCircle(color: .gray, systemImage: "trash.fill")
-                        Text("Recently Deleted")
-                        Spacer()
-                        Text(store.recentlyDeleted.count, format: .number).foregroundStyle(.secondary)
-                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+        VStack(alignment: .leading, spacing: 8) {
+            HomePixelHeader(title: String(localized: "My Lists"))
+                .padding(.leading, 16)
+                .padding(.trailing, 8)
+            VStack(spacing: 0) {
+                ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                    pixelListEntryRow(entry, first: index == 0, last: index == total - 1)
                 }
-                .buttonStyle(.plain)
-                .homePixelRow(first: total == 1, last: true)
+                if hasDeleted {
+                    recentlyDeletedRow(first: total == 1, last: true)
+                }
             }
         }
     }
 
-    @ViewBuilder func pixelListEntryRow(_ entry: HomePixelListEntry) -> some View {
+    @ViewBuilder func pixelListEntryRow(_ entry: HomePixelListEntry, first: Bool, last: Bool) -> some View {
         if entry.list.isGroup {
-            homeGroupRow(entry.list)
+            homeGroupRow(entry.list, first: first, last: last)
         } else {
-            listRow(entry.list, indent: entry.depth == 0 ? 0 : 16)
+            listRow(entry.list, indent: entry.depth == 0 ? 0 : 16, first: first, last: last)
         }
     }
+}
 
+private extension View {
+    @ViewBuilder
+    func homePixelSurface(first: Bool, last: Bool, ruleInset: CGFloat = 60) -> some View {
+        modifier(HomePixelScrollRowSurface(first: first, last: last, ruleInset: ruleInset))
+    }
+}
 
+private struct HomePixelScrollRowSurface: ViewModifier {
+    var first: Bool
+    var last: Bool
+    var ruleInset: CGFloat = 60
+    @Environment(\.isPixel) private var isPixel
+
+    func body(content: Content) -> some View {
+        if isPixel {
+            content
+                .overlay(alignment: .top) {
+                    if !first {
+                        PixelDottedRule().padding(.leading, ruleInset).padding(.trailing, 6)
+                    }
+                }
+                .background { HomePixelRowBackground(first: first, last: last) }
+        } else {
+            content
+        }
+    }
 }

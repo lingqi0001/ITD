@@ -270,6 +270,8 @@ struct Reminder: Codable, Identifiable, Equatable, Hashable {
     var locationPreset: ReminderLocationPreset = .none
     var locationName: String = ""
     var locationTrigger: LocationTriggerType = .arriving
+    var locationLatitude: Double? = nil
+    var locationLongitude: Double? = nil
     var whenMessagingEnabled: Bool = false
     var messagingContactName: String = ""
     var imageUris: [String] = []
@@ -324,6 +326,8 @@ struct Reminder: Codable, Identifiable, Equatable, Hashable {
         locationPreset = val(.locationPreset, ReminderLocationPreset.none)
         locationName = val(.locationName, "")
         locationTrigger = val(.locationTrigger, LocationTriggerType.arriving)
+        locationLatitude = opt(.locationLatitude) as Double?
+        locationLongitude = opt(.locationLongitude) as Double?
         whenMessagingEnabled = val(.whenMessagingEnabled, false)
         messagingContactName = val(.messagingContactName, "")
         imageUris = val(.imageUris, [String]())
@@ -356,6 +360,8 @@ struct Reminder: Codable, Identifiable, Equatable, Hashable {
         if locationPreset != .none { try c.encode(locationPreset, forKey: .locationPreset) }
         if !locationName.isEmpty { try c.encode(locationName, forKey: .locationName) }
         if locationTrigger != .arriving { try c.encode(locationTrigger, forKey: .locationTrigger) }
+        try c.encodeIfPresent(locationLatitude, forKey: .locationLatitude)
+        try c.encodeIfPresent(locationLongitude, forKey: .locationLongitude)
         if whenMessagingEnabled { try c.encode(true, forKey: .whenMessagingEnabled) }
         if !messagingContactName.isEmpty { try c.encode(messagingContactName, forKey: .messagingContactName) }
         if !imageUris.isEmpty { try c.encode(imageUris, forKey: .imageUris) }
@@ -366,7 +372,7 @@ struct Reminder: Codable, Identifiable, Equatable, Hashable {
     private enum CodingKeys: String, CodingKey {
         case id, title, notes, completed, completedAt, sectionId, createdAt, dueAt, priority, url
         case dateEnabled, timeEnabled, timeZoneId, urgent, flagged, repeatRule, earlyReminderMinutes
-        case tags, subtasks, locationEnabled, locationPreset, locationName, locationTrigger
+        case tags, subtasks, locationEnabled, locationPreset, locationName, locationTrigger, locationLatitude, locationLongitude
         case whenMessagingEnabled, messagingContactName, imageUris, isManualCategory, countdownId
     }
 }

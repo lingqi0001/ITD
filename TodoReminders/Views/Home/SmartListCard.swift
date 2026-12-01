@@ -5,29 +5,40 @@ import UIKit
 struct HomeCardGridHost<Content: View>: UIViewControllerRepresentable {
     let content: Content
 
-    func makeUIViewController(context: Context) -> UIHostingController<Content> {
+    func makeUIViewController(context: Context) -> UnclippedCellHostingController<Content> {
         let controller = UnclippedCellHostingController(rootView: content)
         controller.safeAreaRegions = []
         controller.view.backgroundColor = .clear
         return controller
     }
 
-    func updateUIViewController(_ controller: UIHostingController<Content>, context: Context) {
+    func updateUIViewController(_ controller: UnclippedCellHostingController<Content>, context: Context) {
         controller.rootView = content
+        controller.attachToParentIfNeeded()
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiViewController controller: UIHostingController<Content>, context: Context) -> CGSize? {
+    func sizeThatFits(_ proposal: ProposedViewSize, uiViewController controller: UnclippedCellHostingController<Content>, context: Context) -> CGSize? {
         guard let width = proposal.width, width.isFinite else { return nil }
         return controller.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
+    }
+
+    static func dismantleUIViewController(_ controller: UnclippedCellHostingController<Content>, coordinator: ()) {
+        if controller.parent != nil {
+            controller.willMove(toParent: nil)
+            controller.removeFromParent()
+        }
     }
 }
 
 /// The grid sits in an inset-grouped List row with zero insets, so the row cell's own (larger)
 /// corner mask was cutting the outer corners of the first/last cards, making their top corners
 /// look rounder than the bottom ones. Turn that cell clipping off so every card keeps its 16pt radius.
+/// Also attach this hosted controller to the enclosing view controller so UIContextMenuInteraction
+/// inside the List cell has a valid presentation hierarchy.
 final class UnclippedCellHostingController<Content: View>: UIHostingController<Content> {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        attachToParentIfNeeded()
         var current = view.superview
         while let ancestor = current {
             ancestor.clipsToBounds = false
@@ -35,6 +46,29 @@ final class UnclippedCellHostingController<Content: View>: UIHostingController<C
             ancestor.layer.mask = nil
             if ancestor is UICollectionViewCell || ancestor is UITableViewCell { break }
             current = ancestor.superview
+        }
+    }
+
+    func attachToParentIfNeeded(allowRetry: Bool = true) {
+        var responder: UIResponder? = view.superview
+        while let current = responder {
+            if let host = current as? UIViewController, host !== self {
+                if parent !== host {
+                    if parent != nil {
+                        willMove(toParent: nil)
+                        removeFromParent()
+                    }
+                    host.addChild(self)
+                    didMove(toParent: host)
+                }
+                return
+            }
+            responder = current.next
+        }
+        if allowRetry && parent == nil && view.superview != nil {
+            DispatchQueue.main.async { [weak self] in
+                self?.attachToParentIfNeeded(allowRetry: false)
+            }
         }
     }
 }
@@ -118,6 +152,7 @@ struct SmartListCard: View {
     @Environment(\.isPixel) private var isPixel
 
     var body: some View {
+        let cardShape = RoundedRectangle(cornerRadius: isPixel ? 0 : 16, style: .continuous)
         Button(action: action) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top) {
@@ -140,9 +175,9 @@ struct SmartListCard: View {
             .frame(height: 80)
             .foregroundStyle(.white)
             .background { HomeCardGradient(colors: kind.cardColors) }
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .clipShape(cardShape)
+            .contentShape(cardShape)
+            .contentShape(.contextMenuPreview, cardShape)
         }
         .buttonStyle(HomeCardPressStyle(pixel: isPixel))
         .accessibilityElement(children: .ignore)

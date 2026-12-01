@@ -7,15 +7,23 @@ import UIKit
 // MARK: - Sync page
 
 struct AppSyncSheet: View {
+    private enum AuthMode { case signIn, signUp }
+
     @EnvironmentObject private var cloud: CloudSyncService
 
-    @State private var server = UserDefaults.standard.string(forKey: "cloud.sync.lastServer") ?? ""
+    @State private var server = UserDefaults.standard.string(forKey: "cloud.sync.lastServer") ?? "https://todo.lmo2027.xyz"
     @State private var email = ""
     @State private var password = ""
+    @State private var confirmPassword = ""
+    @State private var showPassword = false
+    @State private var authMode: AuthMode = .signIn
     @State private var busy = false
     @State private var showBackup = false
     @State private var message: String?
+    @State private var diagnostic: SignInDiagnostic?
+    @State private var showDiagnosticSheet = false
     @State private var confirmSignOut = false
+    @State private var pendingAccountSwitch = false
 
     var body: some View {
             Form {
@@ -32,15 +40,33 @@ struct AppSyncSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .disabled(busy)
             .overlay { if busy { ProgressView() } }
+            .onAppear {
+                if cloud.session == nil && !cloud.hasSignedInBefore && email.isEmpty {
+                    authMode = .signUp
+                }
+            }
             .sheet(isPresented: $showBackup) { BackupToolsView() }
-            .alert("Sync", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+            .sheet(isPresented: $showDiagnosticSheet) {
+                if let diagnostic { AccountDiagnosticSheet(diagnostic: diagnostic) }
+            }
+            .alert("Sync", isPresented: Binding(get: { message != nil && diagnostic == nil }, set: { if !$0 { message = nil } })) {
                 Button("OK") { message = nil }
             } message: { Text(message ?? "") }
+            .confirmationDialog("Switch Sync Account?", isPresented: $pendingAccountSwitch, titleVisibility: .visible) {
+                Button("Keep Cloud Sync Off") { cloud.setEnabled(false) }
+                Button("Continue & Enable Sync") {
+                    if let s = cloud.session { cloud.recordSyncedAccount(s) }
+                    cloud.setEnabled(true)
+                }
+            } message: {
+                Text("This device previously synced with another account. Choose whether to enable cloud sync for this account.")
+            }
             .confirmationDialog("Sign Out", isPresented: $confirmSignOut, titleVisibility: .visible) {
-                Button("Sign Out", role: .destructive) { cloud.signOut() }
+                Button("Keep Local Data & Sign Out") { cloud.signOut(removeLocalData: false) }
+                Button("Remove Synced Data & Sign Out", role: .destructive) { cloud.signOut(removeLocalData: true) }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("Your data stays on this device. Cloud sync stops until you sign in again.")
+                Text("Choose whether to keep your reminders and events on this device or remove local synced data.")
             }
     }
 
@@ -52,18 +78,48 @@ struct AppSyncSheet: View {
                 Button("Sign Out", role: .destructive) { confirmSignOut = true }
             }
         } else {
+            let isSignUp = authMode == .signUp
             Section {
                 TextField("Server", text: $server)
                     .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 TextField("Email", text: $email)
                     .keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
-                SecureField("Password", text: $password)
-                Button("Sign In") { signIn() }
-                    .disabled(server.isEmpty || email.isEmpty || password.isEmpty)
+                HStack {
+                    Group {
+                        if showPassword { TextField("Password", text: $password) }
+                        else { SecureField("Password", text: $password) }
+                    }
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Button(showPassword ? "Hide" : "Show") { showPassword.toggle() }
+                        .font(.subheadline)
+                }
+                if isSignUp {
+                    Group {
+                        if showPassword { TextField("Confirm Password", text: $confirmPassword) }
+                        else { SecureField("Confirm Password", text: $confirmPassword) }
+                    }
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                }
+                if let message, diagnostic != nil {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(message).font(.footnote).foregroundStyle(.red)
+                        if let diagnostic {
+                            Button("\(diagnostic.summary) · View Diagnostics") { showDiagnosticSheet = true }
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                Button(isSignUp ? "Sign Up" : "Sign In") { submitAuth() }
+                    .disabled(server.isEmpty || email.isEmpty || password.isEmpty || (isSignUp && confirmPassword.isEmpty))
+                Button(isSignUp ? "Already have an account? Sign In" : "Create a New Account") {
+                    authMode = isSignUp ? .signIn : .signUp
+                    password = ""; confirmPassword = ""; message = nil; diagnostic = nil
+                }
+                .font(.subheadline)
             } header: {
-                Text("Account")
+                Text(isSignUp ? "Create Account" : "Account")
             } footer: {
-                Text("Sign in to your PocketBase server to sync and share lists.")
+                Text("Sign in or register on your PocketBase server to sync and share lists.")
             }
         }
     }
@@ -94,18 +150,77 @@ struct AppSyncSheet: View {
         }
     }
 
-    private func signIn() {
+    private func submitAuth() {
+        message = nil; diagnostic = nil
+        if authMode == .signUp {
+            guard password.count >= 8 else {
+                message = String(localized: "Password must be at least 8 characters.")
+                return
+            }
+            guard password == confirmPassword else {
+                message = String(localized: "Passwords do not match.")
+                return
+            }
+        }
         busy = true
         Task {
             defer { busy = false }
             do {
-                try await cloud.signIn(server: server, email: email, password: password)
+                if authMode == .signUp {
+                    try await cloud.signUp(server: server, email: email, password: password, passwordConfirm: confirmPassword)
+                } else {
+                    try await cloud.signIn(server: server, email: email, password: password)
+                }
                 UserDefaults.standard.set(server, forKey: "cloud.sync.lastServer")
-                password = ""
-            } catch { message = error.localizedDescription }
+                password = ""; confirmPassword = ""
+                if let s = cloud.session, cloud.hasSyncedWithDifferentAccount(s) {
+                    pendingAccountSwitch = true
+                }
+            } catch let pb as PocketBaseError {
+                message = pb.localizedDescription
+                diagnostic = pb.diagnostic
+            } catch {
+                message = error.localizedDescription
+                diagnostic = SignInDiagnostic(
+                    stage: "Unexpected Error",
+                    summary: error.localizedDescription,
+                    details: String(describing: error)
+                )
+            }
         }
     }
 
+}
+
+private struct AccountDiagnosticSheet: View {
+    let diagnostic: SignInDiagnostic
+    @Environment(\.dismiss) private var dismiss
+    @State private var copied = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Stage") { Text(diagnostic.stage).textSelection(.enabled) }
+                Section("Summary") { Text(diagnostic.summary).textSelection(.enabled) }
+                Section("Details") {
+                    Text(diagnostic.details)
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+                Section {
+                    Button(copied ? "Copied" : "Copy Diagnostics") {
+                        UIPasteboard.general.string = "Stage: \(diagnostic.stage)\nSummary: \(diagnostic.summary)\n\n\(diagnostic.details)"
+                        copied = true
+                    }
+                }
+            }
+            .navigationTitle("Sign-In Diagnostics")
+            .menusPixelPage(title: "Sign-In Diagnostics")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
 }
 
 struct AppSharedSheet: View {

@@ -170,6 +170,9 @@ struct PixelCountdownList: View {
     let now: Date
     @ObservedObject var reorder: ListRowReorder
     let dragActions: (String) -> ListRowDragActions?
+    var editing: Bool = false
+    var canMove: (String) -> Bool = { _ in false }
+    var onMoveStep: (([String], Int, Int) -> Void)? = nil
     @PixelTheme private var px
     @Environment(\.displayScale) private var scale
 
@@ -199,9 +202,10 @@ struct PixelCountdownList: View {
         let inset = u * 2
         Group {
             if columns <= 1 {
+                let movableIds = entries.map(\.id).filter(canMove)
                 VStack(spacing: 0) {
                     ForEach(Array(entries.enumerated()), id: \.element.id) { index, e in
-                        rowView(e, height: rowHeight([e]), top: index > 0)
+                        rowView(e, height: rowHeight([e]), top: index > 0, movableIds: movableIds)
                     }
                 }
             } else {
@@ -213,7 +217,7 @@ struct PixelCountdownList: View {
                         VStack(spacing: 0) {
                             ForEach(Array(rows.enumerated()), id: \.offset) { r, row in
                                 if c < row.count {
-                                    rowView(row[c], height: heights[r], top: r > 0)
+                                    rowView(row[c], height: heights[r], top: r > 0, movableIds: [])
                                 } else {
                                     Color.clear.frame(height: heights[r])
                                 }
@@ -229,11 +233,41 @@ struct PixelCountdownList: View {
         .background(PixelPanelBackground(style: .raised, shadow: true, shadowOpacity: 0.25))
     }
 
-    private func rowView(_ e: PixelCountdownEntry, height: CGFloat, top: Bool) -> some View {
-        PixelCountdownRow(item: e.item, now: now, ended: e.ended, hidden: e.hidden,
-                          height: height, showTopRule: top, action: e.open)
-            .listRowDrag(reorder, id: e.id, actions: dragActions(e.id))
-            .opacity(reorder.source == e.id ? 0 : 1)
-            .contextMenu { e.menu }
+    private func rowView(_ e: PixelCountdownEntry, height: CGFloat, top: Bool, movableIds: [String]) -> some View {
+        let moveIdx = movableIds.firstIndex(of: e.id)
+        return HStack(spacing: 0) {
+            PixelCountdownRow(item: e.item, now: now, ended: e.ended, hidden: e.hidden,
+                              height: height, showTopRule: top, action: e.open)
+            if editing, columns <= 1, let moveIdx, let onMoveStep {
+                HStack(spacing: 4) {
+                    Button {
+                        onMoveStep(movableIds, moveIdx, -1)
+                    } label: {
+                        Image(systemName: "chevron.up")
+                            .font(.caption.weight(.bold))
+                            .frame(width: 28, height: 28)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(moveIdx == 0)
+                    .opacity(moveIdx == 0 ? 0.3 : 1)
+
+                    Button {
+                        onMoveStep(movableIds, moveIdx, 1)
+                    } label: {
+                        Image(systemName: "chevron.down")
+                            .font(.caption.weight(.bold))
+                            .frame(width: 28, height: 28)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(moveIdx >= movableIds.count - 1)
+                    .opacity(moveIdx >= movableIds.count - 1 ? 0.3 : 1)
+                }
+                .foregroundStyle(px.ink)
+                .padding(.trailing, 8)
+            }
+        }
+        .listRowDrag(reorder, id: e.id, actions: dragActions(e.id))
+        .opacity(reorder.source == e.id ? 0 : 1)
+        .contextMenu { e.menu }
     }
 }

@@ -2,12 +2,61 @@ import SwiftUI
 import ImageIO
 import UIKit
 
+/// A countdown moved to Recently Deleted, matching Android's DeletedCountdownStore wire schema.
+struct DeletedCountdown: Codable, Identifiable, Equatable {
+    var item: CountdownItem
+    var deletedAt: Date
+    var linkedReminderIds: [String] = []
+    var id: String { item.id }
+
+    init(item: CountdownItem, deletedAt: Date = Date(), linkedReminderIds: [String] = []) {
+        self.item = item
+        self.deletedAt = deletedAt
+        self.linkedReminderIds = linkedReminderIds
+    }
+
+    enum CodingKeys: String, CodingKey { case payload, deletedAt, linked, item }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        deletedAt = (try? c.decode(Date.self, forKey: .deletedAt)) ?? Date()
+        linkedReminderIds = (try? c.decode([String].self, forKey: .linked)) ?? []
+        if let direct = try? c.decode(CountdownItem.self, forKey: .item) {
+            item = direct
+            return
+        }
+        let payload = try c.decode(String.self, forKey: .payload)
+        guard let data = payload.data(using: .utf8) else {
+            throw DecodingError.dataCorruptedError(forKey: .payload, in: c, debugDescription: "Invalid UTF-8 countdown payload")
+        }
+        let d = JSONDecoder()
+        d.dateDecodingStrategy = .millisecondsSince1970
+        let decoded = try d.decode(CountdownPayload.self, from: data)
+        guard let first = decoded.items.first else {
+            throw DecodingError.dataCorruptedError(forKey: .payload, in: c, debugDescription: "Empty countdown payload")
+        }
+        item = first
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        let e = JSONEncoder()
+        e.dateEncodingStrategy = .millisecondsSince1970
+        let payloadData = try e.encode(CountdownPayload(items: [item]))
+        let payloadString = String(decoding: payloadData, as: UTF8.self)
+        try c.encode(payloadString, forKey: .payload)
+        try c.encode(deletedAt, forKey: .deletedAt)
+        try c.encode(linkedReminderIds, forKey: .linked)
+    }
+}
+
 /// Countdowns ("days until" / "days since"). Persists to Documents/countdowns.json in the same
 /// JSON shape as Android CountdownStore ({"reminders":[...],"meta":[...]}); the page settings
 /// (hidden rows, pinned imported rows, source lists) live in UserDefaults like Android prefs.
 @MainActor
 final class CountdownStore: ObservableObject {
     @Published private(set) var items: [CountdownItem] = []
+    @Published private(set) var deletedCountdowns: [DeletedCountdown] = []
     /// Hidden countdown ids and imported row ids (Android "hidden" set).
     @Published private(set) var hiddenIds: Set<String> = []
     /// Imported rows the user pinned (Android "pinned" set).
@@ -24,8 +73,10 @@ final class CountdownStore: ObservableObject {
     }
 
     private let fileURL: URL
+    private let deletedFileURL: URL
     private let defaults: UserDefaults
     private var saveTask: Task<Void, Never>?
+    private var deletedSaveTask: Task<Void, Never>?
 
     private enum Keys {
         static let hidden = "countdown.hidden"
@@ -42,6 +93,7 @@ final class CountdownStore: ObservableObject {
     init() {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         self.fileURL = docs.appendingPathComponent("countdowns.json")
+        self.deletedFileURL = docs.appendingPathComponent("deleted_countdowns.json")
         self.defaults = .standard
         hiddenIds = Set(defaults.stringArray(forKey: Keys.hidden) ?? [])
         pinnedImportedIds = Set(defaults.stringArray(forKey: Keys.pinnedImported) ?? [])
@@ -50,6 +102,7 @@ final class CountdownStore: ObservableObject {
         includedCalendarIds = Set(defaults.stringArray(forKey: Keys.calendarsOn) ?? [])
         showHidden = defaults.bool(forKey: Keys.showHidden)
         load()
+        loadDeleted()
         items.forEach { NotificationScheduler.shared.schedule($0.reminder) }
     }
 
@@ -285,15 +338,68 @@ final class CountdownStore: ObservableObject {
         NotificationScheduler.shared.schedule(item.reminder)
     }
 
-    /// Removes a countdown, its alerts, and its cover photo. Unlinking reminders is done by the caller
-    /// through ReminderStore (see `unlinkReminders(from:in:)`).
-    func delete(id: String) {
+    var visibleDeletedCountdowns: [DeletedCountdown] {
+        let cutoff = Date().addingTimeInterval(-30 * 24 * 60 * 60)
+        return deletedCountdowns.filter { $0.deletedAt > cutoff }
+    }
+
+    /// Moves a countdown to Recently Deleted, retaining its cover photo and linked reminder ids.
+    func delete(id: String, linkedReminderIds: [String] = []) {
         guard let victim = item(id: id) else { return }
         items.removeAll { $0.id == id }
         if hiddenIds.remove(id) != nil { saveSet(hiddenIds, Keys.hidden) }
+        deletedCountdowns.removeAll { $0.id == id }
+        deletedCountdowns.insert(DeletedCountdown(item: victim, deletedAt: Date(), linkedReminderIds: linkedReminderIds), at: 0)
         persist()
+        persistDeleted()
         NotificationScheduler.shared.cancel([id])
-        if let path = victim.imagePath, !items.contains(where: { $0.imagePath == path }) {
+    }
+
+    func recoverDeletedCountdown(id: String, in reminderStore: ReminderStore?) {
+        guard let idx = deletedCountdowns.firstIndex(where: { $0.id == id }) else { return }
+        let entry = deletedCountdowns.remove(at: idx)
+        persistDeleted()
+        save(entry.item)
+        if let reminderStore {
+            for rId in entry.linkedReminderIds {
+                if let ref = reminderStore.reminder(id: rId), ref.reminder.countdownId == nil {
+                    var r = ref.reminder
+                    r.countdownId = entry.item.id
+                    reminderStore.updateReminder(r, in: ref.listId)
+                }
+            }
+        }
+    }
+
+    func permanentlyDeleteCountdown(id: String) {
+        guard let idx = deletedCountdowns.firstIndex(where: { $0.id == id }) else { return }
+        let victim = deletedCountdowns.remove(at: idx)
+        persistDeleted()
+        deleteCoverIfUnused(victim.item.imagePath)
+    }
+
+    func recoverAllDeletedCountdowns(in reminderStore: ReminderStore?) {
+        let ids = visibleDeletedCountdowns.map(\.id)
+        for id in ids { recoverDeletedCountdown(id: id, in: reminderStore) }
+    }
+
+    func clearDeletedCountdowns() {
+        let removed = deletedCountdowns
+        deletedCountdowns = []
+        persistDeleted()
+        for d in removed { deleteCoverIfUnused(d.item.imagePath) }
+    }
+
+    func restoreDeletedCountdowns(_ next: [DeletedCountdown]) {
+        deletedCountdowns = next
+        persistDeleted()
+    }
+
+    private func deleteCoverIfUnused(_ path: String?) {
+        guard let path else { return }
+        let usedInActive = items.contains { $0.imagePath == path }
+        let usedInDeleted = deletedCountdowns.contains { $0.item.imagePath == path }
+        if !usedInActive && !usedInDeleted {
             CountdownCoverStore.deleteFile(path)
         }
     }
@@ -421,6 +527,27 @@ final class CountdownStore: ObservableObject {
         let url = fileURL
         saveTask?.cancel()
         saveTask = Task.detached(priority: .utility) {
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .millisecondsSince1970
+            guard let data = try? encoder.encode(snapshot), !Task.isCancelled else { return }
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
+    private func loadDeleted() {
+        guard let data = try? Data(contentsOf: deletedFileURL) else { return }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .millisecondsSince1970
+        if let decoded = try? decoder.decode([DeletedCountdown].self, from: data) {
+            deletedCountdowns = decoded
+        }
+    }
+
+    private func persistDeleted() {
+        let snapshot = deletedCountdowns
+        let url = deletedFileURL
+        deletedSaveTask?.cancel()
+        deletedSaveTask = Task.detached(priority: .utility) {
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .millisecondsSince1970
             guard let data = try? encoder.encode(snapshot), !Task.isCancelled else { return }

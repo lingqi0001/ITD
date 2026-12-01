@@ -382,6 +382,7 @@ struct CountdownRootView: View {
         }
         let ids = Set((s.pinned + s.upcoming).map(\.id))
         let actions = countdownDragActions(accepting: ids)
+        let reorderable = columns == 1 && (gestureReorderEnabled || editMode.isEditing)
         return PixelCountdownList(
             sections: [
                 PixelCountdownSection(id: "pinned", title: String(localized: "Pinned"), entries: own(s.pinned) + imp(s.pinnedImported)),
@@ -390,7 +391,13 @@ struct CountdownRootView: View {
                 PixelCountdownSection(id: "ended", title: String(localized: "Days Since"), entries: own(s.ended)),
             ],
             columns: columns, now: now, reorder: countdownReorder,
-            dragActions: { id in columns == 1 && gestureReorderEnabled && ids.contains(id) ? actions : nil }
+            dragActions: { id in reorderable && ids.contains(id) ? actions : nil },
+            editing: editMode.isEditing,
+            canMove: { ids.contains($0) },
+            onMoveStep: { sectionIds, index, delta in
+                let target = delta > 0 ? min(sectionIds.count, index + 2) : max(0, index - 1)
+                store.move(sectionIds: sectionIds, from: IndexSet(integer: index), to: target)
+            }
         )
         .safeAreaPadding(.bottom, searchPresented ? 72 : 0)
     }
@@ -524,7 +531,7 @@ struct CountdownRootView: View {
         } label: {
             Label("Reorder", systemImage: "arrow.up.arrow.down")
         }
-        .disabled(columns > 1 || isPixel || store.items.isEmpty)
+        .disabled(columns > 1 || store.items.isEmpty)
 
         Button {
             store.showHidden.toggle()
@@ -587,8 +594,9 @@ struct CountdownRootView: View {
     // MARK: - Actions
 
     private func delete(_ item: CountdownItem) {
+        let linkedIds = store.linkedReminders(for: item.id, in: reminderStore.lists).map(\.reminder.id)
         store.unlinkReminders(from: item.id, in: reminderStore)
-        store.delete(id: item.id)
+        store.delete(id: item.id, linkedReminderIds: linkedIds)
         pathBinding.wrappedValue.removeAll { $0 == .own(item.id) }
         pendingDelete = nil
     }

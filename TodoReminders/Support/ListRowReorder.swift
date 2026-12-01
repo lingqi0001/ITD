@@ -28,6 +28,10 @@ struct ListRowDragActions {
     var isSourcePlaceholder: (String) -> Bool = { _ in false }
     var canHold: (String) -> Bool = { _ in false }
     var didHold: (String) -> Void = { _ in }
+    var startsIndented: Bool = false
+    var isPreviewIndented: (ListRowDrop?) -> Bool = { _ in false }
+    var isMergeTarget: (ListRowDrop?) -> Bool = { _ in false }
+    var crossScreenPayload: CrossScreenDragPayload? = nil
     let commit: (ListRowDrop) -> Void
 }
 
@@ -38,9 +42,11 @@ final class ListRowReorder: NSObject, ObservableObject, UIDragInteractionDelegat
     @Published private(set) var landing: ListRowDrop?
 
     private let isGrid: Bool
+    private let liveIndentOverlay: Bool
+    private let indentOffset: CGFloat
     private weak var scrollView: UIScrollView?
     private let rows = NSHashTable<ListRowDragAnchor>.weakObjects()
-    private lazy var nativeDrag = UIDragInteraction(delegate: self)
+    private let hostDrags = NSMapTable<UIView, UIDragInteraction>.weakToStrongObjects()
     private lazy var nativeDrop = UIDropInteraction(delegate: self)
     private var actions: ListRowDragActions?
     private var origin = CGRect.zero
@@ -53,27 +59,46 @@ final class ListRowReorder: NSObject, ObservableObject, UIDragInteractionDelegat
     private var scrollTask: Task<Void, Never>?
     private var pointInWindow: CGPoint?
     private var dropPreviewTarget: UIDragPreviewTarget?
+    private var floatingOverlay: UIView?
+    private var floatingSnapshot: UIView?
+    private var floatingOrigin = CGRect.zero
+    private var floatingGrab = CGPoint.zero
+    private var startIndented = false
+    private var previewIndented = false
+    private var mergePreviewActive = false
 
-    init(isGrid: Bool = false) {
+    init(isGrid: Bool = false, liveIndentOverlay: Bool = false, indentOffset: CGFloat = 34) {
         self.isGrid = isGrid
+        self.liveIndentOverlay = liveIndentOverlay
+        self.indentOffset = indentOffset
         super.init()
     }
 
-    func register(_ row: ListRowDragAnchor, in scroll: UIScrollView) {
+    func register(_ row: ListRowDragAnchor, in scroll: UIScrollView, host: UIView? = nil) {
         rows.add(row)
+        let dragHost = host ?? scroll
+        if hostDrags.object(forKey: dragHost) == nil {
+            let drag = UIDragInteraction(delegate: self)
+            drag.isEnabled = true
+            dragHost.addInteraction(drag)
+            hostDrags.setObject(drag, forKey: dragHost)
+        }
         guard scrollView !== scroll else { return }
-        scrollView?.removeInteraction(nativeDrag)
         scrollView?.removeInteraction(nativeDrop)
         scrollView = scroll
-        nativeDrag.isEnabled = true
-        scroll.addInteraction(nativeDrag)
         scroll.addInteraction(nativeDrop)
     }
 
     func unregister(_ row: ListRowDragAnchor) {
         rows.remove(row)
         if rows.allObjects.isEmpty, source == nil {
-            scrollView?.removeInteraction(nativeDrag)
+            let enumerator = hostDrags.keyEnumerator()
+            while let host = enumerator.nextObject() as? UIView {
+                if let drag = hostDrags.object(forKey: host) {
+                    host.removeInteraction(drag)
+                }
+            }
+            hostDrags.removeAllObjects()
             scrollView?.removeInteraction(nativeDrop)
             scrollView = nil
         }
@@ -99,9 +124,46 @@ final class ListRowReorder: NSObject, ObservableObject, UIDragInteractionDelegat
         origin = rect
         grab = CGPoint(x: rect.midX - point.x, y: rect.midY - point.y)
         pendingSource = row.rowID
-        preview = scroll.resizableSnapshotView(from: rect, afterScreenUpdates: false, withCapInsets: .zero)
+        let snapshot = scroll.resizableSnapshotView(from: rect, afterScreenUpdates: false, withCapInsets: .zero)
+        preview = snapshot
+        startIndented = actions.startsIndented
+        previewIndented = actions.startsIndented
+        if liveIndentOverlay, let window = scroll.window {
+            let frameInWindow = scroll.convert(rect, to: window)
+            let card = UIView(frame: frameInWindow)
+            card.isUserInteractionEnabled = false
+            card.layer.cornerRadius = 14
+            card.layer.cornerCurve = .continuous
+            card.layer.shadowColor = UIColor.black.cgColor
+            card.layer.shadowOpacity = 0
+            card.layer.shadowRadius = 14
+            card.layer.shadowOffset = CGSize(width: 0, height: 6)
+            let bg = UIView(frame: card.bounds)
+            bg.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            bg.layer.cornerRadius = 14
+            bg.layer.cornerCurve = .continuous
+            bg.clipsToBounds = true
+            let dark = scroll.traitCollection.userInterfaceStyle == .dark
+            bg.backgroundColor = dark ? UIColor(white: 0.23, alpha: 0.96) : UIColor.systemBackground.withAlphaComponent(0.96)
+            if let snapshot {
+                snapshot.frame = bg.bounds
+                bg.addSubview(snapshot)
+            }
+            card.addSubview(bg)
+            floatingOverlay = card
+            floatingSnapshot = snapshot
+            floatingOrigin = frameInWindow
+            let touchInWindow = session.location(in: window)
+            floatingGrab = CGPoint(x: touchInWindow.x - card.center.x, y: touchInWindow.y - card.center.y)
+        }
+        if let payload = actions.crossScreenPayload {
+            CrossScreenDrag.shared.begin(payload: payload, reorder: self)
+            CrossScreenDrag.shared.attachFloatingCard(floatingOverlay, grab: floatingGrab)
+            CrossScreenDrag.shared.updatePoint(scroll.window.map { session.location(in: $0) })
+        }
         session.localContext = self
-        return [UIDragItem(itemProvider: NSItemProvider(object: row.rowID as NSString))]
+        let encoded = actions.crossScreenPayload?.encodedString ?? row.rowID
+        return [UIDragItem(itemProvider: NSItemProvider(object: encoded as NSString))]
     }
 
     func dragInteraction(_ interaction: UIDragInteraction, sessionIsRestrictedToDraggingApplication session: UIDragSession) -> Bool {
@@ -114,10 +176,30 @@ final class ListRowReorder: NSObject, ObservableObject, UIDragInteractionDelegat
 
     func dragInteraction(_ interaction: UIDragInteraction, sessionWillBegin session: UIDragSession) {
         source = pendingSource
+        if liveIndentOverlay, let window = scrollView?.window, let card = floatingOverlay {
+            window.addSubview(card)
+            let dark = scrollView?.traitCollection.userInterfaceStyle == .dark
+            UIView.animate(withDuration: 0.2, delay: 0, usingSpringWithDamping: 0.85, initialSpringVelocity: 0) {
+                card.transform = CGAffineTransform(scaleX: 1.02, y: 1.02)
+                card.layer.shadowOpacity = dark == true ? 0.42 : 0.18
+            }
+        }
     }
 
     func dragInteraction(_ interaction: UIDragInteraction, previewForLifting item: UIDragItem, session: UIDragSession) -> UITargetedDragPreview? {
-        guard let scroll = scrollView, let preview, scroll.window != nil else { return nil }
+        guard let scroll = scrollView, scroll.window != nil else { return nil }
+        if liveIndentOverlay {
+            let empty = UIView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+            empty.backgroundColor = .clear
+            let parameters = UIDragPreviewParameters()
+            parameters.backgroundColor = .clear
+            parameters.visiblePath = UIBezierPath(rect: .zero)
+            return UITargetedDragPreview(
+                view: empty, parameters: parameters,
+                target: UIDragPreviewTarget(container: scroll, center: CGPoint(x: origin.midX, y: origin.midY))
+            )
+        }
+        guard let preview else { return nil }
         let parameters = UIDragPreviewParameters()
         parameters.backgroundColor = .clear
         parameters.visiblePath = UIBezierPath(roundedRect: preview.bounds, cornerRadius: 12)
@@ -128,6 +210,15 @@ final class ListRowReorder: NSObject, ObservableObject, UIDragInteractionDelegat
     }
 
     func dragInteraction(_ interaction: UIDragInteraction, session: UIDragSession, didEndWith operation: UIDropOperation) {
+        if CrossScreenDrag.shared.activeReorder === self {
+            CrossScreenDrag.shared.end()
+        }
+        reset()
+    }
+
+    func finishExternalDrop() {
+        floatingOverlay = nil
+        floatingSnapshot = nil
         reset()
     }
 
@@ -138,7 +229,12 @@ final class ListRowReorder: NSObject, ObservableObject, UIDragInteractionDelegat
     func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal {
         guard let scroll = scrollView, let window = scroll.window else { return UIDropProposal(operation: .cancel) }
         let point = session.location(in: scroll)
-        pointInWindow = scroll.convert(point, to: window)
+        let windowPoint = scroll.convert(point, to: window)
+        pointInWindow = windowPoint
+        CrossScreenDrag.shared.updatePoint(windowPoint)
+        if liveIndentOverlay, let card = floatingOverlay {
+            card.center = CGPoint(x: windowPoint.x - floatingGrab.x, y: windowPoint.y - floatingGrab.y)
+        }
         updateLanding(at: point, in: scroll)
         if !isGrid { trackScrollEdges() }
         return UIDropProposal(operation: landing != nil || holdTarget != nil ? .move : .cancel)
@@ -155,9 +251,48 @@ final class ListRowReorder: NSObject, ObservableObject, UIDragInteractionDelegat
         dropPreviewTarget = previewDestination()
         stopScrolling()
         holdTask?.cancel()
+        let finishingOverlay = floatingOverlay
+        let finishingSnapshot = floatingSnapshot
+        floatingOverlay = nil
+        floatingSnapshot = nil
+        let dropCopy = landing
+        let scrollCopy = scrollView
+        let mergeDrop = actions.isMergeTarget(dropCopy)
         withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
             actions.commit(landing)
             self.landing = nil
+        }
+        if liveIndentOverlay, let card = finishingOverlay {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let scroll = scrollCopy, let window = scroll.window else {
+                    finishingOverlay?.removeFromSuperview()
+                    return
+                }
+                let visible = self.visibleRows(in: scroll)
+                let match = visible.first(where: { $0.0.rowID == dropCopy.source || actions.isSourcePlaceholder($0.0.rowID) })
+                let mergeTarget = mergeDrop ? visible.first(where: { $0.0.rowID == dropCopy.target }) : nil
+                let collapsedSection = !mergeDrop && match == nil && dropCopy.target.hasPrefix("section:")
+                    ? visible.first(where: { $0.0.rowID == dropCopy.target })
+                    : nil
+                let targetRect = (mergeTarget ?? match ?? collapsedSection).map { scroll.convert($0.1, to: window) }
+                let collapsedDrop = collapsedSection != nil
+                UIView.animate(withDuration: 0.24, delay: 0, usingSpringWithDamping: 0.86, initialSpringVelocity: 0) {
+                    if let targetRect {
+                        card.center = CGPoint(x: targetRect.midX, y: targetRect.midY)
+                    }
+                    card.layer.shadowOpacity = 0
+                    if collapsedDrop || mergeDrop {
+                        card.transform = CGAffineTransform(scaleX: mergeDrop ? 0.88 : 0.38, y: mergeDrop ? 0.88 : 0.38)
+                        card.alpha = 0
+                    } else {
+                        card.transform = .identity
+                        finishingSnapshot?.transform = .identity
+                        card.alpha = 0.98
+                    }
+                } completion: { _ in
+                    card.removeFromSuperview()
+                }
+            }
         }
     }
 
@@ -257,6 +392,23 @@ final class ListRowReorder: NSObject, ObservableObject, UIDragInteractionDelegat
     private func setLanding(_ next: ListRowDrop?) {
         guard next != landing else { return }
         withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) { landing = next }
+        if liveIndentOverlay {
+            let nextIndented = actions?.isPreviewIndented(next) ?? startIndented
+            let nextMerge = actions?.isMergeTarget(next) ?? false
+            if nextIndented != previewIndented || nextMerge != mergePreviewActive {
+                previewIndented = nextIndented
+                mergePreviewActive = nextMerge
+                let baseOffset: CGFloat = startIndented ? indentOffset : 0
+                let targetOffset: CGFloat = nextIndented ? indentOffset : 0
+                let deltaX = targetOffset - baseOffset
+                let scale: CGFloat = nextMerge ? 0.95 : 1.0
+                UIView.animate(withDuration: 0.24, delay: 0, usingSpringWithDamping: 0.86, initialSpringVelocity: 0) {
+                    self.floatingSnapshot?.transform = CGAffineTransform(translationX: deltaX, y: 0)
+                        .scaledBy(x: scale, y: scale)
+                }
+                UISelectionFeedbackGenerator().selectionChanged()
+            }
+        }
     }
 
     private func trackScrollEdges() {
@@ -301,6 +453,12 @@ final class ListRowReorder: NSObject, ObservableObject, UIDragInteractionDelegat
         actions = nil
         preview = nil
         dropPreviewTarget = nil
+        floatingOverlay?.removeFromSuperview()
+        floatingOverlay = nil
+        floatingSnapshot = nil
+        startIndented = false
+        previewIndented = false
+        mergePreviewActive = false
         setLanding(nil)
         source = nil
     }
@@ -320,12 +478,18 @@ final class ListRowDragAnchor: UIView {
 
     func connect() {
         var parent = superview
+        var contextHost: UIView?
         while let view = parent {
             if let scroll = view as? UIScrollView {
                 // A SwiftUI List (a collection view) reorders through native `.onMove` instead (see
                 // `onRowMove`): there the rows' context menus take the long press from this drag.
-                if !(scroll is UICollectionView) { reorder?.register(self, in: scroll) }
+                if !(scroll is UICollectionView) {
+                    reorder?.register(self, in: scroll, host: contextHost)
+                }
                 return
+            }
+            if view.interactions.contains(where: { $0 is UIContextMenuInteraction }) {
+                contextHost = view
             }
             parent = view.superview
         }

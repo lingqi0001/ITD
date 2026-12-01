@@ -8,10 +8,124 @@ struct FullTodoSnapshot: Codable, Equatable {
     var mergeMap: [ImportMergeMapEntry]
 }
 
-/// Sections not yet editable on iOS are kept intact for Android round trips.
+/// Preserves unrecognized preference groups/keys for Android round-trips while exporting & restoring
+/// iOS-supported preference groups (`todo_skin`, `todo_timer`, `quadrant_view`, `countdown_sources`,
+/// `countdown_imported_rows`, `todo_user_lists`, `ios_preferences`).
+enum PreferencesBackup {
+    private enum Mapping {
+        case string(group: String, remoteKey: String, localKey: String)
+        case bool(group: String, remoteKey: String, localKey: String)
+        case stringSet(group: String, remoteKey: String, localKey: String)
+    }
+
+    private static let mappings: [Mapping] = [
+        .string(group: "todo_skin", remoteKey: "skin", localKey: "todo_skin.skin"),
+        .string(group: "todo_skin", remoteKey: "last_glass", localKey: "todo_skin.last_glass"),
+        .bool(group: "todo_skin", remoteKey: "welcome_complete", localKey: "todo_skin.welcome_complete"),
+
+        .string(group: "todo_timer", remoteKey: "dial_style", localKey: "timer.style"),
+        .string(group: "todo_timer", remoteKey: "palette_id", localKey: "timer.palette"),
+        .string(group: "todo_timer", remoteKey: "custom_palette", localKey: "timer.customPalette"),
+        .string(group: "todo_timer", remoteKey: "mode", localKey: "timer.mode"),
+
+        .string(group: "quadrant_view", remoteKey: "sort", localKey: "quadrant_view.sort"),
+        .bool(group: "quadrant_view", remoteKey: "reverse", localKey: "quadrant_view.reverse"),
+        .bool(group: "quadrant_view", remoteKey: "completed", localKey: "quadrant_view.completed"),
+        .stringSet(group: "quadrant_view", remoteKey: "excluded_lists", localKey: "quadrant_view.excludedLists"),
+        .stringSet(group: "quadrant_view", remoteKey: "excluded_calendars", localKey: "quadrant_view.excludedCalendars"),
+
+        .stringSet(group: "countdown_sources", remoteKey: "source_lists_off", localKey: "countdown.sourceListsOff"),
+        .stringSet(group: "countdown_sources", remoteKey: "source_calendars_off", localKey: "countdown.sourceCalendarsOff"),
+        .stringSet(group: "countdown_sources", remoteKey: "source_calendars_on", localKey: "countdown.sourceCalendarsOn"),
+
+        .stringSet(group: "countdown_imported_rows", remoteKey: "hidden", localKey: "countdown.hidden"),
+        .stringSet(group: "countdown_imported_rows", remoteKey: "pinned", localKey: "countdown.pinnedImported"),
+        .bool(group: "countdown_imported_rows", remoteKey: "showHidden", localKey: "countdown.showHidden"),
+
+        .bool(group: "todo_user_lists", remoteKey: "sidebar_expanded", localKey: "app.sidebarExpanded"),
+        .bool(group: "todo_user_lists", remoteKey: "sidebar_home_mode", localKey: "home.sidebarMode"),
+        .string(group: "todo_user_lists", remoteKey: "sidebar_home_route", localKey: "home.sidebarRoute"),
+
+        .bool(group: "ios_preferences", remoteKey: "nav_reminders", localKey: "navigation.reminders"),
+        .bool(group: "ios_preferences", remoteKey: "nav_calendar", localKey: "navigation.calendar"),
+        .bool(group: "ios_preferences", remoteKey: "nav_countdown", localKey: "navigation.countdown"),
+        .bool(group: "ios_preferences", remoteKey: "nav_quadrant", localKey: "navigation.quadrant"),
+        .bool(group: "ios_preferences", remoteKey: "nav_timer", localKey: "navigation.timer"),
+        .bool(group: "ios_preferences", remoteKey: "nav_courses", localKey: "navigation.courses"),
+        .string(group: "ios_preferences", remoteKey: "startup_tab", localKey: "startup.tab"),
+        .string(group: "ios_preferences", remoteKey: "startup_calendarMode", localKey: "startup.calendarMode"),
+        .string(group: "ios_preferences", remoteKey: "startup_timerMode", localKey: "startup.timerMode"),
+    ]
+
+    static func read(defaults: UserDefaults = .standard, preserving opaque: [BackupPreferenceGroup] = []) -> [BackupPreferenceGroup] {
+        var entriesByGroup: [String: [String: BackupPreferenceEntry]] = [:]
+        for group in opaque {
+            var map: [String: BackupPreferenceEntry] = [:]
+            for entry in group.entries { map[entry.key] = entry }
+            entriesByGroup[group.name] = map
+        }
+        for m in mappings {
+            switch m {
+            case .string(let group, let remoteKey, let localKey):
+                if let v = defaults.string(forKey: localKey) {
+                    entriesByGroup[group, default: [:]][remoteKey] = BackupPreferenceEntry(key: remoteKey, type: "string", value: v)
+                }
+            case .bool(let group, let remoteKey, let localKey):
+                if defaults.object(forKey: localKey) != nil {
+                    entriesByGroup[group, default: [:]][remoteKey] = BackupPreferenceEntry(key: remoteKey, type: "bool", value: defaults.bool(forKey: localKey) ? "true" : "false")
+                }
+            case .stringSet(let group, let remoteKey, let localKey):
+                if let arr = defaults.stringArray(forKey: localKey),
+                   let data = try? JSONEncoder().encode(arr.sorted()),
+                   let json = String(data: data, encoding: .utf8) {
+                    entriesByGroup[group, default: [:]][remoteKey] = BackupPreferenceEntry(key: remoteKey, type: "set", value: json)
+                }
+            }
+        }
+        return entriesByGroup.keys.sorted().map { name in
+            let entries = (entriesByGroup[name]?.values.sorted { $0.key < $1.key }) ?? []
+            return BackupPreferenceGroup(name: name, entries: entries)
+        }
+    }
+
+    static func write(_ groups: [BackupPreferenceGroup], defaults: UserDefaults = .standard) {
+        let byGroup = Dictionary(uniqueKeysWithValues: groups.map { ($0.name, Dictionary($0.entries.map { ($0.key, $0) }, uniquingKeysWith: { _, b in b })) })
+        for m in mappings {
+            switch m {
+            case .string(let group, let remoteKey, let localKey):
+                if let entry = byGroup[group]?[remoteKey], entry.type == "string" {
+                    defaults.set(entry.value, forKey: localKey)
+                }
+            case .bool(let group, let remoteKey, let localKey):
+                if let entry = byGroup[group]?[remoteKey], entry.type == "bool" {
+                    defaults.set(entry.value == "true", forKey: localKey)
+                }
+            case .stringSet(let group, let remoteKey, let localKey):
+                if let entry = byGroup[group]?[remoteKey], entry.type == "set",
+                   let data = entry.value.data(using: .utf8),
+                   let arr = try? JSONDecoder().decode([String].self, from: data) {
+                    defaults.set(arr, forKey: localKey)
+                }
+            }
+        }
+    }
+
+    static func mergeKeepCurrent(current: [BackupPreferenceGroup], imported: [BackupPreferenceGroup]) -> [BackupPreferenceGroup] {
+        var byName = Dictionary(uniqueKeysWithValues: current.map { ($0.name, $0) })
+        for group in imported {
+            if let existing = byName[group.name] {
+                let have = Set(existing.entries.map(\.key))
+                let combined = (existing.entries + group.entries.filter { !have.contains($0.key) }).sorted { $0.key < $1.key }
+                byName[group.name] = BackupPreferenceGroup(name: group.name, entries: combined)
+            } else {
+                byName[group.name] = group
+            }
+        }
+        return byName.values.sorted { $0.name < $1.name }
+    }
+}
+
 private struct OpaqueBackupSections: Codable {
-    var deletedEvents: BackupJSON
-    var deletedCountdowns: BackupJSON
     var preferences: [BackupPreferenceGroup]
 }
 
@@ -57,21 +171,22 @@ final class TodoBackupService: ObservableObject {
     func capture(sourceId: String? = nil) -> FullTodoSnapshot {
         let id = sourceId ?? UserDefaults.standard.string(forKey: "todo.backup.sourceId") ?? UUID().uuidString
         UserDefaults.standard.set(id, forKey: "todo.backup.sourceId")
-        var data = TodoBackupData(reminders: reminders.snapshot(), calendars: calendar.calendars,
-            events: calendar.events, countdowns: countdown.items, timeLogs: timer.logs.entries,
-            intervals: timer.sequences, timerShortcuts: timer.presets, courses: courseStore.backupValue)
+        var opaquePrefs: [BackupPreferenceGroup] = []
         if let raw = UserDefaults.standard.data(forKey: "backup.opaqueSections"),
            let saved = try? JSONDecoder().decode(OpaqueBackupSections.self, from: raw) {
-            data.deletedEvents = saved.deletedEvents
-            data.deletedCountdowns = saved.deletedCountdowns
-            data.preferences = saved.preferences
+            opaquePrefs = saved.preferences
         }
+        let data = TodoBackupData(reminders: reminders.snapshot(), calendars: calendar.calendars,
+            events: calendar.events, countdowns: countdown.items, timeLogs: timer.logs.entries,
+            intervals: timer.sequences, timerShortcuts: timer.presets,
+            deletedEvents: calendar.deletedEvents, courses: courseStore.backupValue,
+            deletedCountdowns: countdown.deletedCountdowns,
+            preferences: PreferencesBackup.read(preserving: opaquePrefs))
         return FullTodoSnapshot(data: data, mergeMap: reminders.mergeMap)
     }
 
     func preserveOpaqueSections(_ data: TodoBackupData) throws {
-        let sections = OpaqueBackupSections(deletedEvents: data.deletedEvents,
-            deletedCountdowns: data.deletedCountdowns, preferences: data.preferences)
+        let sections = OpaqueBackupSections(preferences: data.preferences)
         UserDefaults.standard.set(try JSONEncoder().encode(sections), forKey: "backup.opaqueSections")
     }
 
@@ -112,9 +227,11 @@ final class TodoBackupService: ObservableObject {
             if let oldCountdowns { _ = countdown.importData(oldCountdowns) }
             throw BackupError("Could not restore countdowns")
         }
-        try restoreCalendar(snapshot.data.calendars, events: snapshot.data.events)
+        countdown.restoreDeletedCountdowns(snapshot.data.deletedCountdowns)
+        try restoreCalendar(snapshot.data.calendars, events: snapshot.data.events, deletedEvents: snapshot.data.deletedEvents)
         try restoreTimer(snapshot.data)
         restoreCourses(snapshot.data.courses)
+        PreferencesBackup.write(snapshot.data.preferences)
         try preserveOpaqueSections(snapshot.data)
     }
 
@@ -124,8 +241,8 @@ final class TodoBackupService: ObservableObject {
         courseStore.restore(from: json)
     }
 
-    private func restoreCalendar(_ calendars: [EventCalendar], events: [CalendarEvent]) throws {
-        calendar.restoreSnapshot(calendars: calendars, events: events)
+    private func restoreCalendar(_ calendars: [EventCalendar], events: [CalendarEvent], deletedEvents: [DeletedCalendarEvent]) throws {
+        calendar.restoreSnapshot(calendars: calendars, events: events, deletedEvents: deletedEvents)
     }
 
     private func restoreTimer(_ data: TodoBackupData) throws {
@@ -136,9 +253,11 @@ final class TodoBackupService: ObservableObject {
     func rollback(_ snapshot: FullTodoSnapshot, revision: UInt64) {
         reminders.rollback(snapshot.data.reminderSnapshot.mergingMappings(snapshot.mergeMap), revision: revision)
         if let data = try? BackupJSONCodec.encodeData(CountdownPayload(items: snapshot.data.countdowns.map(\.item)), dates: true) { _ = countdown.importData(data) }
-        try? restoreCalendar(snapshot.data.calendars, events: snapshot.data.events)
+        countdown.restoreDeletedCountdowns(snapshot.data.deletedCountdowns)
+        try? restoreCalendar(snapshot.data.calendars, events: snapshot.data.events, deletedEvents: snapshot.data.deletedEvents)
         try? restoreTimer(snapshot.data)
         restoreCourses(snapshot.data.courses)
+        PreferencesBackup.write(snapshot.data.preferences)
         try? preserveOpaqueSections(snapshot.data)
     }
 }
@@ -233,6 +352,9 @@ struct ImportPlanner {
         counts.expiredDeleted = imported.recentlyDeleted.filter { $0.deletedAt <= Date().addingTimeInterval(-30 * 24 * 60 * 60) }.count
 
         mergeCountdowns(&result.data.countdowns, imported.countdowns, counts: &counts)
+        mergeDeletedEvents(&result.data.deletedEvents, imported.deletedEvents)
+        mergeDeletedCountdowns(&result.data.deletedCountdowns, imported.deletedCountdowns)
+        result.data.preferences = PreferencesBackup.mergeKeepCurrent(current: result.data.preferences, imported: imported.preferences)
         result.data.tagCatalog = Array(Set(result.data.tagCatalog + imported.tagCatalog)).sorted()
         if result.data.pinnedListIds != imported.pinnedListIds { counts.settingConflicts += 1 }
         result.data.pinnedListIds = result.data.pinnedListIds.map { listMap[$0] ?? $0 } + imported.pinnedListIds.compactMap { listMap[$0] }.filter { !result.data.pinnedListIds.contains($0) }
@@ -251,6 +373,31 @@ struct ImportPlanner {
                 var copy = value; copy.reminder.id = newCopyId("countdown", value.reminder.id, backupDigest(value))
                 current.append(copy); counts.conflictCopies += 1
             } else { current.append(value); counts.newCountdowns += 1 }
+        }
+    }
+
+    private func mergeDeletedEvents(_ current: inout [DeletedCalendarEvent], _ imported: [DeletedCalendarEvent]) {
+        var map = Dictionary(current.map { ($0.event.id, $0) }, uniquingKeysWith: { a, _ in a })
+        for incoming in imported {
+            if let existing = map[incoming.event.id] {
+                let inVer = max(incoming.deletedAt, incoming.resolvedAt ?? .distantPast)
+                let curVer = max(existing.deletedAt, existing.resolvedAt ?? .distantPast)
+                if inVer > curVer || (inVer == curVer && incoming.permanentlyDeleted && !existing.permanentlyDeleted) {
+                    map[incoming.event.id] = incoming
+                }
+            } else {
+                map[incoming.event.id] = incoming
+            }
+        }
+        current = map.values.sorted { $0.deletedAt > $1.deletedAt }
+    }
+
+    private func mergeDeletedCountdowns(_ current: inout [DeletedCountdown], _ imported: [DeletedCountdown]) {
+        let cutoff = Date().addingTimeInterval(-30 * 24 * 60 * 60)
+        for incoming in imported where incoming.deletedAt > cutoff {
+            if !current.contains(where: { $0.id == incoming.id }) {
+                current.append(incoming)
+            }
         }
     }
 

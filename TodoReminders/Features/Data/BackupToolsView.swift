@@ -11,6 +11,7 @@ struct BackupToolsView: View {
     @State private var expectedRevision: UInt64 = 0
     @State private var errorText: String?
     @State private var exporting = false
+    @State private var includeMedia = false
     @State private var showImporter = false
     @State private var shareEnvelope: ShareEnvelope?
 
@@ -19,10 +20,11 @@ struct BackupToolsView: View {
             Form {
                 Section("Export") {
                     Text("Create an Android-compatible todo-backup JSON file containing reminders, lists, templates, calendar events, countdowns, timer data and settings.")
+                    Toggle("Include Photo & Cover References", isOn: $includeMedia)
                     Button {
                         exporting = true
                         do {
-                            let data = try service.export(includeMedia: false)
+                            let data = try service.export(includeMedia: includeMedia)
                             let url = FileManager.default.temporaryDirectory.appendingPathComponent("Todo-\(Int(Date().timeIntervalSince1970)).json")
                             try data.write(to: url, options: .atomic)
                             shareEnvelope = ShareEnvelope(url: url)
@@ -30,7 +32,7 @@ struct BackupToolsView: View {
                         exporting = false
                     } label: { Label("Export Backup", systemImage: "square.and.arrow.up") }
                     .disabled(exporting)
-                    Text("Photos are referenced by Android URI and are not embedded in cloud backups. Manual exports can include local attachment references.")
+                    Text("When enabled, local photo and cover references stay in the JSON file. Cloud sync never embeds photos.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 Section("Restore") {

@@ -351,10 +351,11 @@ final class ReminderStore: ObservableObject {
         persist()
     }
 
-    func createHomeGroup(name: String, listIds: [String]) {
+    @discardableResult
+    func createHomeGroup(name: String, listIds: [String]) -> String? {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let members = Set(listIds)
-        guard !name.isEmpty, !members.isEmpty else { return }
+        guard !name.isEmpty, !members.isEmpty else { return nil }
         var group = ReminderList(name: name, icon: "folder.fill")
         group.isGroup = true
         let insertion = lists.firstIndex { members.contains($0.id) } ?? lists.count
@@ -365,6 +366,7 @@ final class ReminderStore: ObservableObject {
         pinnedListIds.removeAll { members.contains($0) }
         smartListPreferences.removeAll { $0.id.hasPrefix("pinned:") && members.contains(String($0.id.dropFirst(7))) }
         persist()
+        return group.id
     }
 
     func saveTemplate(from listId: String, name: String) {
@@ -658,6 +660,81 @@ final class ReminderStore: ObservableObject {
         NotificationScheduler.shared.cancel([reminderId])
     }
 
+    func subtask(id subtaskId: String, inParent parentId: String) -> (listId: String, parent: Reminder, subtask: ReminderSubtask)? {
+        guard let ref = reminder(id: parentId),
+              let sub = ref.reminder.subtasks.first(where: { $0.id == subtaskId }) else { return nil }
+        return (ref.listId, ref.reminder, sub)
+    }
+
+    func updateSubtaskReminder(_ updated: Reminder, parentId: String, in listId: String) {
+        guard let ref = reminder(id: parentId),
+              let idx = ref.reminder.subtasks.firstIndex(where: { $0.id == updated.id }) else { return }
+        var parent = ref.reminder
+        var clean = updated
+        clean.subtasks = []
+        clean.sectionId = nil
+        parent.subtasks[idx] = ReminderSubtask(
+            id: clean.id,
+            title: clean.title,
+            completed: clean.completed,
+            details: clean
+        )
+        updateReminder(parent, in: ref.listId)
+    }
+
+    func toggleSubtaskFlag(_ subtaskId: String, parentId: String) {
+        guard let found = subtask(id: subtaskId, inParent: parentId) else { return }
+        var detail = found.subtask.details ?? Reminder(id: found.subtask.id, title: found.subtask.title, completed: found.subtask.completed)
+        detail.id = found.subtask.id
+        detail.title = found.subtask.title
+        detail.completed = found.subtask.completed
+        detail.flagged.toggle()
+        updateSubtaskReminder(detail, parentId: parentId, in: found.listId)
+    }
+
+    /// Android outdentSubtaskToReminder (swipe right on a subtask): promotes the subtask to a
+    /// top-level reminder right after its parent, adopting any subtasks below it.
+    func outdentSubtask(_ subtaskId: String, from parentId: String) {
+        guard let found = subtask(id: subtaskId, inParent: parentId),
+              let listIndex = lists.firstIndex(where: { $0.id == found.listId }),
+              let parentIndex = lists[listIndex].reminders.firstIndex(where: { $0.id == parentId }),
+              let subIndex = lists[listIndex].reminders[parentIndex].subtasks.firstIndex(where: { $0.id == subtaskId }) else { return }
+        let parent = lists[listIndex].reminders[parentIndex]
+        let above = Array(parent.subtasks.prefix(subIndex))
+        let below = Array(parent.subtasks.dropFirst(subIndex + 1))
+        let sub = parent.subtasks[subIndex]
+        var restored = sub.details ?? Reminder(id: sub.id, title: sub.title, completed: sub.completed)
+        restored.id = sub.id
+        restored.title = sub.title
+        restored.completed = sub.completed
+        restored.sectionId = parent.sectionId
+        restored.subtasks = below
+        lists[listIndex].reminders[parentIndex].subtasks = above
+        if !lists[listIndex].reminders.contains(where: { $0.id == restored.id }) {
+            lists[listIndex].reminders.insert(restored, at: parentIndex + 1)
+        }
+        persist()
+        NotificationScheduler.shared.schedule(lists[listIndex].reminders[parentIndex])
+        NotificationScheduler.shared.schedule(restored)
+    }
+
+    func deleteSubtask(_ subtaskId: String, from parentId: String) {
+        guard let found = subtask(id: subtaskId, inParent: parentId),
+              let listIndex = lists.firstIndex(where: { $0.id == found.listId }),
+              let parentIndex = lists[listIndex].reminders.firstIndex(where: { $0.id == parentId }) else { return }
+        let sub = found.subtask
+        var asReminder = sub.details ?? Reminder(id: sub.id, title: sub.title, completed: sub.completed)
+        asReminder.id = sub.id
+        asReminder.title = sub.title
+        asReminder.completed = sub.completed
+        asReminder.subtasks = []
+        recentlyDeleted.removeAll { $0.id == subtaskId }
+        recentlyDeleted.insert(DeletedReminder(reminder: asReminder, deletedAt: Date(), originalListId: found.listId), at: 0)
+        lists[listIndex].reminders[parentIndex].subtasks.removeAll { $0.id == subtaskId }
+        persist()
+        NotificationScheduler.shared.cancel([subtaskId])
+    }
+
     /// Drops a just-created empty draft without sending it to Recently Deleted.
     func discardReminder(_ reminderId: String) {
         guard let index = lists.firstIndex(where: { $0.reminders.contains { $0.id == reminderId } }) else { return }
@@ -764,6 +841,63 @@ final class ReminderStore: ObservableObject {
             }
             list.reminders[index].sectionId = section.id
             list.reminders[index].isManualCategory = false
+        }
+    }
+
+    /// Moves a dragged reminder, promoted subtask, or whole section across lists (from Sidebar / Home).
+    func moveCrossScreen(_ payload: CrossScreenDragPayload, toList targetListId: String) {
+        guard payload.sourceListId != targetListId,
+              let targetIdx = lists.firstIndex(where: { $0.id == targetListId && !$0.isGroup && !$0.isSmartList }) else { return }
+
+        switch payload.kind {
+        case .section:
+            guard let srcId = payload.sourceListId,
+                  let srcIdx = lists.firstIndex(where: { $0.id == srcId }),
+                  let secIdx = lists[srcIdx].sections.firstIndex(where: { $0.id == payload.id }) else { return }
+            let movingSection = lists[srcIdx].sections.remove(at: secIdx)
+            let movedReminders = lists[srcIdx].reminders.filter { $0.sectionId == movingSection.id }
+            lists[srcIdx].reminders.removeAll { $0.sectionId == movingSection.id }
+            if !lists[targetIdx].sections.contains(where: { $0.id == movingSection.id }) {
+                lists[targetIdx].sections.append(movingSection)
+            }
+            let existingIds = Set(lists[targetIdx].reminders.map(\.id))
+            lists[targetIdx].reminders.append(contentsOf: movedReminders.filter { !existingIds.contains($0.id) })
+            persist()
+
+        case .reminder:
+            guard let located = reminder(id: payload.id) else { return }
+            guard located.listId != targetListId,
+                  let srcIdx = lists.firstIndex(where: { $0.id == located.listId }),
+                  let remIdx = lists[srcIdx].reminders.firstIndex(where: { $0.id == payload.id }) else { return }
+            var moved = lists[srcIdx].reminders.remove(at: remIdx)
+            moved.sectionId = nil
+            if !lists[targetIdx].reminders.contains(where: { $0.id == moved.id }) {
+                lists[targetIdx].reminders.append(moved)
+            }
+            persist()
+            NotificationScheduler.shared.schedule(moved)
+
+        case .subtask:
+            guard let parentId = payload.parentId,
+                  let found = subtask(id: payload.id, inParent: parentId),
+                  let srcIdx = lists.firstIndex(where: { $0.id == found.listId }),
+                  let parentIdx = lists[srcIdx].reminders.firstIndex(where: { $0.id == parentId }),
+                  let subIdx = lists[srcIdx].reminders[parentIdx].subtasks.firstIndex(where: { $0.id == payload.id }) else { return }
+            let sub = lists[srcIdx].reminders[parentIdx].subtasks.remove(at: subIdx)
+            var promoted = sub.details ?? Reminder(id: sub.id, title: sub.title, completed: sub.completed)
+            promoted.id = sub.id
+            promoted.title = sub.title
+            promoted.completed = sub.completed
+            promoted.sectionId = nil
+            promoted.subtasks = []
+            if !lists[targetIdx].reminders.contains(where: { $0.id == promoted.id }) {
+                lists[targetIdx].reminders.append(promoted)
+            }
+            persist()
+            NotificationScheduler.shared.schedule(promoted)
+
+        case .event:
+            return
         }
     }
 

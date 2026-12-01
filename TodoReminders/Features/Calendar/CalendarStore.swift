@@ -1,6 +1,36 @@
 import SwiftUI
 import UserNotifications
 
+struct DeletedCalendarEvent: Codable, Identifiable, Equatable {
+    var event: CalendarEvent
+    var deletedAt: Date
+    var resolvedAt: Date? = nil
+    var permanentlyDeleted: Bool = false
+    var id: String { event.id }
+
+    init(event: CalendarEvent, deletedAt: Date = Date(), resolvedAt: Date? = nil, permanentlyDeleted: Bool = false) {
+        self.event = event
+        self.deletedAt = deletedAt
+        self.resolvedAt = resolvedAt
+        self.permanentlyDeleted = permanentlyDeleted
+    }
+
+    func purged(at now: Date = Date()) -> DeletedCalendarEvent {
+        var clean = event
+        clean.title = ""
+        clean.notes = ""
+        clean.url = ""
+        clean.startAt = Date(timeIntervalSince1970: 0)
+        clean.endAt = Date(timeIntervalSince1970: 0)
+        clean.repeatRule = nil
+        clean.locationName = ""
+        clean.messagingContactName = ""
+        clean.imageUris = []
+        clean.externalUid = nil
+        return DeletedCalendarEvent(event: clean, deletedAt: deletedAt, resolvedAt: now, permanentlyDeleted: true)
+    }
+}
+
 /// Calendars and events. Persists to Documents/calendar.json using the Android
 /// CalendarStore payload shape ({"version":1,"calendars":[...],"events":[...]}).
 /// Event alerts are local notifications with identifiers prefixed "event.".
@@ -8,6 +38,7 @@ import UserNotifications
 final class CalendarStore: ObservableObject {
     @Published private(set) var calendars: [EventCalendar] = []
     @Published private(set) var events: [CalendarEvent] = []
+    @Published private(set) var deletedEvents: [DeletedCalendarEvent] = []
     /// Subscription calendars currently refreshing.
     @Published private(set) var syncingCalendarIds: Set<String> = []
 
@@ -17,20 +48,46 @@ final class CalendarStore: ObservableObject {
     private static let alertHorizon: TimeInterval = 30 * 86_400
 
     private let fileURL: URL
+    private let deletedFileURL: URL
     private var saveTask: Task<Void, Never>?
+    private var deletedSaveTask: Task<Void, Never>?
     private var alertTask: Task<Void, Never>?
 
     init() {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         fileURL = docs.appendingPathComponent("calendar.json")
+        deletedFileURL = docs.appendingPathComponent("deleted_calendar_events.json")
         load()
+        loadDeleted()
         rescheduleAlerts()
+    }
+
+    private func loadDeleted() {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .millisecondsSince1970
+        if let data = try? Data(contentsOf: deletedFileURL),
+           let decoded = try? decoder.decode([DeletedCalendarEvent].self, from: data) {
+            deletedEvents = decoded
+        }
+    }
+
+    private func persistDeleted() {
+        let snapshot = deletedEvents
+        let url = deletedFileURL
+        deletedSaveTask?.cancel()
+        deletedSaveTask = Task.detached(priority: .utility) {
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .millisecondsSince1970
+            guard let data = try? encoder.encode(snapshot), !Task.isCancelled else { return }
+            try? data.write(to: url, options: .atomic)
+        }
     }
 
     /// In-memory store for previews.
     init(preview: Bool) {
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("calendar-preview-\(UUID().uuidString).json")
         fileURL = tmp
+        deletedFileURL = tmp.deletingLastPathComponent().appendingPathComponent("deleted-cal-preview-\(UUID().uuidString).json")
         calendars = EventCalendar.defaults
         if preview {
             let cal = Calendar.current
@@ -149,9 +206,52 @@ final class CalendarStore: ObservableObject {
         persist()
     }
 
+    var visibleDeletedEvents: [DeletedCalendarEvent] {
+        let cutoff = Date().addingTimeInterval(-30 * 24 * 60 * 60)
+        return deletedEvents.filter { !$0.permanentlyDeleted && $0.deletedAt > cutoff }
+    }
+
     func deleteEvent(id: String) {
+        guard let victim = events.first(where: { $0.id == id }) else { return }
         events.removeAll { $0.id == id }
+        if !isReadOnly(victim) {
+            deletedEvents.removeAll { $0.event.id == id }
+            deletedEvents.insert(DeletedCalendarEvent(event: victim, deletedAt: Date()), at: 0)
+            persistDeleted()
+        }
         persist()
+    }
+
+    func recoverDeletedEvent(id: String) {
+        guard let idx = deletedEvents.firstIndex(where: { $0.event.id == id }) else { return }
+        let entry = deletedEvents.remove(at: idx)
+        var restored = entry.event
+        if calendar(id: restored.calendarId) == nil || isReadOnly(restored) {
+            restored.calendarId = defaultCalendarId
+        }
+        events.removeAll { $0.id == restored.id }
+        events.append(restored)
+        persistDeleted()
+        persist()
+    }
+
+    func permanentlyDeleteEvent(id: String) {
+        guard let idx = deletedEvents.firstIndex(where: { $0.event.id == id }) else { return }
+        deletedEvents[idx] = deletedEvents[idx].purged(at: Date())
+        persistDeleted()
+    }
+
+    func recoverAllDeletedEvents() {
+        let ids = visibleDeletedEvents.map(\.event.id)
+        for id in ids { recoverDeletedEvent(id: id) }
+    }
+
+    func clearDeletedEvents() {
+        let now = Date()
+        for i in deletedEvents.indices where !deletedEvents[i].permanentlyDeleted {
+            deletedEvents[i] = deletedEvents[i].purged(at: now)
+        }
+        persistDeleted()
     }
 
     /// "Delete This Event Only": the occurrence's local date becomes a skip date.
@@ -261,9 +361,13 @@ final class CalendarStore: ObservableObject {
     }
 
     /// Restore as a unit so imported event calendar IDs remain valid.
-    func restoreSnapshot(calendars: [EventCalendar], events: [CalendarEvent]) {
+    func restoreSnapshot(calendars: [EventCalendar], events: [CalendarEvent], deletedEvents: [DeletedCalendarEvent]? = nil) {
         self.calendars = calendars.isEmpty ? EventCalendar.defaults : calendars
         self.events = events
+        if let deletedEvents {
+            self.deletedEvents = deletedEvents
+            persistDeleted()
+        }
         persist()
     }
 
@@ -368,6 +472,27 @@ final class CalendarStore: ObservableObject {
             try? data.write(to: url, options: .atomic)
         }
         rescheduleAlerts()
+    }
+
+    private func loadDeleted() {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .millisecondsSince1970
+        if let data = try? Data(contentsOf: deletedFileURL),
+           let decoded = try? decoder.decode([DeletedCalendarEvent].self, from: data) {
+            deletedEvents = decoded
+        }
+    }
+
+    private func persistDeleted() {
+        let snapshot = deletedEvents
+        let url = deletedFileURL
+        deletedSaveTask?.cancel()
+        deletedSaveTask = Task.detached(priority: .utility) {
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .millisecondsSince1970
+            guard let data = try? encoder.encode(snapshot), !Task.isCancelled else { return }
+            try? data.write(to: url, options: .atomic)
+        }
     }
 
     // MARK: - Alerts

@@ -159,17 +159,17 @@ struct TodoBackupData: Codable, Equatable {
     var events: [CalendarEvent]
     var countdowns: [BackupCountdown]
     var timeLogs: [TimeLogEntry]
-    var deletedEvents: BackupJSON
+    var deletedEvents: [DeletedCalendarEvent]
     var courses: BackupJSON
     var intervals: [IntervalSequence]
     var timerShortcuts: [TimerPreset]
-    var deletedCountdowns: BackupJSON
+    var deletedCountdowns: [DeletedCountdown]
     var preferences: [BackupPreferenceGroup]
 
     init(reminders: TodoDataSnapshot, calendars: [EventCalendar] = [], events: [CalendarEvent] = [],
          countdowns: [CountdownItem] = [], timeLogs: [TimeLogEntry] = [], intervals: [IntervalSequence] = [],
-         timerShortcuts: [TimerPreset] = [], deletedEvents: [BackupJSON] = [], courses: BackupJSON = .object([:]),
-         deletedCountdowns: [BackupJSON] = [], preferences: [BackupPreferenceGroup] = []) {
+         timerShortcuts: [TimerPreset] = [], deletedEvents: [DeletedCalendarEvent] = [], courses: BackupJSON = .object([:]),
+         deletedCountdowns: [DeletedCountdown] = [], preferences: [BackupPreferenceGroup] = []) {
         lists = reminders.lists.map(AndroidBackupList.init)
         pinnedListIds = reminders.pinnedListIds
         smartListPreferences = reminders.smartListPreferences
@@ -182,11 +182,11 @@ struct TodoBackupData: Codable, Equatable {
         self.events = events
         self.countdowns = countdowns.map(BackupCountdown.init)
         self.timeLogs = timeLogs
-        self.deletedEvents = .array(deletedEvents)
+        self.deletedEvents = deletedEvents
         self.courses = courses
         self.intervals = intervals
         self.timerShortcuts = timerShortcuts
-        self.deletedCountdowns = .array(deletedCountdowns)
+        self.deletedCountdowns = deletedCountdowns
         self.preferences = preferences
     }
 
@@ -217,11 +217,11 @@ struct TodoBackupData: Codable, Equatable {
         events = try c.decodeIfPresent([CalendarEvent].self, forKey: .events) ?? []
         countdowns = try c.decodeIfPresent([BackupCountdown].self, forKey: .countdowns) ?? []
         timeLogs = try c.decodeIfPresent([TimeLogEntry].self, forKey: .timeLogs) ?? []
-        deletedEvents = try c.decodeIfPresent(BackupJSON.self, forKey: .deletedEvents) ?? .array([])
+        deletedEvents = try c.decodeIfPresent([DeletedCalendarEvent].self, forKey: .deletedEvents) ?? []
         courses = try c.decodeIfPresent(BackupJSON.self, forKey: .courses) ?? .object([:])
         intervals = try c.decodeIfPresent([IntervalSequence].self, forKey: .intervals) ?? []
         timerShortcuts = try c.decodeIfPresent([TimerPreset].self, forKey: .timerShortcuts) ?? []
-        deletedCountdowns = try c.decodeIfPresent(BackupJSON.self, forKey: .deletedCountdowns) ?? .array([])
+        deletedCountdowns = try c.decodeIfPresent([DeletedCountdown].self, forKey: .deletedCountdowns) ?? []
         preferences = try c.decodeIfPresent([BackupPreferenceGroup].self, forKey: .preferences) ?? []
     }
 }
@@ -244,7 +244,9 @@ enum TodoBackupCodec {
         clean.templates = clean.templates.map { item in var v = item; v.reminders = v.reminders.map(stripMedia); return v }
         clean.recentlyDeleted = clean.recentlyDeleted.map { item in var v = item; v.reminder = stripMedia(v.reminder); return v }
         clean.events = clean.events.map { v in var e = v; e.imageUris = []; return e }
+        clean.deletedEvents = clean.deletedEvents.map { v in var d = v; d.event.imageUris = []; return d }
         clean.countdowns = clean.countdowns.map { v in var c = v; c.reminder = stripMedia(c.reminder); c.imagePath = nil; return c }
+        clean.deletedCountdowns = clean.deletedCountdowns.map { v in var d = v; d.item.reminder = stripMedia(d.item.reminder); d.item.imagePath = nil; return d }
         clean.intervals = clean.intervals.map { v in var sequence = v; sequence.imagePath = nil; return sequence }
         return clean
     }
@@ -268,6 +270,7 @@ enum TodoBackupCodec {
         guard data.lists.count <= 500, data.templates.count <= 500, data.recentlyDeleted.count <= 5_000,
               data.tagCatalog.count <= 2_000, data.groceryPreferences.count <= 20_000,
               data.calendars.count <= 200, data.events.count <= 20_000, data.countdowns.count <= 2_000,
+              data.deletedEvents.count <= 20_000, data.deletedCountdowns.count <= 2_000,
               data.timeLogs.count <= 20_000, data.intervals.count <= 2_000, data.timerShortcuts.count <= 1_000,
               data.preferences.count <= 32 else { throw BackupError("Backup contains too many items") }
         let listIds = Set(data.lists.map { $0.list.id })

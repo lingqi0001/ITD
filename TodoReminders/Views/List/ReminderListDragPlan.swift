@@ -47,8 +47,34 @@ enum ReminderDragRow {
 }
 
 extension ReminderList {
+    /// Whether a drag drop predicts nesting the moving item as a subtask.
+    func isDropNestedAsSubtask(_ drop: ListRowDrop?, collapsedParents: Set<String>) -> Bool {
+        guard let drop, drop.source != drop.target,
+              let source = ReminderDragRow(drop.source),
+              let target = ReminderDragRow(drop.target) else { return false }
+        let canNest: Bool
+        switch source {
+        case .section: return false
+        case .subtask: canNest = true
+        case .reminder(let id): canNest = reminders.first { $0.id == id }?.subtasks.isEmpty == true
+        }
+        guard canNest else { return false }
+        switch target {
+        case .section:
+            return false
+        case .reminder(let id):
+            guard let targetReminder = reminders.first(where: { $0.id == id }) else { return false }
+            return drop.position == .inside ||
+                (drop.position == .after && !targetReminder.subtasks.isEmpty && !collapsedParents.contains(id))
+        case .subtask(let id):
+            guard let parent = target.parent(in: self) else { return false }
+            return !(drop.position == .after && drop.beyondRow && parent.subtasks.last?.id == id)
+        }
+    }
+
     /// The same model is used for the live insertion gap and the final commit.
-    func applyingReminderDrop(_ drop: ListRowDrop, newSectionID: String, collapsedParents: Set<String>) -> ReminderList? {
+    func applyingReminderDrop(_ drop: ListRowDrop, newSectionID: String, collapsedParents: Set<String>,
+                              expandCollapsedTarget: Bool = true) -> ReminderList? {
         guard drop.source != drop.target, let source = ReminderDragRow(drop.source),
               let target = ReminderDragRow(drop.target) else { return nil }
         var result = self
@@ -101,7 +127,13 @@ extension ReminderList {
         switch target {
         case .section:
             if let id = destinationSection, let index = result.sections.firstIndex(where: { $0.id == id }) {
-                if drop.position == .before && !result.sections[index].collapsed {
+                let isCollapsed = result.sections[index].collapsed
+                if isCollapsed && (drop.position == .inside || drop.position == .after) {
+                    if !expandCollapsedTarget {
+                        return result
+                    }
+                    insertAtStart = true
+                } else if drop.position == .before {
                     if index == 0 {
                         var section = ListSection(title: "")
                         section.id = newSectionID
@@ -118,9 +150,10 @@ extension ReminderList {
             } else {
                 if drop.position == .before, let last = result.sections.last {
                     sectionID = last.id
+                } else if result.othersCollapsed && !expandCollapsedTarget {
+                    return result
                 } else {
                     insertAtStart = true
-                    result.othersCollapsed = false
                 }
             }
         case .reminder(let id):
