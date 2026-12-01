@@ -88,7 +88,6 @@ struct IntervalEditorView: View {
                 }
             }
             .timerPixelSurface()
-            .disablesContentPopGesture()
             .navigationTitle(isNew ? LocalizedStringKey("New Interval Timer") : LocalizedStringKey("Interval Timer"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

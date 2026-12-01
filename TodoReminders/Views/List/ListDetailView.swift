@@ -88,7 +88,6 @@ struct ListDetailView: View {
         .navigationTitle(list.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbarContent(list, visible: visible) }
-        .disablesContentPopGesture()
         return decorated(base, list: list, completedCount: completedCount)
     }
 
