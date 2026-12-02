@@ -100,13 +100,20 @@ enum CloudSnapshotMerger {
         // On a first sync neither device is the common ancestor. Keep additions from either side.
         if base.isEmpty && local.isEmpty { return .array(remote) }
         if base.isEmpty && remote.isEmpty { return .array(local) }
-        let localIDs = local.compactMap(\.entityId)
-        let remoteIDs = remote.compactMap(\.entityId)
+        // Preference groups are identified by name and their entries by key (as on Android, which
+        // merges preferences per group+key); a union of two versions of one group would duplicate it.
+        let identity: (BackupJSON) -> String? = { item in
+            if path == "data.preferences" { return item["name"]?.string }
+            if path.hasPrefix("data.preferences[") && path.hasSuffix("].entries") { return item["key"]?.string }
+            return item.entityId
+        }
+        let localIDs = local.compactMap(identity)
+        let remoteIDs = remote.compactMap(identity)
         let allHaveIDs = !local.isEmpty && !remote.isEmpty && localIDs.count == local.count && remoteIDs.count == remote.count
         if allHaveIDs {
-            let baseByID = Dictionary(base.compactMap { item in item.entityId.map { ($0, item) } }, uniquingKeysWith: { a, _ in a })
-            let localByID = Dictionary(local.map { ($0.entityId!, $0) }, uniquingKeysWith: { a, _ in a })
-            let remoteByID = Dictionary(remote.map { ($0.entityId!, $0) }, uniquingKeysWith: { a, _ in a })
+            let baseByID = Dictionary(base.compactMap { item in identity(item).map { ($0, item) } }, uniquingKeysWith: { a, _ in a })
+            let localByID = Dictionary(zip(localIDs, local).map { ($0, $1) }, uniquingKeysWith: { a, _ in a })
+            let remoteByID = Dictionary(zip(remoteIDs, remote).map { ($0, $1) }, uniquingKeysWith: { a, _ in a })
             let ids = localIDs + remoteIDs.filter { !localIDs.contains($0) } + baseByID.keys.filter { !localIDs.contains($0) && !remoteIDs.contains($0) }
             var out: [BackupJSON] = []
             for id in ids {
@@ -124,7 +131,7 @@ enum CloudSnapshotMerger {
             return .array(out)
         }
         // Primitive arrays (tags, pins, weekday sets) use convergent union; pure reorder conflicts use the newer side.
-        if local.allSatisfy({ $0.entityId == nil }) && remote.allSatisfy({ $0.entityId == nil }) {
+        if local.allSatisfy({ identity($0) == nil }) && remote.allSatisfy({ identity($0) == nil }) {
             var out = local
             for item in remote where !out.contains(item) { out.append(item) }
             for item in base where !out.contains(item) { /* deletion retained unless re-added */ }

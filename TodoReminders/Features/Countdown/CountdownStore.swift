@@ -163,7 +163,7 @@ final class CountdownStore: ObservableObject {
                 out.append((target, CountdownImportedItem(item: item, source: .reminder(listId: list.id, reminderId: r.id))))
             }
         }
-        let calendarById = Dictionary(uniqueKeysWithValues: calendars.map { ($0.id, $0) })
+        let calendarById = Dictionary(calendars.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for event in events {
             guard let calendar = calendarById[event.calendarId], calendar.isVisible,
                   isCalendarIncluded(calendar) else { continue }

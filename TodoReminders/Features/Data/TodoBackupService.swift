@@ -89,7 +89,9 @@ enum PreferencesBackup {
     }
 
     static func write(_ groups: [BackupPreferenceGroup], defaults: UserDefaults = .standard) {
-        let byGroup = Dictionary(uniqueKeysWithValues: groups.map { ($0.name, Dictionary($0.entries.map { ($0.key, $0) }, uniquingKeysWith: { _, b in b })) })
+        // Tolerates a group listed twice (e.g. from an older merge): later entries win.
+        let byGroup = Dictionary(groups.map { ($0.name, Dictionary($0.entries.map { ($0.key, $0) }, uniquingKeysWith: { _, b in b })) },
+                                 uniquingKeysWith: { a, b in a.merging(b) { _, new in new } })
         for m in mappings {
             switch m {
             case .string(let group, let remoteKey, let localKey):
@@ -111,7 +113,10 @@ enum PreferencesBackup {
     }
 
     static func mergeKeepCurrent(current: [BackupPreferenceGroup], imported: [BackupPreferenceGroup]) -> [BackupPreferenceGroup] {
-        var byName = Dictionary(uniqueKeysWithValues: current.map { ($0.name, $0) })
+        var byName = Dictionary(current.map { ($0.name, $0) }, uniquingKeysWith: { a, b in
+            let have = Set(b.entries.map(\.key))
+            return BackupPreferenceGroup(name: a.name, entries: (b.entries + a.entries.filter { !have.contains($0.key) }).sorted { $0.key < $1.key })
+        })
         for group in imported {
             if let existing = byName[group.name] {
                 let have = Set(existing.entries.map(\.key))

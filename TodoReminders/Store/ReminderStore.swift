@@ -461,7 +461,7 @@ final class ReminderStore: ObservableObject {
         let oldChildren = Dictionary(current.reminders.map { ($0.id, Set($0.subtasks.map(\.id))) }, uniquingKeysWith: { first, _ in first })
         var reconciled = updated
         if current.isGrocery {
-            let previousReminders = Dictionary(uniqueKeysWithValues: current.reminders.map { ($0.id, $0) })
+            let previousReminders = Dictionary(current.reminders.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             for index in reconciled.reminders.indices {
                 let reminder = reconciled.reminders[index]
                 guard let previous = previousReminders[reminder.id], previous.sectionId != reminder.sectionId else { continue }
@@ -800,7 +800,7 @@ final class ReminderStore: ObservableObject {
     }
 
     func reorderRecentlyDeleted(_ orderedIds: [String]) {
-        let byId = Dictionary(uniqueKeysWithValues: recentlyDeleted.map { ($0.id, $0) })
+        let byId = Dictionary(recentlyDeleted.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         recentlyDeleted = orderedIds.compactMap { byId[$0] } + recentlyDeleted.filter { !orderedIds.contains($0.id) }
         persist()
     }
@@ -819,7 +819,7 @@ final class ReminderStore: ObservableObject {
     /// reminders not in it keep their relative position at the end.
     func reorderReminders(in listId: String, orderedIds: [String]) {
         mutateList(listId) { l in
-            let byId = Dictionary(uniqueKeysWithValues: l.reminders.map { ($0.id, $0) })
+            let byId = Dictionary(l.reminders.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             let ordered = orderedIds.compactMap { byId[$0] }
             let rest = l.reminders.filter { !orderedIds.contains($0.id) }
             l.reminders = ordered + rest
