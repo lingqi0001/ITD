@@ -759,3 +759,4 @@
 "The other device uses an incompatible version. Update the app on both devices." = "对方的版本不兼容，请把两台设备上的 App 都更新到最新版。";
 "Data on this device changed during sync. Try again." = "同步过程中本机数据有改动，请重试。";
 "Unexpected response from the other device" = "对方返回了无法识别的数据";
+"Device not found. Please make sure all devices have been updated and are opened on the screen." = "未找到设备。请确保所有设备都已更新，并已打开此页面。";

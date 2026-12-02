@@ -10,6 +10,8 @@ struct AppSyncSheet: View {
     private enum AuthMode { case signIn, signUp }
 
     @EnvironmentObject private var cloud: CloudSyncService
+    @EnvironmentObject private var backup: TodoBackupService
+    @StateObject private var lan = LanSyncService()
 
     @State private var server = UserDefaults.standard.string(forKey: "cloud.sync.lastServer") ?? "https://todo.lmo2027.xyz"
     @State private var email = ""
@@ -19,7 +21,6 @@ struct AppSyncSheet: View {
     @State private var authMode: AuthMode = .signIn
     @State private var busy = false
     @State private var showBackup = false
-    @State private var showLanSync = false
     @State private var message: String?
     @State private var diagnostic: SignInDiagnostic?
     @State private var showDiagnosticSheet = false
@@ -31,15 +32,11 @@ struct AppSyncSheet: View {
                 accountSection
                 if cloud.session != nil { syncSection }
                 Section {
-                    Button { showLanSync = true } label: { Label("Local Network Sync", systemImage: "wifi") }
-                } footer: {
-                    Text("Sync directly with your other device on the same Wi-Fi, without the cloud.")
-                }
-                Section {
                     Button { showBackup = true } label: { Label("Backup & Restore", systemImage: "externaldrive") }
                 } footer: {
                     Text("This is a manual file backup. It does not sync devices automatically. The JSON file can contain private content, so store it safely.")
                 }
+                LanSyncSection(lan: lan)
             }
             .navigationTitle("Sync")
             .menusPixelPage(title: "Sync")
@@ -52,7 +49,18 @@ struct AppSyncSheet: View {
                 }
             }
             .sheet(isPresented: $showBackup) { BackupToolsView() }
-            .sheet(isPresented: $showLanSync) { LanSyncView() }
+            .onAppear { lan.start(backup: backup) }
+            .onDisappear { lan.stop() }
+            .alert(
+                Text(String(format: String(localized: "Pair with %@?"), lan.confirmation?.peerName ?? "")),
+                isPresented: Binding(get: { lan.confirmation != nil }, set: { if !$0 { lan.respond(false) } }),
+                presenting: lan.confirmation
+            ) { _ in
+                Button("Cancel", role: .cancel) { lan.respond(false) }
+                Button("Codes Match") { lan.respond(true) }
+            } message: { confirmation in
+                Text(String(format: String(localized: "Make sure both devices show the same code:\n\n%@"), confirmation.code))
+            }
             .sheet(isPresented: $showDiagnosticSheet) {
                 if let diagnostic { AccountDiagnosticSheet(diagnostic: diagnostic) }
             }
@@ -81,7 +89,6 @@ struct AppSyncSheet: View {
         if let session = cloud.session {
             Section("Account") {
                 LabeledContent("Email", value: session.email)
-                LabeledContent("Server", value: session.server)
                 Button("Sign Out", role: .destructive) { confirmSignOut = true }
             }
         } else {

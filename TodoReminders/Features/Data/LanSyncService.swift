@@ -10,7 +10,8 @@ import UIKit
 // and documents it in full; keep both sides in step.
 //
 // Summary of protocol "chrono-lan" v1:
-// - Bonjour "_chronosync._tcp", TXT id=<device id> v=1; TCP port 47321 when free.
+// - Bonjour "_chronosync._tcp", TXT id=<device id> v=1 dt=phone|tablet|computer (missing = phone);
+//   TCP port 47321 when free.
 // - Frames: 4-byte big-endian length + payload (max 16 MiB).
 // - Plaintext hello {"t":"hello","v":1,"id","name","pk":<base64 P-256 SubjectPublicKeyInfo DER>,"nonce"},
 //   client first. transcript = SHA-256(clientHello || serverHello). ECDH shared secret feeds
@@ -26,6 +27,8 @@ struct LanPeer: Identifiable, Hashable {
     let id: String
     let name: String
     let endpoint: NWEndpoint
+    /// "phone", "tablet" or "computer", from the TXT record.
+    var kind: String = "phone"
 }
 
 struct LanConfirmation: Identifiable {
@@ -265,6 +268,15 @@ final class LanSyncService: ObservableObject {
 
     private var deviceName: String { UIDevice.current.name }
 
+    private static var deviceKind: String {
+        if ProcessInfo.processInfo.isiOSAppOnMac { return "computer" }
+        switch UIDevice.current.userInterfaceIdiom {
+        case .pad: return "tablet"
+        case .mac: return "computer"
+        default: return "phone"
+        }
+    }
+
     nonisolated static func peerError(_ message: String?) -> LanSyncError {
         switch message {
         case "busy": return .busy
@@ -337,7 +349,7 @@ final class LanSyncService: ObservableObject {
         do {
             let listener = try NWListener(using: .tcp, on: port)
             listener.service = NWListener.Service(name: deviceName, type: Self.serviceType, domain: nil,
-                                                  txtRecord: NWTXTRecord(["id": deviceId, "v": "\(Self.protocolVersion)"]))
+                                                  txtRecord: NWTXTRecord(["id": deviceId, "v": "\(Self.protocolVersion)", "dt": Self.deviceKind]))
             listener.newConnectionHandler = { [weak self] connection in
                 Task { @MainActor in self?.accept(connection) }
             }
@@ -380,9 +392,13 @@ final class LanSyncService: ObservableObject {
         for result in results {
             guard case let .service(name, _, _, _) = result.endpoint else { continue }
             var peerId = ""
-            if case let .bonjour(record) = result.metadata { peerId = record["id"] ?? "" }
+            var kind = "phone"
+            if case let .bonjour(record) = result.metadata {
+                peerId = record["id"] ?? ""
+                if let dt = record["dt"], dt == "tablet" || dt == "computer" { kind = dt }
+            }
             guard !peerId.isEmpty, peerId != ownId, !found.contains(where: { $0.id == peerId }) else { continue }
-            found.append(LanPeer(id: peerId, name: name, endpoint: result.endpoint))
+            found.append(LanPeer(id: peerId, name: name, endpoint: result.endpoint, kind: kind))
         }
         peers = found.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
