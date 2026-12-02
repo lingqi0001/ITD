@@ -50,6 +50,23 @@ final class CourseStore: ObservableObject {
         update { $0.terms = [term]; $0.currentTermId = term.id }
     }
 
+    func addTerm() {
+        let term = defaultTerm(existingTerms: book.terms)
+        update { book in
+            book.terms.append(term)
+            book.currentTermId = term.id
+        }
+    }
+
+    func deleteTerm(_ id: String) {
+        guard book.canDeleteTerm(id) else { return }
+        update { book in
+            let wasCurrent = book.currentTerm?.id == id
+            book.terms.removeAll { $0.id == id }
+            if wasCurrent { book.currentTermId = book.terms.first?.id }
+        }
+    }
+
     private func persist() {
         if let data = try? JSONEncoder().encode(CourseJSON.value(of: book)) {
             UserDefaults.standard.set(data, forKey: Self.key)

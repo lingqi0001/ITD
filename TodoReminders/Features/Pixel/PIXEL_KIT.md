@@ -5,7 +5,7 @@ All files live in `Features/Pixel/`. Everything is names-prefixed `Pixel`. One "
 
 ## 1. Skin state (AppSkin.swift)
 
-- `enum AppSkin { liquid, frosted, pixel }` - raw values `"Liquid" "Frosted" "Pixel"` (same as Android). `.en`, `.zh`, `.title(chinese:)`.
+- `enum AppSkin { liquid, pixel }` - raw values `"Liquid" "Pixel"` (same as Android). iOS has no Frosted skin; `AppSkin(stored:)` maps a stored or backed-up `"Frosted"` to Liquid. `.en`, `.zh`, `.title(chinese:)`.
 - `@Observable AppSkinController` - `current`, `select(_:)`, `selectForDial(_ TimerDialStyle)`, `reload()` (call after a backup restore).
   Persisted in UserDefaults `todo_skin.skin` / `todo_skin.last_glass`. Same rules as Android: pixel dial -> Pixel, other dial while Pixel -> last glass skin.
   Default with nothing stored: Pixel if saved `timer.style` is a pixel dial, else Liquid.

@@ -152,7 +152,6 @@
 "System" = "跟随系统";
 "Light" = "浅色";
 "Dark" = "深色";
-"Liquid Glass uses the system appearance on supported iOS versions." = "在受支持的 iOS 版本上，液态玻璃会使用系统外观。";
 "Sync Not Available" = "同步暂不可用";
 "Language" = "语言";
 "English" = "英语";
@@ -160,6 +159,7 @@
 "Changes apply immediately to system-localized controls." = "系统本地化控件将立即更新。";
 "Sync has not been implemented in the iOS app yet. Your data is stored on this device." = "iOS 版尚未实现同步，数据保存在本设备上。";
 "Show Sidebar" = "显示边栏";
+"Hide Sidebar" = "隐藏边栏";
 "Smart Lists" = "智能清单";
 "Options" = "选项";
 "Navigation" = "导航栏";
@@ -276,6 +276,8 @@
 "Previous" = "上一个";
 "Skip" = "跳过";
 "Continue" = "继续";
+"End current timer?" = "结束当前计时？";
+"End the current timer and switch to “%@”?" = "结束当前计时并改为「%@」？";
 "New Countdown" = "新建倒数日";
 "New Event" = "新建日程";
 "New Timer Shortcut" = "新建快捷计时器";
@@ -663,7 +665,7 @@
 "Build" = "构建版本";
 "Support" = "支持";
 "Created by" = "开发者";
-"Contact" = "联系开发者";
+"Contact" = "联系方式";
 "Sign In and Sync" = "登录与同步";
 "Sidebar Home" = "侧边栏首页模式";
 "Default List" = "默认列表";
@@ -760,3 +762,8 @@
 "Data on this device changed during sync. Try again." = "同步过程中本机数据有改动，请重试。";
 "Unexpected response from the other device" = "对方返回了无法识别的数据";
 "Device not found. Please make sure all devices have been updated and are opened on the screen." = "未找到设备。请确保所有设备都已更新，并已打开此页面。";
+
+"%@ Spring" = "%@ 春季";
+"%@ Summer" = "%@ 夏季";
+"%@ Fall" = "%@ 秋季";
+"%@ Winter" = "%@ 冬季";

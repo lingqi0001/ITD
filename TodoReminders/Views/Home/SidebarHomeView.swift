@@ -1,113 +1,35 @@
 import SwiftUI
 
-/// The sidebar and its detail share the same stores as the regular reminders home.
+/// Sidebar home mode. The sidebar is the ordinary home page (same design as with the mode off);
+/// on iPad that page lives in the app sidebar, so only the content column is shown here.
 struct SidebarHomeView: View {
-    let lists: [ReminderList]
-    @Binding var expandedGroups: Set<String>
-    @ObservedObject var reorder: ListRowReorder
-    let dragActions: (ReminderList) -> ListRowDragActions
-
     @EnvironmentObject private var store: ReminderStore
     @Environment(\.openAppUtility) private var openUtility
-    @Environment(\.appChrome) private var chrome
     @Environment(\.appUtilityDestination) private var utilityDestination
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @AppStorage("home.sidebarRoute") private var defaultRoute = "smart:today"
     @State private var selected: HomeRoute?
     @State private var appliedDefault = ""
     @State private var detailPath: [HomeRoute] = []
-    @State private var visibility: NavigationSplitViewVisibility = .automatic
     @State private var compactColumn: NavigationSplitViewColumn = .detail
-    @State private var showNewList = false
-    @State private var showSmartLists = false
-    @State private var showTemplates = false
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $visibility, preferredCompactColumn: $compactColumn) {
-            List {
-                Section {
-                    ForEach(store.orderedSmartLists.filter { store.isSmartListVisible($0) }) { kind in
-                        Button { select(.smart(kind)) } label: {
-                            HStack {
-                                SmartListIcon(kind: kind)
-                                Text(LocalizedStringKey(kind.englishTitle)).foregroundStyle(.primary)
-                                Spacer()
-                                if kind.showsCount { Text(store.count(for: kind), format: .number).foregroundStyle(.secondary) }
-                            }
+        Group {
+            if sizeClass == .regular {
+                detailStack
+            } else {
+                NavigationSplitView(preferredCompactColumn: $compactColumn) {
+                    HomeView(sidebarOpen: { select($0) }, ownsNavigationStack: false)
+                        .environment(\.openAppUtility) { item in
+                            compactColumn = .detail
+                            openUtility(item)
                         }
-                        .homePixelPlainRow()
-                    }
-                }
-                Section("My Lists") {
-                    let groupIDs = Set(lists.filter(\.isGroup).map(\.id))
-                    let roots = lists.filter { $0.parentGroupId.map { !groupIDs.contains($0) } ?? true }
-                    ForEach(roots) { list in
-                        if list.isGroup {
-                            DisclosureGroup(isExpanded: groupExpanded(list.id)) {
-                                Button { select(.group(list.id)) } label: {
-                                    Label("All Lists", systemImage: "folder")
-                                }
-                                let children = lists.filter { !$0.isGroup && $0.parentGroupId == list.id }
-                                ForEach(children) { child in
-                                    listButton(child)
-                                }
-                                .onRowMove(children.map(\.id), actions: moveActions)
-                            } label: {
-                                Label(list.name, systemImage: "folder.fill")
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .listRowDrag(reorder, id: list.id, actions: dragActions(list))
-                                    .opacity(reorder.source == list.id ? 0 : 1)
-                            }
-                            .homePixelPlainRow()
-                        } else {
-                            listButton(list)
-                        }
-                    }
-                    .onRowMove(roots.map(\.id), actions: moveActions)
-                }
-            }
-            .homePixelListChrome()
-            .todoNativeTopScrollEdge()
-            .navigationTitle("Lists")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button { showNewList = true } label: { Label("Add List", systemImage: "plus") }
-                        Button { showSmartLists = true } label: { Label("Smart List Settings", systemImage: "slider.horizontal.3") }
-                        Button { showTemplates = true } label: { Label("Templates", systemImage: "doc.on.doc") }
-                        Divider()
-                        Button { openFromSidebar(.shared) } label: { Label("Join Shared List", systemImage: "square.and.arrow.up") }
-                        Button { openFromSidebar(.sync) } label: { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
-                        Button { openFromSidebar(.settings) } label: { Label("Settings", systemImage: "gearshape") }
-                    } label: { Image(systemName: "ellipsis.circle") }
-                    .tint(.primary)
-                }
-            }
-        } detail: {
-            NavigationStack(path: $detailPath) {
-                Group {
-                    if let selected { destination(selected) }
-                    else { ProgressView() }
-                }
-                .appUtilityNavigation()
-                .sidebarToggleButton()
-                .navigationDestination(for: HomeRoute.self) { destination($0) }
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Menu {
-                            Button { openUtility(.shared) } label: { Label("Join Shared List", systemImage: "square.and.arrow.up") }
-                            Button { openUtility(.sync) } label: { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
-                            Button { openUtility(.settings) } label: { Label("Settings", systemImage: "gearshape") }
-                        } label: { Image(systemName: "ellipsis.circle") }
-                        .tint(.primary)
-                        .accessibilityLabel("More")
-                    }
+                } detail: {
+                    detailStack
                 }
             }
         }
         .onAppear { if selected == nil { applyDefault() } }
-        .onChange(of: chrome?.sidebarExpanded, initial: true) { _, expanded in
-            visibility = expanded == true ? .detailOnly : .automatic
-        }
         .onReceive(NotificationCenter.default.publisher(for: .openHomeRoute)) { note in
             if let route = note.object as? HomeRoute { select(route) }
         }
@@ -123,42 +45,35 @@ struct SidebarHomeView: View {
         }
         .chromeDepth(.reminders, detailPath.count)
         .onChromePopToRoot(.reminders) { detailPath.removeAll() }
-        .sheet(isPresented: $showNewList) { ListEditorView(listId: nil) }
-        .sheet(isPresented: $showSmartLists) { SmartListSettingsView() }
-        .sheet(isPresented: $showTemplates) { ListTemplatesView() }
     }
 
-    private func listButton(_ list: ReminderList) -> some View {
-        Button { select(.list(list.id)) } label: { HomeListRow(list: list) }
-            .listRowDrag(reorder, id: list.id, actions: store.pinnedListIds.contains(list.id) ? nil : dragActions(list))
-            .opacity(reorder.source == list.id ? 0 : 1)
-            .homePixelPlainRow()
-            .crossScreenListDropTarget(list: list, store: store)
-    }
-
-    private func moveActions(_ id: String) -> ListRowDragActions? {
-        guard !store.pinnedListIds.contains(id), let list = store.list(id: id) else { return nil }
-        return dragActions(list)
-    }
-
-    private func groupExpanded(_ id: String) -> Binding<Bool> {
-        Binding(
-            get: { expandedGroups.contains(id) },
-            set: { expanded in
-                if expanded { expandedGroups.insert(id) } else { expandedGroups.remove(id) }
+    private var detailStack: some View {
+        NavigationStack(path: $detailPath) {
+            Group {
+                if let selected { destination(selected) }
+                else { ProgressView() }
             }
-        )
+            .appUtilityNavigation()
+            .sidebarToggleButton()
+            .navigationDestination(for: HomeRoute.self) { destination($0) }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button { openUtility(.shared) } label: { Label("Join Shared List", systemImage: "square.and.arrow.up") }
+                        Button { openUtility(.sync) } label: { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
+                        Button { openUtility(.settings) } label: { Label("Settings", systemImage: "gearshape") }
+                    } label: { Image(systemName: "ellipsis.circle") }
+                    .tint(.primary)
+                    .accessibilityLabel("More")
+                }
+            }
+        }
     }
 
     private func select(_ route: HomeRoute) {
         selected = route
         detailPath.removeAll()
         compactColumn = .detail
-    }
-
-    private func openFromSidebar(_ utility: AppUtility) {
-        compactColumn = .detail
-        openUtility(utility)
     }
 
     private func applyDefault() {

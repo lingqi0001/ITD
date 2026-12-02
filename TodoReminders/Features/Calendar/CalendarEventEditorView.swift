@@ -19,6 +19,7 @@ struct CalendarEventDraft: Equatable {
     var extraAlertMinutes: [Int] = []
     var url = ""
     var notes = ""
+    var imageUris: [String] = []
 
     var canSave: Bool { !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
@@ -55,6 +56,7 @@ struct CalendarEventDraft: Equatable {
         extraAlertMinutes = e.extraAlertMinutes
         url = e.url
         notes = e.notes
+        imageUris = e.imageUris
     }
 
     /// Port of NewEventDraft.toEvent(existing:).
@@ -75,6 +77,7 @@ struct CalendarEventDraft: Equatable {
         e.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         e.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
         e.url = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        e.imageUris = imageUris
         e.startAt = startAt
         e.endAt = endAt
         e.allDay = allDay
@@ -116,6 +119,7 @@ struct CalendarEventEditorView: View {
     @State private var loaded = false
     @State private var confirmDiscard = false
     @State private var pendingDelete: EventOccurrence?
+    @State private var importingImages = false
 
     init(mode: Mode, lockUntilEdit: Bool = false) {
         self.mode = mode
@@ -231,12 +235,19 @@ struct CalendarEventEditorView: View {
                 }
                 .disabled(locked)
 
+                if !locked || !draft.imageUris.isEmpty {
+                    ReminderImagesSection(imageUris: $draft.imageUris, allowsEditing: !locked) {
+                        importingImages = $0
+                    }
+                }
+
                 if !isNew, let existing, !calendarStore.isReadOnly(existing) {
                     Section {
                         Button("Delete Event", role: .destructive) {
                             pendingDelete = EventRecurrence.occurrence(of: existing, startingAt: nil)
                         }
                         .frame(maxWidth: .infinity)
+                        .disabled(importingImages)
                     }
                 }
             }
@@ -250,6 +261,7 @@ struct CalendarEventEditorView: View {
                         Image(systemName: "xmark")
                     }
                     .accessibilityLabel("Close")
+                    .disabled(importingImages)
                     .discardChangesPopover(isPresented: $confirmDiscard) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -261,7 +273,7 @@ struct CalendarEventEditorView: View {
                         Button(action: save) {
                             Image(systemName: "checkmark")
                         }
-                        .disabled(!draft.canSave)
+                        .disabled(!draft.canSave || importingImages)
                         .accessibilityLabel(isNew ? Text("Add") : Text("Done"))
                     }
                 }
@@ -275,7 +287,7 @@ struct CalendarEventEditorView: View {
             }
             .onAppear(perform: load)
         }
-        .interactiveDismissDisabled(hasChanges)
+        .interactiveDismissDisabled(hasChanges || importingImages)
     }
 
     // MARK: Bindings
@@ -381,7 +393,7 @@ struct CalendarEventEditorView: View {
     }
 
     private func save() {
-        guard draft.canSave else { return }
+        guard draft.canSave, !importingImages else { return }
         calendarStore.saveEvent(draft.makeEvent(existing: existing))
         dismiss()
     }
@@ -499,6 +511,10 @@ struct CalendarEventDetailView: View {
                     Text(event.notes)
                         .textSelection(.enabled)
                 }
+            }
+
+            if !event.imageUris.isEmpty {
+                ReminderImagesSection(imageUris: .constant(event.imageUris), allowsEditing: false)
             }
 
             if !readOnly {

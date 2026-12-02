@@ -29,12 +29,15 @@ private struct AppUtilityNavigation: ViewModifier {
 
     func body(content: Content) -> some View {
         content.navigationDestination(item: destination) { item in
-            switch item {
-            case .settings: AppSettingsSheet()
-            case .sync: AppSyncSheet()
-            case .shared: AppSharedSheet()
-            case .timerSkin: EmptyView()
+            Group {
+                switch item {
+                case .settings: AppSettingsSheet()
+                case .sync: AppSyncSheet()
+                case .shared: AppSharedSheet()
+                case .timerSkin: EmptyView()
+                }
             }
+            .toolbar(.hidden, for: .tabBar)
         }
     }
 }
@@ -55,6 +58,7 @@ struct AppUtilityMenuItems: View {
 struct AppSettingsSheet: View {
     @EnvironmentObject private var store: ReminderStore
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.openURL) private var openURL
     @AppStorage("app.appearance") private var appearance = "system"
     @AppStorage("app.language") private var appLanguage = "system"
     @AppStorage("navigation.reminders") private var showReminders = true
@@ -150,19 +154,28 @@ struct AppSettingsSheet: View {
                 }
                 Section("Support") {
                     LabeledContent("Created by", value: "Lingqi Mo")
-                    Link("Contact", destination: URL(string: "mailto:moss932888@gmail.com")!)
+                    Button {
+                        if let url = URL(string: "mailto:moss932888@gmail.com") {
+                            openURL(url)
+                        }
+                    } label: {
+                        LabeledContent {
+                            Text(verbatim: "moss932888@gmail.com")
+                                .foregroundStyle(.secondary)
+                        } label: {
+                            Text("Contact")
+                        }
+                    }
+                    .foregroundStyle(.primary)
                 }
                 Section("Legal") {
                     NavigationLink("Open Source Licenses") { OpenSourceLicensesView() }
-                }
-                Section {
-                    Text("Liquid Glass uses the system appearance on supported iOS versions.")
-                        .font(.footnote).foregroundStyle(.secondary)
                 }
             }
             .navigationTitle("Settings")
             .menusPixelPage(title: "Settings")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .tabBar)
             .onAppear { validateSidebarRoute() }
             .onChange(of: store.lists.map(\.id)) { _, _ in validateSidebarRoute() }
     }

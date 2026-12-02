@@ -41,6 +41,7 @@ struct AppSyncSheet: View {
             .navigationTitle("Sync")
             .menusPixelPage(title: "Sync")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .tabBar)
             .disabled(busy)
             .overlay { if busy { ProgressView() } }
             .onAppear {

@@ -9,11 +9,15 @@ struct CountdownItemDetailView: View {
     @EnvironmentObject private var store: CountdownStore
     @EnvironmentObject private var reminderStore: ReminderStore
     @EnvironmentObject private var calendarStore: CalendarStore
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.appChrome) private var chrome
+    @AppStorage("navigation.timer") private var showTimerTab = true
 
     @State private var now = Date()
     @State private var showInfo = false
-    @State private var editAfterInfo = false
-    @State private var editorTarget: CountdownEditorTarget?
+    @State private var sourceSheet: CalendarSheet?
+    @State private var openTimerAfterDetails = false
+    @State private var showingTimer = false
     @State private var cardSize: CGSize = .zero
 
     private var resolved: CountdownItem? {
@@ -21,18 +25,43 @@ struct CountdownItemDetailView: View {
         case .own(let id):
             return store.item(id: id)
         case .imported(let id):
-            return store.importedItems(
-                from: reminderStore.lists,
-                events: calendarStore.events,
-                calendars: calendarStore.calendars,
-                now: now
-            ).first { $0.id == id }?.item
+            return importedItem(id: id)?.item
         }
     }
 
-    private var isImported: Bool {
-        if case .imported = route { return true }
-        return false
+    private func importedItem(id: String) -> CountdownImportedItem? {
+        store.importedItems(
+            from: reminderStore.lists,
+            events: calendarStore.events,
+            calendars: calendarStore.calendars,
+            now: now
+        ).first { $0.id == id }
+    }
+
+    private func showDetails() {
+        switch route {
+        case .own:
+            showInfo = true
+        case .imported(let id):
+            guard let source = importedItem(id: id)?.source else { return }
+            switch source {
+            case .reminder(_, let reminderId):
+                sourceSheet = .viewReminder(id: reminderId)
+            case .event(let eventId):
+                sourceSheet = .viewEvent(id: eventId)
+            }
+        }
+    }
+
+    private func infoDismissed() {
+        guard openTimerAfterDetails else { return }
+        openTimerAfterDetails = false
+        if showTimerTab, let chrome {
+            dismiss()
+            if chrome.tab != .timer { chrome.select(.timer) }
+        } else {
+            showingTimer = true
+        }
     }
 
     var body: some View {
@@ -43,6 +72,16 @@ struct CountdownItemDetailView: View {
                 ContentUnavailableView("Countdown Not Found", systemImage: "hourglass")
             }
         }
+        .sheet(isPresented: $showInfo, onDismiss: infoDismissed) {
+            if case .own(let id) = route, let item = store.item(id: id) {
+                CountdownInfoSheet(item: item) {
+                    openTimerAfterDetails = true
+                    showInfo = false
+                }
+            }
+        }
+        .calendarSheets($sourceSheet)
+        .linkedTimerScreen(isPresented: $showingTimer)
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(30))
@@ -82,26 +121,8 @@ struct CountdownItemDetailView: View {
             }
             #endif
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Details") { showInfo = true }.tint(.primary)
+                Button("Details", action: showDetails).tint(.primary)
             }
-        }
-        .sheet(isPresented: $showInfo, onDismiss: {
-            if editAfterInfo {
-                editAfterInfo = false
-                if let current = resolved, !isImported { editorTarget = CountdownEditorTarget(item: current) }
-            }
-        }) {
-            if isImported {
-                CountdownInfoSheet(item: item, isImported: true)
-            } else {
-                CountdownInfoSheet(item: item, isImported: false, onEdit: {
-                    editAfterInfo = true
-                    showInfo = false
-                })
-            }
-        }
-        .sheet(item: $editorTarget) { target in
-            CountdownItemEditor(original: target.item)
         }
     }
 }
@@ -348,17 +369,29 @@ struct CountdownDetailBackdrop: View {
 /// Read-only details (Android CountdownProjectDetails): info rows plus the reminders linked to it.
 struct CountdownInfoSheet: View {
     let item: CountdownItem
-    var isImported: Bool = false
-    var onEdit: (() -> Void)? = nil
+    let onOpenTimer: () -> Void
 
     @EnvironmentObject private var store: CountdownStore
     @EnvironmentObject private var reminderStore: ReminderStore
     @EnvironmentObject private var timerStore: TimerStore
     @Environment(\.dismiss) private var dismiss
+    @State private var editing = false
     @State private var showingReminderLink = false
-    @State private var showingTimer = false
+    @State private var reminderSheet: CalendarSheet?
+    @State private var pendingTimerMode: TimerMode?
 
     var body: some View {
+        Group {
+            if editing {
+                CountdownItemEditor(original: store.item(id: item.id) ?? item)
+            } else {
+                details
+            }
+        }
+        .presentationDragIndicator(.visible)
+    }
+
+    private var details: some View {
         NavigationStack {
             List {
                 Section {
@@ -392,11 +425,9 @@ struct CountdownInfoSheet: View {
                     }
                 }
 
-                if !isImported {
-                    linkedSection
-                    timingSection
-                    timeRecordsSection
-                }
+                linkedSection
+                timingSection
+                timeRecordsSection
             }
             .navigationTitle("Details")
             .navigationBarTitleDisplayMode(.inline)
@@ -409,41 +440,63 @@ struct CountdownInfoSheet: View {
                     }
                 }
                 ToolbarItemGroup(placement: .primaryAction) {
-                    if !isImported {
-                        Button {
-                            showingReminderLink = true
-                        } label: {
-                            Label("Link Reminder", systemImage: "link.badge.plus")
-                        }
-                        .tint(.primary)
+                    Button {
+                        showingReminderLink = true
+                    } label: {
+                        Label("Link Reminder", systemImage: "link.badge.plus")
                     }
-                    if let onEdit {
-                        Button("Edit", action: onEdit).tint(.primary)
-                    }
+                    .tint(.primary)
+                    Button("Edit") { editing = true }.tint(.primary)
                 }
             }
         }
-        .presentationDragIndicator(.visible)
         .sheet(isPresented: $showingReminderLink) {
             CountdownReminderLinkView(itemId: item.id)
         }
-        .linkedTimerScreen(isPresented: $showingTimer)
+        .calendarSheets($reminderSheet)
+        .alert(
+            "End current timer?",
+            isPresented: Binding(get: { pendingTimerMode != nil }, set: { if !$0 { pendingTimerMode = nil } }),
+            presenting: pendingTimerMode
+        ) { mode in
+            Button("Cancel", role: .cancel) {}
+            Button("Continue") { openTimer(mode) }
+        } message: { _ in
+            Text("End the current timer and switch to “\(item.title)”?")
+        }
     }
 
     private var timerLink: TimerLink { FeatureTimerLinks.countdown(item) }
 
+    private func requestTimer(_ mode: TimerMode) {
+        let running = mode == .countdown ? timerStore.phase == .running : timerStore.stopwatch.running
+        if running && timerStore.link(for: mode)?.sameTarget(timerLink) != true {
+            pendingTimerMode = mode
+        } else {
+            openTimer(mode)
+        }
+    }
+
+    private func openTimer(_ mode: TimerMode) {
+        let link = timerLink
+        if timerStore.link(for: mode)?.sameTarget(link) != true {
+            if mode == .countdown {
+                if timerStore.countdownActive { timerStore.cancelCountdown() }
+                timerStore.clearActivePreset()
+            } else if timerStore.stopwatch.running || timerStore.stopwatch.elapsedMs > 0 {
+                timerStore.stopwatchReset()
+            }
+        }
+        FeatureTimerLinks.open(link, mode: mode, in: timerStore)
+        onOpenTimer()
+    }
+
     private var timingSection: some View {
         Section("Timing") {
-            Button {
-                FeatureTimerLinks.open(timerLink, mode: .countdown, in: timerStore)
-                showingTimer = true
-            } label: {
+            Button { requestTimer(.countdown) } label: {
                 Label("Timer", systemImage: "timer")
             }
-            Button {
-                FeatureTimerLinks.open(timerLink, mode: .stopwatch, in: timerStore)
-                showingTimer = true
-            } label: {
+            Button { requestTimer(.stopwatch) } label: {
                 Label("Stopwatch", systemImage: "stopwatch")
             }
         }
@@ -462,14 +515,17 @@ struct CountdownInfoSheet: View {
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(records) { record in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(timerLogWords(record.activeMs))
-                        Text(Date(timeIntervalSince1970: Double(record.startedAt) / 1000)
-                            .formatted(date: .abbreviated, time: .shortened))
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(timerLogWords(record.activeMs))
+                            Text(Date(timeIntervalSince1970: Double(record.startedAt) / 1000)
+                                .formatted(date: .abbreviated, time: .shortened))
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: record.mode == .stopwatch ? "stopwatch" : "timer")
                     }
-                    // Android time-record rows: left swipe deletes (full swipe too).
                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                         Button(role: .destructive) {
                             // `logs` is a nested store, so tell this view's store to refresh.
@@ -488,24 +544,47 @@ struct CountdownInfoSheet: View {
     private var linkedSection: some View {
         let linked = store.linkedReminders(for: item.id, in: reminderStore.lists)
         let remaining = linked.filter { !$0.reminder.completed }.count
-        Section {
-            if linked.isEmpty {
+        if linked.isEmpty {
+            Section {
                 Text("Use Add to Countdown in a reminder’s menu to link it here.")
                     .foregroundStyle(.secondary)
-            } else {
-                ForEach(linked) { ref in
-                    linkedRow(ref)
-                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            Button(role: .destructive) {
-                                unlink(ref)
-                            } label: {
-                                Label("Unlink", systemImage: "link.slash")
-                            }
+            } header: {
+                Text("Reminders · \(remaining) remaining")
+            }
+        } else {
+            ForEach(linked) { ref in
+                Section {
+                    Button {
+                        reminderSheet = .viewReminderDetails(id: ref.reminder.id)
+                    } label: {
+                        HStack {
+                            linkedRow(ref)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.tertiary)
                         }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button(role: .destructive) {
+                            unlink(ref.reminder.id)
+                        } label: {
+                            Label("Unlink", systemImage: "link.slash")
+                        }
+                    }
+                    Button {
+                        unlink(ref.reminder.id)
+                    } label: {
+                        Label("Unlink", systemImage: "link.slash")
+                    }
+                } header: {
+                    if ref.id == linked.first?.id {
+                        Text("Reminders · \(remaining) remaining")
+                    }
                 }
             }
-        } header: {
-            Text("Reminders · \(remaining) remaining")
         }
     }
 
@@ -535,11 +614,10 @@ struct CountdownInfoSheet: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// Android exposes this action in each linked reminder's detail card.  Keeping the reminder
-    /// itself intact is important: only its relation to this countdown is removed.
-    private func unlink(_ ref: ReminderRef) {
+    private func unlink(_ reminderId: String) {
+        guard let ref = reminderStore.reminder(id: reminderId),
+              ref.reminder.countdownId == item.id else { return }
         var reminder = ref.reminder
-        guard reminder.countdownId == item.id else { return }
         reminder.countdownId = nil
         reminderStore.updateReminder(reminder, in: ref.listId)
     }
@@ -577,7 +655,7 @@ private struct CountdownInfoTextRow: View {
     r.dateEnabled = true
     r.timeEnabled = true
     r.dueAt = Date().addingTimeInterval(86_400 * 5)
-    return CountdownInfoSheet(item: CountdownItem(reminder: r, icon: "graduationcap.fill"))
+    return CountdownInfoSheet(item: CountdownItem(reminder: r, icon: "graduationcap.fill"), onOpenTimer: {})
         .environmentObject(CountdownStore())
         .environmentObject(ReminderStore())
         .environmentObject(CalendarStore(preview: false))

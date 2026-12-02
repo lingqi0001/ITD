@@ -435,53 +435,15 @@ extension View {
     }
 }
 
-/// Persistent tablet sidebar: the app sections, then the reminder smart lists and lists.
+/// Persistent tablet sidebar, as on Android: the reminders home page itself (smart list cards,
+/// My Lists, tags). Picking a list opens it on the Reminders tab; the tab bar stays the system one.
 struct AppSidebar: View {
     @EnvironmentObject private var chrome: AppChrome
-    @EnvironmentObject private var store: ReminderStore
-    let tabs: [AppTab]
 
     var body: some View {
-        List {
-            Section {
-                ForEach(tabs) { tab in
-                    Button { chrome.select(tab) } label: {
-                        Label(tab.title, systemImage: tab.symbol)
-                            .foregroundStyle(chrome.tab == tab ? Color.accentColor : Color.primary)
-                    }
-                    .listRowBackground(chrome.tab == tab ? Color.primary.opacity(0.08) : Color.clear)
-                    .crossScreenSpringLoad(enabled: chrome.tab != tab, highlightRadius: 10) {
-                        chrome.select(tab)
-                    }
-                }
-            }
-            if tabs.contains(.reminders) {
-                reminderLists
-            }
-        }
-        .listStyle(.sidebar)
-    }
-
-    @ViewBuilder
-    private var reminderLists: some View {
-        Section("Smart Lists") {
-            ForEach(store.orderedSmartLists.filter { store.isSmartListVisible($0) }) { kind in
-                Button { open(.smart(kind)) } label: {
-                    HStack(spacing: 12) {
-                        SmartListIcon(kind: kind)
-                        Text(LocalizedStringKey(kind.englishTitle)).foregroundStyle(.primary)
-                        Spacer()
-                        if kind.showsCount { Text(store.count(for: kind), format: .number).foregroundStyle(.secondary) }
-                    }
-                }
-            }
-        }
-        Section("My Lists") {
-            ForEach(store.lists.filter { !$0.isGroup }) { list in
-                Button { open(.list(list.id)) } label: { HomeListRow(list: list) }
-                    .crossScreenListDropTarget(list: list, store: store)
-            }
-        }
+        HomeView(sidebarOpen: open, onCollapseSidebar: {
+            withAnimation(.snappy) { chrome.sidebarExpanded = false }
+        })
     }
 
     private func open(_ route: HomeRoute) {

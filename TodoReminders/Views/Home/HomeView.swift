@@ -32,6 +32,25 @@ struct HomeView: View {
     @Environment(\.appUtilityDestination) private var utilityDestination
     @State private var effectiveSidebarMode = UserDefaults.standard.bool(forKey: "home.sidebarMode")
 
+    /// Set when this home page is a sidebar (the iPad app sidebar or the sidebar-home column, as on
+    /// Android): it looks the same as the ordinary home, but list taps open in the content column.
+    var sidebarOpen: ((HomeRoute) -> Void)? = nil
+    /// False when an enclosing NavigationSplitView column already supplies the navigation bar.
+    var ownsNavigationStack = true
+    /// The iPad app sidebar's leading button, which collapses it.
+    var onCollapseSidebar: (() -> Void)? = nil
+    private var inSidebar: Bool { sidebarOpen != nil }
+
+    init(
+        sidebarOpen: ((HomeRoute) -> Void)? = nil,
+        ownsNavigationStack: Bool = true,
+        onCollapseSidebar: (() -> Void)? = nil
+    ) {
+        self.sidebarOpen = sidebarOpen
+        self.ownsNavigationStack = ownsNavigationStack
+        self.onCollapseSidebar = onCollapseSidebar
+    }
+
     private enum HomeSheet: Identifiable {
         case newReminder
         case editReminder(String)
@@ -87,11 +106,10 @@ struct HomeView: View {
 
     var body: some View {
         Group {
-            if effectiveSidebarMode || horizontalSizeClass == .regular {
-                SidebarHomeView(
-                    lists: sidebarDragLists, expandedGroups: $expandedGroups,
-                    reorder: homeReorder, dragActions: homeDragActions(for:)
-                )
+            if inSidebar {
+                sidebarHome
+            } else if effectiveSidebarMode || horizontalSizeClass == .regular {
+                SidebarHomeView()
             } else {
                 standardHome
             }
@@ -118,33 +136,66 @@ struct HomeView: View {
         }
     }
 
+    /// The home page itself, shared by the phone home and both sidebars.
+    private var homeRoot: some View {
+        ZStack {
+            if isSearching {
+                HomeSearchResults(query: searchText) { reminderId in
+                    sheet = .editReminder(reminderId)
+                }
+            } else {
+                homeList
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background {
+            if isPixel {
+                HomePixelTrack()
+            } else {
+                (colorScheme == .dark ? Color.black : Color(argb: 0xFFF2F1F6))
+                    .ignoresSafeArea(.container, edges: .top)
+            }
+        }
+        .background {
+            GeometryReader { geometry in
+                Color.clear.onAppear { homeWidth = geometry.size.width }
+                    .onChange(of: geometry.size.width) { _, width in homeWidth = width }
+            }
+        }
+        .navigationTitle("Lists")
+        .navigationBarTitleDisplayMode(.inline)
+        // Android: search opens a bar at the bottom of the screen, not under the title.
+        .bottomSearchBar(isPresented: $searchPresented, text: $searchText)
+        .toolbar { toolbarContent }
+    }
+
+    /// Sidebar home: the same page, without the tab's stack, "+", depth or pop-to-root hooks (those
+    /// belong to the content column). Utilities open in the content column's stack.
+    @ViewBuilder
+    private var sidebarHome: some View {
+        Group {
+            if ownsNavigationStack {
+                NavigationStack { homeRoot }
+            } else {
+                homeRoot
+            }
+        }
+        .chromeSuppressed(.reminders, "home-search", searchPresented || isSearching)
+        .chromeSuppressed(.reminders, "edit-lists", isEditingLists)
+        .sheet(item: $sheet) { sheet in
+            sheetContent(sheet)
+                .environmentObject(store)
+        }
+    }
+
+    private func open(_ route: HomeRoute) {
+        if let sidebarOpen { sidebarOpen(route) } else { path.append(route) }
+    }
+
     private var standardHome: some View {
         NavigationStack(path: $path) {
-            ZStack {
-                if isSearching {
-                    HomeSearchResults(query: searchText) { reminderId in
-                        sheet = .editReminder(reminderId)
-                    }
-                } else {
-                    homeList
-                }
-            }
-            .scrollContentBackground(.hidden)
-            .background {
-                if isPixel { HomePixelTrack() } else { colorScheme == .dark ? Color.black : Color(argb: 0xFFF2F1F6) }
-            }
-            .background {
-                GeometryReader { geometry in
-                    Color.clear.onAppear { homeWidth = geometry.size.width }
-                        .onChange(of: geometry.size.width) { _, width in homeWidth = width }
-                }
-            }
-            .navigationTitle("Lists")
+            homeRoot
             .appUtilityNavigation()
-            .navigationBarTitleDisplayMode(.inline)
-            // Android: search opens a bar at the bottom of the screen, not under the title.
-            .bottomSearchBar(isPresented: $searchPresented, text: $searchText)
-            .toolbar { toolbarContent }
             .chromeAddAction(.reminders, id: "home", enabled: !store.reminderLists.isEmpty, rootOnly: true) {
                 sheet = .newReminder
             }
@@ -182,7 +233,7 @@ struct HomeView: View {
             ForEach(store.orderedHomeCardIds, id: \.self) { cardId in
                 if let kind = SmartListKind(rawValue: cardId), store.isSmartListVisible(kind) {
                     SmartListCard(kind: kind, count: store.count(for: kind)) {
-                        path.append(.smart(kind))
+                        open(.smart(kind))
                     }
                     .contentShape(.contextMenuPreview, previewShape)
                     .contextMenu {
@@ -192,7 +243,7 @@ struct HomeView: View {
                     }
                 } else if cardId.hasPrefix("pinned:"), let list = store.list(id: String(cardId.dropFirst(7))) {
                     let palette = HomeCardPalette.forList(list.colorArgb)
-                    Button { path.append(.list(list.id)) } label: {
+                    Button { open(.list(list.id)) } label: {
                         VStack(alignment: .leading, spacing: 0) {
                             HStack(alignment: .top) {
                                 Image(systemName: list.icon).font(.system(size: 25, weight: .semibold))
@@ -256,12 +307,13 @@ struct HomeView: View {
             .padding(.top, 8)
             .padding(.bottom, searchPresented ? 88 : 28)
         }
+        .scrollBounceBehavior(.always, axes: .vertical)
         .scrollIndicators(.hidden)
         .scrollContentBackground(.hidden)
         .background {
             if isPixel { HomePixelTrack() } else { colorScheme == .dark ? Color.black : Color(argb: 0xFFF2F1F6) }
         }
-        .todoNativeTopScrollEdge()
+        .modifier(HomeScrollChrome())
         .confirmationDialog("Delete group?", isPresented: Binding(
             get: { pendingGroupDelete != nil },
             set: { if !$0 { pendingGroupDelete = nil } }
@@ -570,7 +622,13 @@ struct HomeView: View {
     private var toolbarContent: some ToolbarContent {
         // Android phone home has no leading button; the sidebar toggle only exists in the wide
         // (tablet) layout, so iPad keeps it.
-        if horizontalSizeClass == .regular {
+        if let onCollapseSidebar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button(action: onCollapseSidebar) { Image(systemName: "sidebar.left") }
+                    .tint(.primary)
+                    .accessibilityLabel("Hide Sidebar")
+            }
+        } else if horizontalSizeClass == .regular && !inSidebar {
             ToolbarItem(placement: .topBarLeading) {
                 Button { sheet = .navigation } label: { Image(systemName: "sidebar.left") }
                     .accessibilityLabel("Show Sidebar")
@@ -665,7 +723,7 @@ struct HomeView: View {
         case .navigation:
             ReminderNavigationDrawer { route in
                 self.sheet = nil
-                path.append(route)
+                open(route)
             }
         }
     }
@@ -782,12 +840,6 @@ struct HomeView: View {
                 guard list.isGroup, expandedGroups.contains(list.id), list.id != draggingGroupId else { return [list] }
                 return [list] + lists.filter { $0.parentGroupId == list.id }
             }
-    }
-
-    private var sidebarDragLists: [ReminderList] {
-        let pinned = Set(store.pinnedListIds)
-        var unpinned = previewHomeLists.makeIterator()
-        return store.lists.map { pinned.contains($0.id) ? $0 : unpinned.next() ?? $0 }
     }
 
     private func homeMove(for drop: ListRowDrop) -> (before: String?, group: String?)? {
@@ -1008,6 +1060,16 @@ struct HomeView: View {
         }
     }
 
+    /// A push on the phone home; in a sidebar, a button that opens the route in the content column.
+    @ViewBuilder
+    private func routeLink<RowLabel: View>(_ route: HomeRoute, @ViewBuilder label: () -> RowLabel) -> some View {
+        if sidebarOpen != nil {
+            Button { open(route) } label: { label() }
+        } else {
+            NavigationLink(value: route) { label() }
+        }
+    }
+
     private func listRow(_ list: ReminderList, indent: CGFloat = 0, first: Bool = false, last: Bool = false) -> some View {
         let pinned = store.pinnedListIds.contains(list.id)
         let isMerge = homeReorder.landing?.target == list.id && homeReorder.landing?.position == .inside
@@ -1033,7 +1095,7 @@ struct HomeView: View {
                 },
             ]
         ) {
-            NavigationLink(value: HomeRoute.list(list.id)) {
+            routeLink(.list(list.id)) {
                 HStack(spacing: 10) {
                     HomeListRow(list: list, indent: indent)
                     if isMerge {
@@ -1057,6 +1119,7 @@ struct HomeView: View {
             .buttonStyle(.plain)
             .homePixelSurface(first: first, last: last)
             .listRowDrag(homeReorder, id: list.id, actions: homeDragActions(for: list))
+            .modifier(SidebarListDropTarget(list: list, store: store, enabled: inSidebar))
         }
         .opacity(homeReorder.source == list.id || hiddenAsChild ? 0 : 1)
         .contextMenu {
@@ -1083,6 +1146,26 @@ struct HomeView: View {
         }
     }
 
+}
+
+private struct HomeScrollChrome: ViewModifier {
+    @State private var isScrolled = false
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content
+                .onScrollGeometryChange(for: Bool.self) { geometry in
+                    geometry.contentOffset.y + geometry.contentInsets.top > 1
+                } action: { _, scrolled in
+                    isScrolled = scrolled
+                }
+                .todoNativeTopScrollEdge()
+                .scrollEdgeEffectHidden(!isScrolled, for: .top)
+                .toolbarBackgroundVisibility(isScrolled ? .automatic : .hidden, for: .navigationBar)
+        } else {
+            content
+        }
+    }
 }
 
 /// Keeps the flow laid out at natural size while animating the height of the visible card.
@@ -1177,6 +1260,21 @@ private struct HomePixelScrollRowSurface: ViewModifier {
                     }
                 }
                 .background { HomePixelRowBackground(first: first, last: last) }
+        } else {
+            content
+        }
+    }
+}
+
+/// In a sidebar, list rows also take reminders dragged in from the content column.
+private struct SidebarListDropTarget: ViewModifier {
+    let list: ReminderList
+    let store: ReminderStore
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.crossScreenListDropTarget(list: list, store: store)
         } else {
             content
         }

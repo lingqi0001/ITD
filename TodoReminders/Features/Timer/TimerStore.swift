@@ -536,8 +536,26 @@ final class TimerStore: ObservableObject {
     }
 
     func reorderSequences(_ drop: ListRowDrop) {
-        guard let reordered = drop.reordering(sequences, by: \.id) else { return }
-        sequences = reordered
+        guard var reordered = drop.reordering(sequences, by: \.id) else { return }
+        // A row dragged across the pinned/unpinned boundary takes the pin state of its new neighbour.
+        if let index = reordered.firstIndex(where: { $0.id == drop.source }),
+           let target = reordered.first(where: { $0.id == drop.target }) {
+            reordered[index].pinned = target.pinned
+        }
+        sequences = IntervalSequence.pinnedFirst(reordered)
+        persistSequences()
+    }
+
+    /// Swipe right: pinning moves the activity to the very top; unpinning puts it first among the rest.
+    func togglePinSequence(_ id: String) {
+        guard let index = sequences.firstIndex(where: { $0.id == id }) else { return }
+        var seq = sequences.remove(at: index)
+        seq.pinned.toggle()
+        if seq.pinned {
+            sequences.insert(seq, at: 0)
+        } else {
+            sequences.insert(seq, at: sequences.firstIndex(where: { !$0.pinned }) ?? sequences.count)
+        }
         persistSequences()
     }
 

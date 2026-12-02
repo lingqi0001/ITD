@@ -270,6 +270,9 @@ struct CourseBook: Equatable {
     var currentTerm: CourseTerm? { terms.first { $0.id == currentTermId } ?? terms.first }
     func term(_ id: String?) -> CourseTerm? { id == nil ? currentTerm : terms.first { $0.id == id } }
     func course(_ id: String?) -> Course? { courses.first { $0.id == id } }
+    func canDeleteTerm(_ id: String) -> Bool {
+        terms.count > 1 && term(id) != nil && !courses.contains { $0.termId == id }
+    }
     var isEmpty: Bool { terms.isEmpty && courses.isEmpty && updatedAt == 0 }
 }
 
@@ -402,7 +405,7 @@ enum CourseJSON {
             guard let id = nonBlank(t["id"]?.string) else { return nil }
             return CourseTerm(
                 id: id,
-                name: t["name"]?.string ?? "",
+                name: normalizedTermName(t["name"]?.string ?? ""),
                 startEpochDay: t["startEpochDay"]?.int64 ?? CourseDay.today,
                 weekCount: clamp(t["weekCount"]?.int, 20, 1...60),
                 weekStartDay: clamp(t["weekStartDay"]?.int, 1, 1...7),
@@ -498,14 +501,68 @@ extension CalendarEvent {
 
 // MARK: - Engine
 
-func defaultTerm(today: Int64 = CourseDay.today) -> CourseTerm {
+private enum TermSeason: Int, CaseIterable {
+    case spring, summer, fall, winter
+
+    init?(label: Substring) {
+        switch label {
+        case "Spring", "春季": self = .spring
+        case "Summer", "夏季": self = .summer
+        case "Fall", "秋季": self = .fall
+        case "Winter", "冬季": self = .winter
+        default: return nil
+        }
+    }
+
+    func localizedName(year: Int) -> String {
+        let yearText = String(year)
+        switch self {
+        case .spring: return String(localized: "\(yearText) Spring")
+        case .summer: return String(localized: "\(yearText) Summer")
+        case .fall: return String(localized: "\(yearText) Fall")
+        case .winter: return String(localized: "\(yearText) Winter")
+        }
+    }
+}
+
+private struct SeasonalTerm {
+    let year: Int
+    let season: TermSeason
+
+    func next() -> SeasonalTerm {
+        if season == .winter { return SeasonalTerm(year: year + 1, season: .spring) }
+        return SeasonalTerm(year: year, season: TermSeason.allCases[season.rawValue + 1])
+    }
+}
+
+private func normalizedTermName(_ name: String) -> String {
+    name.replacingOccurrences(of: #"^([0-9]{4}) ?(春季|秋季)学期$"#, with: "$1 $2", options: .regularExpression)
+}
+
+private func seasonalTerm(named name: String) -> SeasonalTerm? {
+    let parts = normalizedTermName(name).split(whereSeparator: \.isWhitespace)
+    guard parts.count == 2 else { return nil }
+    let (yearText, label) = Int(parts[0]) != nil ? (parts[0], parts[1]) : (parts[1], parts[0])
+    guard let year = Int(yearText), year > 0, year < Int.max, let season = TermSeason(label: label) else { return nil }
+    return SeasonalTerm(year: year, season: season)
+}
+
+func defaultTerm(today: Int64 = CourseDay.today, existingTerms: [CourseTerm] = []) -> CourseTerm {
     let monday = today - Int64(CourseDay.isoWeekday(today) - 1)
-    let c = Calendar.current.dateComponents([.year, .month], from: CourseDay.date(today))
-    let spring = (2...7).contains(c.month ?? 9)
-    let year = c.year ?? 2026
-    let yearText = String(year)
-    let name = spring ? String(localized: "Spring \(yearText)") : String(localized: "Fall \(yearText)")
-    return CourseTerm(name: name, startEpochDay: monday, weekCount: 20)
+    let latest = existingTerms.compactMap { seasonalTerm(named: $0.name) }.max {
+        ($0.year, $0.season.rawValue) < ($1.year, $1.season.rawValue)
+    }
+    let baseline: SeasonalTerm
+    if let latest {
+        baseline = latest
+    } else {
+        let date = CourseDay.date(existingTerms.map(\.startEpochDay).max() ?? today)
+        let components = Calendar(identifier: .gregorian).dateComponents([.year, .month], from: date)
+        let season: TermSeason = (2...7).contains(components.month ?? 9) ? .spring : .fall
+        baseline = SeasonalTerm(year: components.year ?? 2026, season: season)
+    }
+    let term = existingTerms.isEmpty ? baseline : baseline.next()
+    return CourseTerm(name: term.season.localizedName(year: term.year), startEpochDay: monday)
 }
 
 /// Builds (or rebuilds) the calendar event for `slot`. A regular slot repeats weekly — or every two

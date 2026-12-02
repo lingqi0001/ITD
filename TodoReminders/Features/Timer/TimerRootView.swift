@@ -181,6 +181,23 @@ struct TimerRootView: View {
                             .frame(maxWidth: 240)
                     }
                 }
+                // Keep "+" in its own item on the leading side of the stable group so adding/removing
+                // it grows the left capsule outward without rebuilding the group or bridging across the spacer.
+                if addEnabled {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            if store.mode == .interval {
+                                sequenceRequest = IntervalEditorRequest(sequence: .makeDefault(), isNew: true)
+                            } else {
+                                addPreset()
+                            }
+                        } label: {
+                            Image(systemName: "plus")
+                        }
+                        .tint(.primary)
+                        .accessibilityLabel(Text(store.mode == .interval ? "New Interval Timer" : "New Timer Shortcut"))
+                    }
+                }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
                         openUtility(.timerSkin)
@@ -202,19 +219,6 @@ struct TimerRootView: View {
                     }
                     .tint(.primary)
                     .accessibilityLabel(Text("Search"))
-                    if addEnabled {
-                        Button {
-                            if store.mode == .interval {
-                                sequenceRequest = IntervalEditorRequest(sequence: .makeDefault(), isNew: true)
-                            } else {
-                                addPreset()
-                            }
-                        } label: {
-                            Image(systemName: "plus")
-                        }
-                        .tint(.primary)
-                        .accessibilityLabel(Text(store.mode == .interval ? "New Interval Timer" : "New Timer Shortcut"))
-                    }
                 }
                 #if compiler(>=6.2)
                 if #available(iOS 26.0, *) {

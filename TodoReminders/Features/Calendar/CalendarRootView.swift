@@ -71,6 +71,9 @@ struct CalendarRootView: View {
     @State private var miniFrames = CalendarMiniFrameStore()
     /// Year the Year list opens on when zooming back out (Android scrolls the active month's quarter into view).
     @State private var yearListStart: Int?
+    /// True only while transitioning to or from Year mode so Week <-> Day(List) cross-fades cleanly.
+    @State private var isYearTransition = false
+    @Namespace private var zoom
 
     private var selectedDate: Date {
         get { Calendar.current.startOfDay(for: Date(timeIntervalSince1970: selectedDateStorage)) }
@@ -91,6 +94,21 @@ struct CalendarRootView: View {
 
     private var mode: DisplayMode { DisplayMode(rawValue: modeRaw) ?? .month }
     private var dayDisplay: DayDisplay { DayDisplay(rawValue: dayDisplayRaw) ?? .single }
+
+    private var dayDisplayBinding: Binding<String> {
+        Binding(get: { dayDisplayRaw }, set: { newValue in
+            withAnimation(CalendarTransitionSpecs.weekSpring) {
+                dayDisplayRaw = newValue
+            }
+        })
+    }
+
+    private var isCountdownPreviewActive: Bool {
+        pathBinding.wrappedValue.contains {
+            if case .countdown = $0 { return true }
+            return false
+        }
+    }
 
     var body: some View {
         NavigationStack(path: pathBinding) {
@@ -119,12 +137,18 @@ struct CalendarRootView: View {
                         CalendarEventDetailView(eventId: id, occurrenceStart: start)
                     case .countdown(let id):
                         CountdownItemDetailView(route: .own(id))
+                            .zoomDestination(id: route, in: zoom)
                     case .search:
                         CalendarSearchView()
                     }
                 }
         }
+        .environment(\.openCalendarCountdown) { id in
+            pathBinding.wrappedValue.append(.countdown(id))
+        }
+        .environment(\.zoomNamespace, zoom)
         .chromeDepth(.calendar, pathBinding.wrappedValue.count)
+        .chromeSuppressed(.calendar, "countdown-preview", isCountdownPreviewActive)
         .onAppear {
             if !appliedStartupMode {
                 appliedStartupMode = true
@@ -229,7 +253,7 @@ struct CalendarRootView: View {
             ))
         case .day where dayDisplay == .list:
             // Android: the List display drops the title and the week strip.
-            CalendarAgendaList(startDate: selectedDate, sheet: $sheet)
+            CalendarAgendaList(startDate: selectedDate, todayRequest: todayRequest, sheet: $sheet)
                 .transition(.opacity)
         case .month, .week, .day:
             VStack(spacing: 0) {
@@ -279,10 +303,12 @@ struct CalendarRootView: View {
                 }
                 .modifier(CalendarZoomBodyEffect())
             }
-            .transition(.modifier(
-                active: CalendarMonthZoomEnter(p: 0, source: zoomSource, rows: rows, width: width),
-                identity: CalendarMonthZoomEnter(p: 1, source: zoomSource, rows: rows, width: width)
-            ))
+            .transition(isYearTransition
+                ? AnyTransition.modifier(
+                    active: CalendarMonthZoomEnter(p: 0, source: zoomSource, rows: rows, width: width),
+                    identity: CalendarMonthZoomEnter(p: 1, source: zoomSource, rows: rows, width: width)
+                  )
+                : .opacity)
             // Android: "back" from Month / Week / Day zooms out to the year; pinching in does it here.
             .simultaneousGesture(
                 MagnifyGesture().onEnded { value in
@@ -346,13 +372,13 @@ struct CalendarRootView: View {
         setMode(.month)
     }
 
-    /// Android mode switch. Year <-> Month/Week/Day runs the zoom spring (the camera zooms into / out of the
-    /// active mini month); Month <-> Week runs the week-collapse spring; to and from Day there is no
-    /// animation (Android swaps in the Day screen once the grid has settled). No haptics.
+    /// Mode switch: Year <-> Month/Week/Day runs the zoom spring; Month <-> Week <-> Day runs the
+    /// week/content spring so the segmented picker, Day display toolbar button and content animate natively.
     private func setMode(_ next: DisplayMode) {
         let old = mode
         guard next != old else { return }
         if old == .year || next == .year {
+            isYearTransition = true
             if next != .year { activeMonth = CalendarDateMath.monthOffset(for: selectedDate) }
             let month = CalendarDateMath.month(offset: activeMonth)
             if old == .year,
@@ -370,11 +396,8 @@ struct CalendarRootView: View {
             DispatchQueue.main.async {
                 withAnimation(CalendarTransitionSpecs.zoomSpring) { modeRaw = next.rawValue }
             }
-        } else if old == .day || next == .day {
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) { modeRaw = next.rawValue }
         } else {
+            isYearTransition = false
             withAnimation(CalendarTransitionSpecs.weekSpring) { modeRaw = next.rawValue }
         }
     }
@@ -403,51 +426,61 @@ struct CalendarRootView: View {
     /// "Today" ("This Year" in Year mode) leads the calendar toolbar.
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        ToolbarItemGroup(placement: .topBarTrailing) {
-            if isPixel {
+        if isPixel {
+            ToolbarItemGroup(placement: .topBarTrailing) {
                 pixelToolbarGroup
-            } else {
+            }
+        } else {
             if mode == .day {
-                Menu {
-                    Picker("Display", selection: $dayDisplayRaw) {
-                        ForEach(DayDisplay.allCases, id: \.rawValue) { display in
-                            Label(display.title, systemImage: display.symbol).tag(display.rawValue)
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Display", selection: dayDisplayBinding) {
+                            ForEach(DayDisplay.allCases, id: \.rawValue) { display in
+                                Label(display.title, systemImage: display.symbol).tag(display.rawValue)
+                            }
                         }
+                    } label: {
+                        Image(systemName: dayDisplay.symbol)
+                            .contentTransition(.symbolEffect(.replace))
                     }
+                    .tint(.primary)
+                    .accessibilityLabel(Text("Display"))
+                }
+                #if compiler(>=6.2)
+                if #available(iOS 26.0, *) {
+                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                }
+                #endif
+            }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button {
+                    sheet = .calendars
                 } label: {
-                    Image(systemName: dayDisplay.symbol)
+                    Image(systemName: "calendar")
                 }
                 .tint(.primary)
-                .accessibilityLabel(Text("Display"))
-            }
-            Button {
-                sheet = .calendars
-            } label: {
-                Image(systemName: "calendar")
-            }
-            .tint(.primary)
-            .accessibilityLabel(Text("Calendars"))
-            Button {
-                openCourse(.home)
-            } label: {
-                Image(systemName: "book")
-            }
-            .tint(.primary)
-            .accessibilityLabel(Text("Timetable"))
-            Menu {
-                moreMenuItems
-            } label: {
-                Image(systemName: "ellipsis")
-            }
-            .tint(.primary)
-            .accessibilityLabel("More")
-            Button {
-                pathBinding.wrappedValue.append(.search)
-            } label: {
-                Image(systemName: "magnifyingglass")
-            }
-            .tint(.primary)
-            .accessibilityLabel(Text("Search"))
+                .accessibilityLabel(Text("Calendars"))
+                Button {
+                    openCourse(.home)
+                } label: {
+                    Image(systemName: "book")
+                }
+                .tint(.primary)
+                .accessibilityLabel(Text("Timetable"))
+                Menu {
+                    moreMenuItems
+                } label: {
+                    Image(systemName: "ellipsis")
+                }
+                .tint(.primary)
+                .accessibilityLabel("More")
+                Button {
+                    pathBinding.wrappedValue.append(.search)
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                }
+                .tint(.primary)
+                .accessibilityLabel(Text("Search"))
             }
         }
         ToolbarItem(placement: .topBarLeading) {
@@ -486,7 +519,7 @@ struct CalendarRootView: View {
         CalendarPixelToolbarBar {
             if mode == .day {
                 Menu {
-                    Picker("Display", selection: $dayDisplayRaw) {
+                    Picker("Display", selection: dayDisplayBinding) {
                         ForEach(DayDisplay.allCases, id: \.rawValue) { display in
                             Label(display.title, systemImage: display.symbol).tag(display.rawValue)
                         }
@@ -495,6 +528,7 @@ struct CalendarRootView: View {
                     CalendarPixelToolbarCell(symbol: dayDisplay.symbol)
                 }
                 .accessibilityLabel(Text("Display"))
+                .transition(.opacity.combined(with: .scale(scale: 0.85)))
             }
             Button { sheet = .calendars } label: { CalendarPixelToolbarCell(symbol: "calendar") }
                 .buttonStyle(CalendarPixelCellButtonStyle())
@@ -866,13 +900,11 @@ private struct CalendarDayItemsList: View {
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
             }
+            ForEach(countdowns) { item in
+                CalendarCountdownRow(item: item, elevatedOnPlain: true)
+            }
             ForEach(occurrences) { occ in
                 CalendarEventRow(occurrence: occ, day: start) { pendingDelete = $0 } onDetails: { sheet = .editEvent(id: $0.event.id) } onOpen: { sheet = .viewEvent(id: $0.event.id) }
-            }
-            ForEach(countdowns) { item in
-                CalendarCountdownRow(item: item)
-                    .padding(.vertical, 4)
-                    .listRowSeparator(.hidden)
             }
             ForEach(reminders) { ref in
                 CalendarReminderRow(ref: ref, sheet: $sheet)

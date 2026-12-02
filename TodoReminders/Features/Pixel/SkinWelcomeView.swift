@@ -61,11 +61,8 @@ struct SkinWelcomeView: View {
     private func description(_ skin: AppSkin) -> String {
         switch skin {
         case .liquid:
-            return chinese ? "完整模拟Apple液态玻璃，性能占用较高。即使是高端设备，也可能出现卡顿。"
-                           : "A full simulation of Apple's Liquid Glass with higher performance demands. Even high-end devices may stutter."
-        case .frosted:
-            return chinese ? "没有光影和折射效果的液态玻璃。性能要求更低。"
-                           : "Liquid Glass without lighting and refraction effects. Lower performance requirements."
+            return chinese ? "完整模拟Apple液态玻璃。"
+                           : "A full simulation of Apple's Liquid Glass."
         case .pixel:
             return chinese ? "很好玩的像素风！" : "A playful pixel style!"
         }
@@ -131,7 +128,7 @@ private struct SkinNavigationPreview: View {
                 PixelNavBar(items: items, selection: tab) { tab = $0 }
                     .environment(\.pixelPalette, TimerPalettes.palette(id: "black_orange"))
             } else {
-                GlassPreviewBar(items: items, selection: $tab, frosted: skin == .frosted)
+                GlassPreviewBar(items: items, selection: $tab)
             }
         }
         .frame(maxWidth: .infinity)
@@ -142,7 +139,6 @@ private struct SkinNavigationPreview: View {
 private struct GlassPreviewBar: View {
     let items: [PixelNavItem<String>]
     @Binding var selection: String
-    let frosted: Bool
 
     var body: some View {
         HStack(spacing: 0) {
@@ -172,10 +168,8 @@ private struct GlassPreviewBar: View {
         .padding(4)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
         .overlay {
-            if !frosted {
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.35), lineWidth: 1)
-            }
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.35), lineWidth: 1)
         }
     }
 }

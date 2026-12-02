@@ -218,22 +218,71 @@ struct CalendarReminderRow: View {
     }
 }
 
-/// User-created countdown occurrence shown alongside calendar events and reminders.
-struct CalendarCountdownRow: View {
+/// Shared card surface for a countdown on calendar screens (Android CountdownCalendarCard).
+struct CalendarCountdownCardContent: View {
     let item: CountdownItem
+    var elevatedOnPlain: Bool = false
 
-    /// Android CountdownCalendarCard: a rounded 18 pt card (cover photo under a scrim, or the card colour)
-    /// holding the same row as the Countdown tab; tap opens the detail.
+    @Environment(\.isPixel) private var isPixel
+    @Environment(\.displayScale) private var scale
+
     var body: some View {
         let now = Date()
-        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-        NavigationLink(value: CalendarRoute.countdown(id: item.id)) {
+        if isPixel {
+            let u = PixelMetrics.cell(2, scale: scale)
             CountdownItemRow(item: item, now: now)
-                .background { CountdownRowBackground(item: item, ended: item.isEnded(now: now)) }
+                .background {
+                    if CountdownCoverStore.url(for: item.imagePath) != nil {
+                        CountdownRowBackground(item: item, ended: item.isEnded(now: now))
+                    }
+                }
+                .padding(u * 2)
+                .padding(.bottom, u)
+                .background(PixelPanelBackground(style: .raised, shadow: true, shadowOpacity: 0.25))
+                .contentShape(Rectangle())
+        } else {
+            let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+            CountdownItemRow(item: item, now: now)
+                .background { cardBackground(now: now) }
                 .clipShape(shape)
                 .contentShape(shape)
         }
+    }
+
+    @ViewBuilder
+    private func cardBackground(now: Date) -> some View {
+        if CountdownCoverStore.url(for: item.imagePath) != nil {
+            CountdownRowBackground(item: item, ended: item.isEnded(now: now))
+        } else if elevatedOnPlain {
+            Color(uiColor: UIColor { traits in
+                traits.userInterfaceStyle == .dark
+                    ? UIColor(red: 0x3A / 255, green: 0x3A / 255, blue: 0x3C / 255, alpha: 1)
+                    : UIColor.secondarySystemBackground
+            })
+        } else {
+            CountdownPalette.rowBackground
+        }
+    }
+}
+
+/// User-created countdown occurrence shown alongside calendar events and reminders.
+struct CalendarCountdownRow: View {
+    let item: CountdownItem
+    /// Use elevated card contrast when placed directly on a plain white `.systemBackground` page.
+    var elevatedOnPlain: Bool = false
+
+    @Environment(\.openCalendarCountdown) private var openCountdown
+    @Environment(\.zoomNamespace) private var zoom
+
+    /// Android CountdownCalendarCard: tap opens the detail without a List disclosure chevron.
+    var body: some View {
+        Button {
+            openCountdown?(item.id)
+        } label: {
+            CalendarCountdownCardContent(item: item, elevatedOnPlain: elevatedOnPlain)
+        }
         .buttonStyle(.plain)
+        .zoomSourceIfAvailable(id: CalendarRoute.countdown(id: item.id), in: zoom)
         .padding(.horizontal, 16)
         .padding(.vertical, 4)
         .listRowInsets(EdgeInsets())
@@ -300,6 +349,7 @@ struct CalendarAgendaList: View {
     @EnvironmentObject private var countdownStore: CountdownStore
 
     let startDate: Date
+    var todayRequest: Int = 0
     @Binding var sheet: CalendarSheet?
     @State private var pendingDelete: EventOccurrence?
     @Environment(\.isPixel) private var isPixel
@@ -314,8 +364,18 @@ struct CalendarAgendaList: View {
 
     var body: some View {
         let sections = buildSections()
-        agendaList(sections)
-            .calendarDeleteConfirmation($pendingDelete)
+        ScrollViewReader { proxy in
+            agendaList(sections)
+                .calendarDeleteConfirmation($pendingDelete)
+                .onChange(of: startDate) { _, _ in
+                    if let first = sections.first { proxy.scrollTo(first.id, anchor: .top) }
+                }
+                .onChange(of: todayRequest) { _, _ in
+                    if let first = sections.first {
+                        withAnimation(.snappy) { proxy.scrollTo(first.id, anchor: .top) }
+                    }
+                }
+        }
     }
 
     @ViewBuilder
@@ -327,8 +387,11 @@ struct CalendarAgendaList: View {
                 .scrollContentBackground(.hidden)
                 .calendarPageBackground()
         } else {
+            // Android CalendarDayDisplay.List: plain list on grouped page background so countdowns stand out as rounded cards.
             agendaListBody(sections)
-                .listStyle(.insetGrouped)
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .background(Color(uiColor: .systemGroupedBackground))
         }
     }
 
@@ -348,33 +411,40 @@ struct CalendarAgendaList: View {
                         description: Text("Events, dated reminders and countdowns in the next year appear here.")
                     )
                     .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
                 }
             }
             ForEach(sections) { section in
                 Section {
-                    ForEach(section.occurrences) { occ in
-                        CalendarEventRow(occurrence: occ, day: section.day) { pendingDelete = $0 } onDetails: { sheet = .editEvent(id: $0.event.id) } onOpen: { sheet = .viewEvent(id: $0.event.id) }
-                    }
+                    // Android order: Countdowns first, then Events, then Reminders.
                     ForEach(section.countdowns) { item in
                         CalendarCountdownRow(item: item)
                     }
+                    ForEach(section.occurrences) { occ in
+                        CalendarEventRow(occurrence: occ, day: section.day) { pendingDelete = $0 } onDetails: { sheet = .editEvent(id: $0.event.id) } onOpen: { sheet = .viewEvent(id: $0.event.id) }
+                            .listRowBackground(Color.clear)
+                    }
                     ForEach(section.reminders) { ref in
                         CalendarReminderRow(ref: ref, sheet: $sheet)
+                            .listRowBackground(Color.clear)
                     }
                 } header: {
                     let headerColor = Calendar.current.isDateInToday(section.day) ? CalendarColors.todayRed : Color.secondary
-                    if isPixel {
-                        CalendarPixelLabel(ReminderFormatting.dayHeader(section.day), color: headerColor, fontSize: 15, fit: true)
-                            .padding(.top, 14)
-                            .padding(.bottom, 8)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .calendarPageBackground()
-                    } else {
-                        Text(ReminderFormatting.dayHeader(section.day))
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(headerColor)
-                            .textCase(nil)
+                    Group {
+                        if isPixel {
+                            CalendarPixelLabel(ReminderFormatting.dayHeader(section.day), color: headerColor, fontSize: 15, fit: true)
+                                .padding(.top, 14)
+                                .padding(.bottom, 8)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .calendarPageBackground()
+                        } else {
+                            Text(ReminderFormatting.dayHeader(section.day))
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(headerColor)
+                                .textCase(nil)
+                        }
                     }
+                    .id(section.id)
                 }
             }
         }
@@ -382,7 +452,7 @@ struct CalendarAgendaList: View {
 
     private func buildSections() -> [DaySection] {
         let cal = Calendar.current
-        let start = cal.startOfDay(for: min(startDate, Date()))
+        let start = cal.startOfDay(for: startDate)
         let end = CalendarDateMath.addDays(365, to: start)
         var byDay: [Date: DaySection] = [:]
         for occ in calendarStore.occurrences(from: start, to: end) {
@@ -402,7 +472,14 @@ struct CalendarAgendaList: View {
         for (day, items) in countdownStore.countdownsByDay(from: start, to: end) {
             byDay[day, default: DaySection(day: day)].countdowns.append(contentsOf: items)
         }
-        return byDay.values.sorted { $0.day < $1.day }
+        return byDay.values.map { section in
+            var s = section
+            s.occurrences.sort { a, b in
+                if a.event.allDay != b.event.allDay { return a.event.allDay }
+                return a.start < b.start
+            }
+            return s
+        }.sorted { $0.day < $1.day }
     }
 }
 

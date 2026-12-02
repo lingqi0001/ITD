@@ -1,22 +1,27 @@
 import SwiftUI
 import Observation
 
-// App-wide skin (Android AppSkin.kt): Liquid / Frosted glass or Pixel. Choosing a pixel timer dial switches
-// the app to Pixel; leaving it restores the last glass skin.
+// App-wide skin (Android AppSkin.kt). iOS offers only Liquid glass and Pixel: Android's Frosted
+// option exists there for performance, which iOS does not need. Choosing a pixel timer dial
+// switches the app to Pixel; leaving it restores Liquid.
 
 /// The look of the whole app (Android AppSkin). Raw values equal the Android enum names so backups stay compatible.
 enum AppSkin: String, CaseIterable, Identifiable {
     case liquid = "Liquid"
-    case frosted = "Frosted"
     case pixel = "Pixel"
 
     var id: String { rawValue }
+
+    /// Reads a stored or backed-up value. Android's "Frosted" (and older iOS installs that
+    /// chose it) maps to Liquid, the only glass skin on iOS.
+    init?(stored raw: String) {
+        if raw == "Frosted" { self = .liquid } else { self.init(rawValue: raw) }
+    }
 
     /// English name.
     var en: String {
         switch self {
         case .liquid: "Liquid Glass"
-        case .frosted: "Frosted Glass"
         case .pixel: "Pixel"
         }
     }
@@ -25,7 +30,6 @@ enum AppSkin: String, CaseIterable, Identifiable {
     var zh: String {
         switch self {
         case .liquid: "液态玻璃"
-        case .frosted: "磨砂玻璃"
         case .pixel: "像素"
         }
     }
@@ -57,8 +61,9 @@ final class AppSkinController {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        if let stored = defaults.string(forKey: Keys.skin), let skin = AppSkin(rawValue: stored) {
+        if let stored = defaults.string(forKey: Keys.skin), let skin = AppSkin(stored: stored) {
             current = skin
+            if stored != skin.rawValue { defaults.set(skin.rawValue, forKey: Keys.skin) }
         } else {
             // Android: no stored skin -> Pixel when the saved timer dial is a pixel one, else Liquid.
             let dial = defaults.string(forKey: Keys.timerStyle).flatMap(TimerDialStyle.init(rawValue:))
@@ -68,7 +73,10 @@ final class AppSkinController {
 
     /// Re-reads the stored skin after a backup restore wrote the preferences directly.
     func reload() {
-        if let stored = defaults.string(forKey: Keys.skin), let skin = AppSkin(rawValue: stored) { current = skin }
+        if let stored = defaults.string(forKey: Keys.skin), let skin = AppSkin(stored: stored) {
+            current = skin
+            if stored != skin.rawValue { defaults.set(skin.rawValue, forKey: Keys.skin) }
+        }
     }
 
     /// Switches skin and remembers it; a glass skin is also remembered as the one to return to.
@@ -83,7 +91,7 @@ final class AppSkinController {
         if style.isPixel {
             select(.pixel)
         } else if current == .pixel {
-            let last = defaults.string(forKey: Keys.lastGlass).flatMap(AppSkin.init(rawValue:)) ?? .liquid
+            let last = defaults.string(forKey: Keys.lastGlass).flatMap { AppSkin(stored: $0) } ?? .liquid
             select(last)
         }
     }
@@ -110,11 +118,8 @@ final class AppSkinController {
         defaults.set(true, forKey: Keys.welcome)
     }
 
-    /// Skin suggested on the welcome screen: Liquid where the system has Liquid Glass, otherwise Frosted.
-    static var recommendedSkin: AppSkin {
-        if #available(iOS 26.0, *) { return .liquid }
-        return .frosted
-    }
+    /// Skin suggested on the welcome screen.
+    static var recommendedSkin: AppSkin { .liquid }
 }
 
 // MARK: - Environment

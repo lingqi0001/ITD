@@ -211,6 +211,12 @@ struct RootTabView: View {
     private var selection: Binding<RootTabTag> {
         Binding(get: { systemOverflow.contains(tabViewTab) ? .more : .tab(tabViewTab) },
                 set: { tag in
+                    // During a cross-screen drag the TabView is held on the drag's source tab, and
+                    // it can write that held tab back (switching to Timer changes the root tint,
+                    // which refreshes the bar), which yanked the page back to Reminders. A finger
+                    // that is dragging can't tap the bar, so every switch then comes from
+                    // spring-loading, which calls `chrome.select` directly.
+                    guard !isCrossDragging, CrossScreenDrag.shared.active == nil else { return }
                     switch tag {
                     case .tab(let tab): chrome.select(tab)
                     case .more: openSystemMore()
@@ -221,8 +227,9 @@ struct RootTabView: View {
     var body: some View {
         HStack(spacing: 0) {
             if sizeClass == .regular && chrome.sidebarExpanded {
-                AppSidebar(tabs: tabs)
-                    .frame(width: 280)
+                // Android/UIKit preferred primary column: 320pt (two card columns).
+                AppSidebar()
+                    .frame(width: 320)
                     .transition(.move(edge: .leading).combined(with: .opacity))
                 Divider()
             }
@@ -479,7 +486,7 @@ struct RootTabView: View {
         (chrome.tab == .countdown && !chrome.isAtRoot(.countdown)) ||
         isIntervalPreview(chrome.tab) ||
         !(chrome.suppressed[chrome.tab] ?? []).isDisjoint(with: [
-            "timer-fullscreen", "home-search", "calendar-search", "countdown-search", "timer-search"
+            "timer-fullscreen", "home-search", "calendar-search", "countdown-search", "timer-search", "countdown-preview", "utility-page"
         ])
     }
 
@@ -533,12 +540,16 @@ private struct SystemTabBarFade: UIViewControllerRepresentable {
 
     func updateUIViewController(_ controller: UIViewController, context: Context) {
         context.coordinator.parent = self
-        let alpha: CGFloat = hidden ? 0 : 1
+        let hidden = hidden
         // The tab bar controller is only reachable once this child is attached.
         DispatchQueue.main.async {
-            guard let tabBar = controller.tabBarController?.tabBar else { return }
-            tabBar.alpha = alpha
+            guard let tabBarController = controller.tabBarController else { return }
+            let tabBar = tabBarController.tabBar
+            context.coordinator.interceptMore(in: tabBarController)
             context.coordinator.attach(to: tabBar)
+            let wasHidden = tabBar.alpha < 0.5
+            tabBar.alpha = hidden ? 0 : 1
+            if wasHidden && !hidden { context.coordinator.resetItemStates(in: tabBar) }
         }
     }
 
@@ -551,6 +562,35 @@ private struct SystemTabBarFade: UIViewControllerRepresentable {
         private var hoverTask: Task<Void, Never>?
 
         init(parent: SystemTabBarFade) { self.parent = parent }
+
+        /// Vetoes "…" at the UIKit level. Letting SwiftUI select it and then snapping the
+        /// selection back interrupted the system bar's press animation while the bar was
+        /// faded out, which left the selected item stuck magnified (~1.14×) until tapped.
+        func interceptMore(in controller: UITabBarController) {
+            // Every tab page hosts one of these; they share a single proxy on the controller,
+            // and whichever updated last supplies the handler.
+            let hasMore = parent.hasMore
+            let moreIndex = parent.primaryTabs.count
+            let onMore = parent.onMore
+            let handler: @MainActor (Int) -> Bool = { index in
+                guard hasMore, index == moreIndex else { return false }
+                onMore()
+                return true
+            }
+            MoreTabDelegateProxy.install(on: controller, handleMore: handler)
+        }
+
+        /// Clears any press/highlight state an item was left in while the bar was hidden, the
+        /// same reset a tap on the item performs.
+        func resetItemStates(in tabBar: UITabBar) {
+            func clear(_ view: UIView) {
+                if let control = view as? UIControl, control.isHighlighted { control.isHighlighted = false }
+                view.subviews.forEach(clear)
+            }
+            clear(tabBar)
+            tabBar.setNeedsLayout()
+            tabBar.layoutIfNeeded()
+        }
 
         func attach(to tabBar: UITabBar) {
             guard attachedTabBar !== tabBar else { return }
@@ -602,5 +642,59 @@ private struct SystemTabBarFade: UIViewControllerRepresentable {
             hoverTask?.cancel()
             hoverTask = nil
         }
+    }
+}
+
+/// Wraps SwiftUI's own tab bar controller delegate: answers "should select" for the "…" item
+/// (returning false so UIKit never selects it) and forwards everything else unchanged.
+private final class MoreTabDelegateProxy: NSObject, UITabBarControllerDelegate {
+    private static var retainKey: UInt8 = 0
+
+    private weak var original: UITabBarControllerDelegate?
+    /// Given the tapped item's index, returns true when it was "…" and has been handled.
+    private var handleMore: @MainActor (Int) -> Bool
+
+    private init(original: UITabBarControllerDelegate?, handleMore: @escaping @MainActor (Int) -> Bool) {
+        self.original = original
+        self.handleMore = handleMore
+    }
+
+    /// Installs one proxy per controller (kept alive by the controller, since `delegate` is
+    /// weak), re-wrapping only if SwiftUI has since replaced the delegate.
+    @MainActor
+    static func install(on controller: UITabBarController, handleMore: @escaping @MainActor (Int) -> Bool) {
+        if let proxy = controller.delegate as? MoreTabDelegateProxy {
+            proxy.handleMore = handleMore
+            return
+        }
+        let proxy = MoreTabDelegateProxy(original: controller.delegate, handleMore: handleMore)
+        objc_setAssociatedObject(controller, &retainKey, proxy, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        controller.delegate = proxy
+    }
+
+    override func responds(to aSelector: Selector!) -> Bool {
+        super.responds(to: aSelector) || (original?.responds(to: aSelector) ?? false)
+    }
+
+    override func forwardingTarget(for aSelector: Selector!) -> Any? {
+        original?.responds(to: aSelector) == true ? original : super.forwardingTarget(for: aSelector)
+    }
+
+    func tabBarController(_ tabBarController: UITabBarController,
+                          shouldSelect viewController: UIViewController) -> Bool {
+        if let index = tabBarController.viewControllers?.firstIndex(of: viewController),
+           MainActor.assumeIsolated({ handleMore(index) }) {
+            return false
+        }
+        return original?.tabBarController?(tabBarController, shouldSelect: viewController) ?? true
+    }
+
+    @available(iOS 18.0, *)
+    func tabBarController(_ tabBarController: UITabBarController, shouldSelectTab tab: UITab) -> Bool {
+        if let index = tabBarController.tabs.firstIndex(of: tab),
+           MainActor.assumeIsolated({ handleMore(index) }) {
+            return false
+        }
+        return original?.tabBarController?(tabBarController, shouldSelectTab: tab) ?? true
     }
 }

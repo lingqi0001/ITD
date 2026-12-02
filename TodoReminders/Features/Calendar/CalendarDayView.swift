@@ -186,6 +186,7 @@ struct CalendarAllDayRow: View {
     @Binding var sheet: CalendarSheet?
     var leading: CGFloat = CalendarTimeline.gutter
     @Environment(\.isPixel) private var isPixel
+    @Environment(\.zoomNamespace) private var zoom
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
@@ -206,10 +207,10 @@ struct CalendarAllDayRow: View {
                     .padding(.vertical, 5)
                     ForEach(countdowns) { item in
                         NavigationLink(value: CalendarRoute.countdown(id: item.id)) {
-                            CountdownItemRow(item: item, now: Date(), height: 52)
-                                .background(item.badgeColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 7))
+                            CalendarCountdownCardContent(item: item, elevatedOnPlain: true)
                         }
                         .buttonStyle(.plain)
+                        .zoomSourceIfAvailable(id: CalendarRoute.countdown(id: item.id), in: zoom)
                     }
                     ForEach(occurrences) { occ in
                         let color = calendarStore.color(for: occ.event)
@@ -238,7 +239,7 @@ struct CalendarAllDayRow: View {
                 .padding(.vertical, 4)
                 .padding(.trailing, 8)
             }
-            .frame(height: min(CGFloat(countdowns.count) * 56 + CGFloat(occurrences.count + reminders.count) * 32 + 36,
+            .frame(height: min(CGFloat(countdowns.count) * 76 + CGFloat(occurrences.count + reminders.count) * 32 + 36,
                                UIScreen.main.bounds.height * 0.3))
         }
     }
@@ -393,6 +394,7 @@ private struct CalendarTimeline: View {
     let days: [Day]
     @Binding var sheet: CalendarSheet?
     @Environment(\.isPixel) private var isPixel
+    @Environment(\.zoomNamespace) private var zoom
 
     @Namespace private var timelineSpace
     @State private var selected: BlockID?
@@ -577,6 +579,7 @@ private struct CalendarTimeline: View {
                 .calendarChipBackground(color: countdown.badgeColor, opacity: 0.20)
             }
             .buttonStyle(.plain)
+            .zoomSourceIfAvailable(id: CalendarRoute.countdown(id: countdown.id), in: zoom)
         }
     }
 

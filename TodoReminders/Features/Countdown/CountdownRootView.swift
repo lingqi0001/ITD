@@ -313,30 +313,33 @@ struct CountdownRootView: View {
                 },
             ]
         ) {
-            Button {
+            // Laid out like the Reminders rows, whose long-press drag works: the drag anchor sits on
+            // the row content inside the swipe row, and the row is not a Button (a Button kept the
+            // long press, so the row opened its menu but never lifted).
+            HStack(spacing: 0) {
+                CountdownItemRow(item: item, now: now)
+                if editMode.isEditing && dragActions != nil {
+                    Image(systemName: "line.3.horizontal")
+                        .font(.body)
+                        .foregroundStyle(.secondary)
+                        .padding(.trailing, 16)
+                }
+            }
+            .opacity(hidden ? 0.5 : 1)
+            .background(CountdownRowBackground(item: item, ended: ended))
+            .contentShape(Rectangle())
+            .onTapGesture {
                 if activeSwipeId != nil {
                     activeSwipeId = nil
                 } else if !editMode.isEditing {
                     navigate(.own(item.id))
                 }
-            } label: {
-                HStack(spacing: 0) {
-                    CountdownItemRow(item: item, now: now)
-                    if editMode.isEditing && dragActions != nil {
-                        Image(systemName: "line.3.horizontal")
-                            .font(.body)
-                            .foregroundStyle(.secondary)
-                            .padding(.trailing, 16)
-                    }
-                }
-                .opacity(hidden ? 0.5 : 1)
-                .background(CountdownRowBackground(item: item, ended: ended))
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
             .zoomSource(id: CountdownRoute.own(item.id), in: zoom)
+            .listRowDrag(countdownReorder, id: item.id, actions: dragActions)
         }
-        .listRowDrag(countdownReorder, id: item.id, actions: dragActions)
         .opacity(countdownReorder.source == item.id ? 0 : 1)
         .contextMenu { ownMenu(item, hidden: hidden) }
     }

@@ -62,6 +62,11 @@ struct GlassTabNavigation: View {
         overflow.contains(selected) ? .more : .tab(selected)
     }
 
+    /// Where the lens rests: on More while the second row is open, otherwise on the selection.
+    private var lensSlot: Slot {
+        expanded ? .more : selectedSlot
+    }
+
     /// Springs from the Android port (Glasmio NavigationTabMotion): resting capsule travel,
     /// and the lens lift/drop on touch.
     static let restingSpring = Animation.spring(response: 0.40, dampingFraction: 0.85)
@@ -103,7 +108,7 @@ struct GlassTabNavigation: View {
                     .fill(Color.primary)
                     .opacity(lens.lifted ? (usesLiquidGlass ? 0 : 0.17) : 0.09)
                     .scaleEffect(lens.lifted && !usesLiquidGlass && !reduceMotion ? 1.08 : 1)
-                    .modifier(LensTravel(center: lens.center, origin: lens.origin,
+                    .modifier(LensTravel(center: lens.center, origin: lens.origin, panelHeight: size.height,
                                          size: CGSize(width: lens.width, height: Self.cellHeight),
                                          reach: stretchReach(lens, in: size)))
                     .allowsHitTesting(false)
@@ -132,7 +137,7 @@ struct GlassTabNavigation: View {
 
             // Draw the lens after the icons so their pixels can show through it.
             if #available(iOS 26.0, *), usesLiquidGlass, let lens {
-                foregroundLens(lens, reach: stretchReach(lens, in: size))
+                foregroundLens(lens, reach: stretchReach(lens, in: size), panelHeight: size.height)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
@@ -190,7 +195,8 @@ struct GlassTabNavigation: View {
     private func item(for slot: Slot, labelMaxWidth: CGFloat) -> some View {
         VStack(spacing: 1) {
             Image(systemName: symbol(for: slot))
-                .symbolVariant(isActive(slot) ? .fill : .none)
+                // The system tab bar draws every item with the fill variant, selected or not.
+                .symbolVariant(.fill)
                 .font(.system(size: 18, weight: .medium))
                 .imageScale(.large)
                 .frame(height: 28)
@@ -203,7 +209,7 @@ struct GlassTabNavigation: View {
     }
 
     private func selectionLens(in size: CGSize) -> SelectionLens? {
-        guard var point = center(of: selectedSlot, in: size) else { return nil }
+        guard var point = center(of: lensSlot, in: size) else { return nil }
         let width = slotMetrics(in: size.width).slotWidth
         let lifted = touch != nil || lensMotion != nil
         let left = min(Self.inset + width / 2, size.width / 2)
@@ -222,7 +228,7 @@ struct GlassTabNavigation: View {
     }
 
     @available(iOS 26.0, *)
-    private func foregroundLens(_ lens: SelectionLens, reach: CGFloat) -> some View {
+    private func foregroundLens(_ lens: SelectionLens, reach: CGFloat, panelHeight: CGFloat) -> some View {
         let raised = lens.lifted && !reduceMotion
         let extra: CGFloat = raised ? (settling ? 8 : 16) : 0
         return GlassEffectContainer(spacing: 0) {
@@ -234,7 +240,7 @@ struct GlassTabNavigation: View {
                 }
             }
         }
-        .modifier(LensTravel(center: lens.center, origin: lens.origin,
+        .modifier(LensTravel(center: lens.center, origin: lens.origin, panelHeight: panelHeight,
                              size: CGSize(width: lens.width + extra,
                                           height: Self.cellHeight + extra),
                              reach: reach))
@@ -326,7 +332,7 @@ struct GlassTabNavigation: View {
                     guard let target = dragged ? nearestBottomSlot(to: value.location.x, in: size) : start
                     else { return }
                     // A drag that comes back to the current tab just lets the lens fall back.
-                    if dragged && target == selectedSlot { return }
+                    if dragged && target == lensSlot { return }
                     activate(target, from: dragged ? value.location.x : nil, in: size)
                 } else if slot(at: value.location, in: size) == start {
                     activate(start, from: nil, in: size)
@@ -341,6 +347,9 @@ struct GlassTabNavigation: View {
     private func activate(_ slot: Slot, from fingerX: CGFloat?, in size: CGSize) {
         switch slot {
         case .more:
+            // `lensSlot` follows `expanded`: the gray lens slides to More on open and back
+            // to the selected tab on close. It stays unlifted so the dock outline does not warp
+            // while the panel resizes.
             setExpanded(!expanded)
         case .tab(let tab):
             let collapse = moreExpanded
@@ -361,7 +370,7 @@ struct GlassTabNavigation: View {
             let width = slotMetrics(in: size.width).slotWidth
             let left = min(Self.inset + width / 2, size.width / 2)
             let origin = fingerX.map { min(max($0, left), size.width - left) }
-                ?? center(of: selectedSlot, in: size)?.x
+                ?? center(of: lensSlot, in: size)?.x
             animateLens(from: origin) {
                 onSelect(tab)
                 if collapse { moreExpanded = false }
@@ -438,36 +447,43 @@ struct GlassTabNavigation: View {
 
 /// Sizes and places the lens. While it travels between tabs it stretches along the
 /// direction of motion and flattens slightly, peaking halfway, like a moving droplet.
+/// The lens is placed from the panel's bottom edge, like the rows, so it stays put on the
+/// bottom row while the panel grows or shrinks; only its horizontal travel is animated.
 private struct LensTravel: ViewModifier, Animatable {
-    var center: CGPoint
+    var x: CGFloat
     let target: CGFloat
     let origin: CGFloat?
     let size: CGSize
     let reach: CGFloat
+    /// Distance from the panel's bottom edge to the lens centre.
+    let fromBottom: CGFloat
 
-    init(center: CGPoint, origin: CGFloat?, size: CGSize, reach: CGFloat) {
-        self.center = center
+    init(center: CGPoint, origin: CGFloat?, panelHeight: CGFloat, size: CGSize, reach: CGFloat) {
+        self.x = center.x
         self.target = center.x
         self.origin = origin
         self.size = size
         self.reach = reach
+        self.fromBottom = panelHeight - center.y
     }
 
-    var animatableData: AnimatablePair<CGFloat, CGFloat> {
-        get { AnimatablePair(center.x, center.y) }
-        set { center = CGPoint(x: newValue.first, y: newValue.second) }
+    var animatableData: CGFloat {
+        get { x }
+        set { x = newValue }
     }
 
     func body(content: Content) -> some View {
-        content
-            .frame(width: size.width + reach * stretch, height: size.height * (1 - 0.1 * stretch))
-            .position(center)
+        GeometryReader { panel in
+            content
+                .frame(width: size.width + reach * stretch, height: size.height * (1 - 0.1 * stretch))
+                .position(x: x, y: panel.size.height - fromBottom)
+        }
     }
 
-    // `center` is the in-flight value; `target` is where it is heading.
+    // `x` is the in-flight value; `target` is where it is heading.
     private var stretch: CGFloat {
         guard let origin, reach > 0, abs(target - origin) > 1 else { return 0 }
-        let progress = min(max((center.x - origin) / (target - origin), 0), 1)
+        let progress = min(max((x - origin) / (target - origin), 0), 1)
         return sin(.pi * progress)
     }
 }
@@ -476,10 +492,13 @@ private struct GlassTabLensPosition: Animatable {
     var center: CGPoint
     var lift: CGFloat
 
-    var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, CGFloat> {
-        get { AnimatablePair(AnimatablePair(center.x, center.y), lift) }
+    /// Only x and lift animate. `center.y` is measured from the panel's top, which moves when
+    /// the second row opens, so it takes the new layout's value at once (the lens never leaves
+    /// the bottom row).
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(center.x, lift) }
         set {
-            center = CGPoint(x: newValue.first.first, y: newValue.first.second)
+            center.x = newValue.first
             lift = newValue.second
         }
     }

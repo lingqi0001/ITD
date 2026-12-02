@@ -16,6 +16,7 @@ enum CalendarSheet: Identifiable {
     /// Calendar taps (Android `lockUntilEdit`): read-only until the user taps "Edit".
     case viewEvent(id: String)
     case viewReminder(id: String)
+    case viewReminderDetails(id: String)
     case newReminder
     case calendars
     case importBirthdays
@@ -27,6 +28,7 @@ enum CalendarSheet: Identifiable {
         case .editReminder(let id): "reminder-\(id)"
         case .viewEvent(let id): "view-\(id)"
         case .viewReminder(let id): "view-reminder-\(id)"
+        case .viewReminderDetails(let id): "view-reminder-details-\(id)"
         case .newReminder: "new-reminder"
         case .calendars: "calendars"
         case .importBirthdays: "import-birthdays"
@@ -36,6 +38,7 @@ enum CalendarSheet: Identifiable {
 
 /// Presents every `CalendarSheet` the same way from any calendar screen.
 struct CalendarSheetHost: ViewModifier {
+    @EnvironmentObject private var calendarStore: CalendarStore
     @Binding var sheet: CalendarSheet?
 
     func body(content: Content) -> some View {
@@ -48,9 +51,28 @@ struct CalendarSheetHost: ViewModifier {
             case .editReminder(let id):
                 ReminderEditorView(mode: .edit(reminderId: id))
             case .viewEvent(let id):
-                CalendarEventEditorView(mode: .edit(eventId: id), lockUntilEdit: true)
+                if let event = calendarStore.event(id: id) {
+                    if calendarStore.isReadOnly(event) {
+                        NavigationStack {
+                            CalendarEventDetailView(eventId: id, occurrenceStart: event.startAt)
+                                .toolbar {
+                                    ToolbarItem(placement: .cancellationAction) {
+                                        Button { self.sheet = nil } label: {
+                                            Label("Close", systemImage: "xmark")
+                                        }
+                                    }
+                                }
+                        }
+                    } else {
+                        CalendarEventEditorView(mode: .edit(eventId: id), lockUntilEdit: true)
+                    }
+                } else {
+                    ContentUnavailableView("Event Deleted", systemImage: "calendar.badge.minus")
+                }
             case .viewReminder(let id):
                 ReminderEditorView(mode: .edit(reminderId: id), viewOnlyUntilEdit: true)
+            case .viewReminderDetails(let id):
+                ReminderEditorView(mode: .edit(reminderId: id), viewOnlyUntilEdit: true, startOnDetails: true)
             case .newReminder:
                 ReminderEditorView(mode: .new(listId: nil, preset: nil))
             case .calendars:
@@ -151,5 +173,17 @@ struct CalendarColorDot: View {
 
     var body: some View {
         Circle().fill(color).frame(width: size, height: size).accessibilityHidden(true)
+    }
+}
+
+private struct OpenCalendarCountdownKey: EnvironmentKey {
+    static let defaultValue: ((String) -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    /// Pushes a countdown detail view onto the Calendar tab's navigation stack without using a List `NavigationLink`.
+    var openCalendarCountdown: ((String) -> Void)? {
+        get { self[OpenCalendarCountdownKey.self] }
+        set { self[OpenCalendarCountdownKey.self] = newValue }
     }
 }

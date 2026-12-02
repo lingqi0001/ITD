@@ -113,29 +113,32 @@ struct CourseSettingsView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .swipeActions(edge: .trailing) {
+                        if book.canDeleteTerm(t.id) {
+                            Button(role: .destructive) {
+                                withAnimation { courseStore.deleteTerm(t.id) }
+                            } label: {
+                                Label("Delete", systemImage: "trash")
+                            }
+                        }
+                    }
                 }
-                Button {
-                    let nt = defaultTerm()
-                    courseStore.update { $0.terms.append(nt); $0.currentTermId = nt.id }
-                } label: {
+                Button(action: courseStore.addTerm) {
                     Label("New term", systemImage: "plus")
                 }
                 if let term, book.terms.count > 1 {
-                    let hasCourses = book.courses.contains { $0.termId == term.id }
+                    let canDelete = book.canDeleteTerm(term.id)
                     Button(role: .destructive) {
-                        courseStore.update { b in
-                            b.terms.removeAll { $0.id == term.id }
-                            b.currentTermId = b.terms.first?.id
-                        }
+                        withAnimation { courseStore.deleteTerm(term.id) }
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Delete current term")
-                            if hasCourses {
+                            if !canDelete {
                                 Text("Delete or move its courses first").font(.footnote).foregroundStyle(.secondary)
                             }
                         }
                     }
-                    .disabled(hasCourses)
+                    .disabled(!canDelete)
                 }
             }
         }

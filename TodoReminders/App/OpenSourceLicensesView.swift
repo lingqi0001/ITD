@@ -9,5 +9,6 @@ struct OpenSourceLicensesView: View {
         .navigationTitle("Open Source Licenses")
         .menusPixelPage(title: "Open Source Licenses")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
     }
 }

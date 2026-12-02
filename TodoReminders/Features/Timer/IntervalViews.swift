@@ -67,6 +67,15 @@ private struct IntervalSequenceList: View {
                                 rowId: seq.id,
                                 activeId: $activeSwipeId,
                                 dragDisabled: sequenceReorder.source != nil,
+                                leading: ScrollSwipeAction(
+                                    title: seq.pinned ? "Unpin" : "Pin",
+                                    systemImage: seq.pinned ? "pin.slash.fill" : "pin.fill",
+                                    tint: .orange
+                                ) {
+                                    withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
+                                        store.togglePinSequence(seq.id)
+                                    }
+                                },
                                 trailing: [
                                     ScrollSwipeAction(title: "Edit", systemImage: "info.circle", tint: .gray) {
                                         onEdit(seq)
@@ -134,9 +143,19 @@ struct IntervalRow: View {
         return HStack(spacing: 10) {
             IntervalBadge(color: seq.badgeColor, icon: seq.icon, size: 34)
             VStack(alignment: .leading, spacing: 1) {
-                Text(seq.title.isEmpty ? String(localized: "Untitled") : seq.title)
-                    .font(.body)
-                    .lineLimit(1)
+                // The pin sits right after the title text, not at the row's trailing edge.
+                HStack(spacing: 4) {
+                    Text(seq.title.isEmpty ? String(localized: "Untitled") : seq.title)
+                        .font(.body)
+                        .lineLimit(1)
+                    if seq.pinned {
+                        Image(systemName: "pin.fill")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(cover == nil ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.white))
+                            .rotationEffect(.degrees(45))
+                            .accessibilityLabel(Text("Pinned"))
+                    }
+                }
                 Text(seq.summary)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)

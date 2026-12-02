@@ -433,7 +433,23 @@ struct IntervalPixelRowContent: View {
         HStack(spacing: 10) {
             IntervalPixelBadge(color: seq.badgeColor, icon: seq.icon)
             VStack(alignment: .leading, spacing: 2) {
-                PixelTextFit(seq.title.isEmpty ? String(localized: "Untitled") : seq.title, color: ink, rows: 13, cell: 1.5)
+                let title = seq.title.isEmpty ? String(localized: "Untitled") : seq.title
+                if seq.pinned {
+                    // The pin follows the title text; a title too long to fit keeps the pin at its end.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 4) {
+                            PixelText(title, color: ink, rows: 13, cell: 1.5)
+                            PixelSymbol("pin.fill", color: onPhoto ? .white : px.accent, rows: 9, cell: 1.5)
+                        }
+                        HStack(spacing: 4) {
+                            PixelTextFit(title, color: ink, rows: 13, cell: 1.5)
+                            PixelSymbol("pin.fill", color: onPhoto ? .white : px.accent, rows: 9, cell: 1.5)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                } else {
+                    PixelTextFit(title, color: ink, rows: 13, cell: 1.5)
+                }
                 PixelTextFit(seq.summary, color: dim, rows: 11, cell: 1.5)
                 if !seq.description.isEmpty {
                     PixelTextFit(seq.description, color: dim.opacity(0.8), rows: 11, cell: 1.5)
@@ -552,6 +568,15 @@ struct IntervalPixelList: View {
                             rowId: seq.id,
                             activeId: $activeSwipeId,
                             dragDisabled: sequenceReorder.source != nil,
+                            leading: ScrollSwipeAction(
+                                title: seq.pinned ? "Unpin" : "Pin",
+                                systemImage: seq.pinned ? "pin.slash.fill" : "pin.fill",
+                                tint: .orange
+                            ) {
+                                withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
+                                    store.togglePinSequence(seq.id)
+                                }
+                            },
                             trailing: [
                                 ScrollSwipeAction(title: "Edit", systemImage: "info.circle", tint: .gray) {
                                     onEdit(seq)

@@ -252,6 +252,8 @@ struct IntervalSequence: Identifiable, Codable, Equatable, Hashable {
     var stages: [IntervalStage] = [IntervalStage()]
     /// Moves straight into the next phase; when off, each phase waits for a tap.
     var autoAdvance: Bool = true
+    /// Swiped right to pin: pinned activities sit at the top of the list with a pin after the title.
+    var pinned: Bool = false
 
     /// Every stage unrolled and joined. This is exactly what the runner plays.
     func timeline() -> [IntervalSegment] {
@@ -326,7 +328,12 @@ extension IntervalStage {
 }
 
 extension IntervalSequence {
-    private enum CodingKeys: String, CodingKey { case id, title, description, icon, color, imagePath, stages, autoAdvance }
+    /// Pinned activities first, each group keeping its own order.
+    static func pinnedFirst(_ list: [IntervalSequence]) -> [IntervalSequence] {
+        list.filter(\.pinned) + list.filter { !$0.pinned }
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, title, description, icon, color, imagePath, stages, autoAdvance, pinned }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
@@ -337,6 +344,7 @@ extension IntervalSequence {
         imagePath = try c.decodeIfPresent(String.self, forKey: .imagePath)
         stages = try c.decodeIfPresent([IntervalStage].self, forKey: .stages) ?? []
         autoAdvance = try c.decodeIfPresent(Bool.self, forKey: .autoAdvance) ?? true
+        pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
     }
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -345,6 +353,7 @@ extension IntervalSequence {
         try c.encodeIfPresent(color.map { Int32(bitPattern: $0) }, forKey: .color)
         try c.encodeIfPresent(imagePath, forKey: .imagePath)
         try c.encode(stages, forKey: .stages); try c.encode(autoAdvance, forKey: .autoAdvance)
+        try c.encode(pinned, forKey: .pinned)
     }
 }
 

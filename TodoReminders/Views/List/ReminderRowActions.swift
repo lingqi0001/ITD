@@ -610,6 +610,7 @@ struct ScrollSwipeRow<Content: View>: View {
     @State private var baseOffset: CGFloat = 0
     @State private var rowWidth: CGFloat = 340
     @State private var crossedFullSwipe = false
+    @Environment(\.isPixel) private var isPixel
 
     private var trailingRestingWidth: CGFloat { CGFloat(trailing.count) * 74 }
     private var leadingRestingWidth: CGFloat { 82 }
@@ -705,18 +706,47 @@ struct ScrollSwipeRow<Content: View>: View {
         .animation(.spring(response: 0.22, dampingFraction: 0.85), value: fullDelete)
     }
 
+    @ViewBuilder
     private func actionButton(_ item: ScrollSwipeAction, width: CGFloat, onTap: @escaping () -> Void) -> some View {
-        Button(action: onTap) {
-            ListPixelSwipeLabel(title: item.title, systemImage: item.systemImage)
-                .labelStyle(VerticalSwipeLabelStyle())
-                .foregroundStyle(.white)
-                .frame(width: max(width, 0)).frame(maxHeight: .infinity)
-                .background(item.tint)
+        let slot = max(width, 0)
+        if isPixel {
+            Button(action: onTap) {
+                ListPixelSwipeLabel(title: item.title, systemImage: item.systemImage)
+                    .labelStyle(VerticalSwipeLabelStyle())
+                    .foregroundStyle(.white)
+                    .frame(width: slot).frame(maxHeight: .infinity)
+                    .background(item.tint)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .clipped()
+        } else {
+            // iOS 26 swipe actions: separate round buttons that grow with the swipe and stretch into
+            // a capsule when the swipe goes far enough to trigger the action on release.
+            let room = max(slot - Self.swipeButtonGap, 0)
+            let diameter = min(Self.swipeButtonSize, room)
+            let stretched = room > Self.swipeButtonSize + 24
+            Button(action: onTap) {
+                ZStack {
+                    Capsule(style: .continuous)
+                        .fill(item.tint)
+                        .frame(width: stretched ? room : diameter, height: diameter)
+                    Image(systemName: item.systemImage)
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .opacity(diameter > 26 ? 1 : 0)
+                }
+                .frame(width: slot)
+                .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(item.title))
         }
-        .buttonStyle(.plain)
-        .clipped()
     }
+
+    private static let swipeButtonSize: CGFloat = 52
+    private static let swipeButtonGap: CGFloat = 10
 
     private func updateOffset(forTranslationX dx: CGFloat) {
         var raw = baseOffset + dx

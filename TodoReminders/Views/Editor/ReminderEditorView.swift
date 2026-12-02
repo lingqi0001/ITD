@@ -31,6 +31,7 @@ struct ReminderEditorView: View {
     /// Android calendar tap (`viewOnlyUntilEdit`): opens the main page read-only as "Edit Reminder";
     /// the trailing "Edit" button unlocks it and turns into the checkmark.
     let viewOnlyUntilEdit: Bool
+    let startOnDetails: Bool
 
     @EnvironmentObject private var store: ReminderStore
     @Environment(\.dismiss) private var dismiss
@@ -49,9 +50,10 @@ struct ReminderEditorView: View {
         ($0 as NSString).lastPathComponent.localizedCaseInsensitiveCompare(($1 as NSString).lastPathComponent) == .orderedAscending
     }
 
-    init(mode: Mode, viewOnlyUntilEdit: Bool = false) {
+    init(mode: Mode, viewOnlyUntilEdit: Bool = false, startOnDetails: Bool = false) {
         self.mode = mode
         self.viewOnlyUntilEdit = viewOnlyUntilEdit
+        self.startOnDetails = startOnDetails
         _locked = State(initialValue: viewOnlyUntilEdit)
         let initial: Reminder
         if case .new(_, let preset) = mode {
@@ -96,9 +98,8 @@ struct ReminderEditorView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if isNew || viewOnlyUntilEdit {
+                if isNew || (viewOnlyUntilEdit && !startOnDetails) {
                     mainBody
-                        .disabled(locked)
                 } else if isSubtask {
                     Form {
                         Section {
@@ -115,7 +116,8 @@ struct ReminderEditorView: View {
                     ReminderDetailsPage(draft: $draft, listId: $listId, showSchedule: true)
                 }
             }
-            .navigationTitle(isNew ? Text("New Reminder") : isSubtask ? Text("Subtask Details") : viewOnlyUntilEdit ? Text("Edit Reminder") : Text("Details"))
+            .disabled(locked)
+            .navigationTitle(isNew ? Text("New Reminder") : isSubtask ? Text("Subtask Details") : viewOnlyUntilEdit && !startOnDetails ? Text("Edit Reminder") : Text("Details"))
             .menusPixelPage()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1175,28 +1177,38 @@ private struct ReminderMessagingSection: View {
     }
 }
 
-/// "Add Image..." card with a thumbnail strip; picked photos are copied into app storage right away.
-private struct ReminderImagesSection: View {
+/// Photo picker and thumbnail strip for reminders and calendar events.
+struct ReminderImagesSection: View {
     @Binding var imageUris: [String]
+    let allowsEditing: Bool
+    let onImportingChanged: (Bool) -> Void
     @State private var selectedPhotos: [PhotosPickerItem] = []
     @State private var importing = false
     @State private var photoError = false
     @State private var previewImage: ImagePreview?
 
+    init(imageUris: Binding<[String]>, allowsEditing: Bool = true, onImportingChanged: @escaping (Bool) -> Void = { _ in }) {
+        self._imageUris = imageUris
+        self.allowsEditing = allowsEditing
+        self.onImportingChanged = onImportingChanged
+    }
+
     var body: some View {
         Section {
-            PhotosPicker(selection: $selectedPhotos, maxSelectionCount: 5, matching: .images) {
-                HStack(spacing: 12) {
-                    RowGlyph(systemImage: "photo")
-                    Text("Add Image...")
-                        .foregroundStyle(Color.primary)
-                    if importing {
-                        Spacer()
-                        ProgressView()
+            if allowsEditing {
+                PhotosPicker(selection: $selectedPhotos, maxSelectionCount: 5, matching: .images) {
+                    HStack(spacing: 12) {
+                        RowGlyph(systemImage: "photo")
+                        Text("Add Image...")
+                            .foregroundStyle(Color.primary)
+                        if importing {
+                            Spacer()
+                            ProgressView()
+                        }
                     }
                 }
+                .disabled(importing)
             }
-            .disabled(importing)
 
             if !imageUris.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -1212,6 +1224,7 @@ private struct ReminderImagesSection: View {
         .onChange(of: selectedPhotos) { _, items in
             guard !items.isEmpty else { return }
             importing = true
+            onImportingChanged(true)
             Task {
                 var failed = false
                 for item in items {
@@ -1224,6 +1237,7 @@ private struct ReminderImagesSection: View {
                 }
                 selectedPhotos = []
                 importing = false
+                onImportingChanged(false)
                 if failed { photoError = true }
             }
         }
@@ -1263,16 +1277,18 @@ private struct ReminderImagesSection: View {
             .onTapGesture { previewImage = image.map(ImagePreview.init) }
             .accessibilityLabel("Preview Photo")
 
-            Button {
-                withAnimation { imageUris.removeAll { $0 == uri } }
-            } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .symbolRenderingMode(.palette)
-                    .foregroundStyle(.white, .black.opacity(0.65))
+            if allowsEditing {
+                Button {
+                    withAnimation { imageUris.removeAll { $0 == uri } }
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, .black.opacity(0.65))
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Remove Photo")
+                .padding(4)
             }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Remove Photo")
-            .padding(4)
         }
     }
 }
