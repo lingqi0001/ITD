@@ -144,7 +144,7 @@ struct CalendarRootView: View {
                 }
         }
         .environment(\.openCalendarCountdown) { id in
-            pathBinding.wrappedValue.append(.countdown(id))
+            pathBinding.wrappedValue.append(.countdown(id: id))
         }
         .environment(\.zoomNamespace, zoom)
         .chromeDepth(.calendar, pathBinding.wrappedValue.count)

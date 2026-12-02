@@ -745,8 +745,8 @@ struct ScrollSwipeRow<Content: View>: View {
         }
     }
 
-    private static let swipeButtonSize: CGFloat = 52
-    private static let swipeButtonGap: CGFloat = 10
+    private static var swipeButtonSize: CGFloat { 52 }
+    private static var swipeButtonGap: CGFloat { 10 }
 
     private func updateOffset(forTranslationX dx: CGFloat) {
         var raw = baseOffset + dx
