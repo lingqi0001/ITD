@@ -162,6 +162,7 @@ final class ListRowReorder: NSObject, ObservableObject, UIDragInteractionDelegat
             CrossScreenDrag.shared.begin(payload: payload, reorder: self)
             CrossScreenDrag.shared.attachFloatingCard(floatingOverlay, grab: floatingGrab)
             CrossScreenDrag.shared.updatePoint(scroll.window.map { session.location(in: $0) })
+            CrossScreenDrag.shared.trackSession(session, in: scroll.window)
         }
         session.localContext = self
         let encoded = resolvedPayload?.encodedString ?? row.rowID

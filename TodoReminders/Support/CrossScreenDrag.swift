@@ -166,6 +166,38 @@ final class CrossScreenDrag: ObservableObject {
         floatingGrab = grab
     }
 
+    // The list drags draw their own floating card (the system preview is empty), so the card only
+    // moves when something calls `updatePoint`. Once another tab is shown, SwiftUI's own drop
+    // interaction on the hosting view claims the session before the window-level tracker, and no
+    // drop delegate reports the finger any more: the card froze until the user went back. Reading
+    // the session's location every frame keeps the card under the finger on every page.
+    private var trackedSession: UIDragSession?
+    private weak var trackedWindow: UIWindow?
+    private var displayLink: CADisplayLink?
+
+    func trackSession(_ session: UIDragSession, in window: UIWindow?) {
+        trackedSession = session
+        trackedWindow = window
+        guard displayLink == nil else { return }
+        let link = CADisplayLink(target: DisplayLinkTarget { [weak self] in
+            MainActor.assumeIsolated { self?.tickTrackedSession() }
+        }, selector: #selector(DisplayLinkTarget.tick))
+        link.add(to: .main, forMode: .common)
+        displayLink = link
+    }
+
+    private func tickTrackedSession() {
+        guard active != nil, let session = trackedSession, let window = trackedWindow else { return }
+        updatePoint(session.location(in: window))
+    }
+
+    private func stopTracking() {
+        displayLink?.invalidate()
+        displayLink = nil
+        trackedSession = nil
+        trackedWindow = nil
+    }
+
     func updatePoint(_ pointInWindow: CGPoint?) {
         windowPoint = pointInWindow
         if let pointInWindow, let card = floatingCard, card.superview != nil {
@@ -200,6 +232,7 @@ final class CrossScreenDrag: ObservableObject {
     }
 
     private func resetState() {
+        stopTracking()
         if active != nil { active = nil }
         windowPoint = nil
     }
@@ -222,6 +255,13 @@ final class CrossScreenDrag: ObservableObject {
             }
         }
     }
+}
+
+/// `CADisplayLink` retains its target; this small NSObject keeps the coordinator out of that cycle.
+private final class DisplayLinkTarget: NSObject {
+    let onTick: () -> Void
+    init(_ onTick: @escaping () -> Void) { self.onTick = onTick }
+    @objc func tick() { onTick() }
 }
 
 // MARK: - UIKit Drop Target & Window Tracking Bridges

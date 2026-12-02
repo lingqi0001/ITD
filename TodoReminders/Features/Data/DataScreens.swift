@@ -19,6 +19,7 @@ struct AppSyncSheet: View {
     @State private var authMode: AuthMode = .signIn
     @State private var busy = false
     @State private var showBackup = false
+    @State private var showLanSync = false
     @State private var message: String?
     @State private var diagnostic: SignInDiagnostic?
     @State private var showDiagnosticSheet = false
@@ -29,6 +30,11 @@ struct AppSyncSheet: View {
             Form {
                 accountSection
                 if cloud.session != nil { syncSection }
+                Section {
+                    Button { showLanSync = true } label: { Label("Local Network Sync", systemImage: "wifi") }
+                } footer: {
+                    Text("Sync directly with your other device on the same Wi-Fi, without the cloud.")
+                }
                 Section {
                     Button { showBackup = true } label: { Label("Backup & Restore", systemImage: "externaldrive") }
                 } footer: {
@@ -46,6 +52,7 @@ struct AppSyncSheet: View {
                 }
             }
             .sheet(isPresented: $showBackup) { BackupToolsView() }
+            .sheet(isPresented: $showLanSync) { LanSyncView() }
             .sheet(isPresented: $showDiagnosticSheet) {
                 if let diagnostic { AccountDiagnosticSheet(diagnostic: diagnostic) }
             }
@@ -99,6 +106,10 @@ struct AppSyncSheet: View {
                         else { SecureField("Confirm Password", text: $confirmPassword) }
                     }
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
+                }
+                if cloud.sessionExpired {
+                    Text("Your sign-in has expired. Sign in again to resume cloud sync.")
+                        .font(.footnote).foregroundStyle(.red)
                 }
                 if let message, diagnostic != nil {
                     VStack(alignment: .leading, spacing: 4) {

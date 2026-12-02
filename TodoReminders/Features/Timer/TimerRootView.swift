@@ -202,6 +202,19 @@ struct TimerRootView: View {
                     }
                     .tint(.primary)
                     .accessibilityLabel(Text("Search"))
+                    if addEnabled {
+                        Button {
+                            if store.mode == .interval {
+                                sequenceRequest = IntervalEditorRequest(sequence: .makeDefault(), isNew: true)
+                            } else {
+                                addPreset()
+                            }
+                        } label: {
+                            Image(systemName: "plus")
+                        }
+                        .tint(.primary)
+                        .accessibilityLabel(Text(store.mode == .interval ? "New Interval Timer" : "New Timer Shortcut"))
+                    }
                 }
                 #if compiler(>=6.2)
                 if #available(iOS 26.0, *) {
@@ -225,17 +238,6 @@ struct TimerRootView: View {
             }
             .environment(\.zoomNamespace, zoom)
             .sidebarToggleButton()
-            // Android: the timer "+" is monochrome like the countdown one.
-            .chromeAddAction(.timer, id: "timer", enabled: addEnabled, rootOnly: true,
-                             tint: dark ? .white : Color(argb: 0xFF1C1C1E),
-                             iconTint: dark ? .black : .white,
-                             label: store.mode == .interval ? "New Interval Timer" : "New Timer Shortcut") {
-                if store.mode == .interval {
-                    sequenceRequest = IntervalEditorRequest(sequence: .makeDefault(), isNew: true)
-                } else {
-                    addPreset()
-                }
-            }
         }
         .tint(palette.navTint)
         .preferredColorScheme(forcedScheme)

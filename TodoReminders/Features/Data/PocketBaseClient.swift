@@ -57,12 +57,13 @@ struct SignInDiagnostic: Identifiable, Equatable {
 }
 
 enum PocketBaseError: LocalizedError {
-    case invalidServer, http(Int, String), invalidResponse, expiredSession
+    case invalidServer, httpsRequired, http(Int, String), invalidResponse, expiredSession
     case diagnosed(message: String, diagnostic: SignInDiagnostic)
 
     var errorDescription: String? {
         switch self {
         case .invalidServer: return String(localized: "Enter a valid PocketBase server URL.")
+        case .httpsRequired: return String(localized: "This build only connects to HTTPS servers. Use an https:// address.")
         case .http(let code, let body): return "PocketBase HTTP \(code): \(body)"
         case .invalidResponse: return String(localized: "PocketBase returned an invalid response.")
         case .expiredSession: return String(localized: "Sign in again to continue.")
@@ -122,6 +123,11 @@ actor PocketBaseClient {
               (scheme == "https" || scheme == "http"), let host = url.host, !host.isEmpty,
               url.user == nil, url.query == nil, url.fragment == nil,
               url.path.isEmpty || url.path == "/" else { throw PocketBaseError.invalidServer }
+        #if !DEBUG
+        // Matches Android: plain HTTP is only for local testing in debug builds. Release builds have no
+        // ATS exception, so an http:// server would otherwise fail later with an opaque network error.
+        guard scheme == "https" else { throw PocketBaseError.httpsRequired }
+        #endif
         return trimmed
     }
 
@@ -131,7 +137,7 @@ actor PocketBaseClient {
             normalized = try Self.normalizeServer(server)
         } catch {
             throw PocketBaseError.diagnosed(
-                message: String(localized: "Enter a valid PocketBase server URL."),
+                message: error.localizedDescription,
                 diagnostic: SignInDiagnostic(
                     stage: "Server URL",
                     summary: "Invalid server URL",
@@ -168,7 +174,7 @@ actor PocketBaseClient {
             normalized = try Self.normalizeServer(server)
         } catch {
             throw PocketBaseError.diagnosed(
-                message: String(localized: "Enter a valid PocketBase server URL."),
+                message: error.localizedDescription,
                 diagnostic: SignInDiagnostic(
                     stage: "Server URL",
                     summary: "Invalid server URL",
@@ -221,6 +227,11 @@ actor PocketBaseClient {
                     details: "Server: \(server)\nStatus: \(code)\nResponse: \(body)"
                 )
             )
+        case .httpsRequired:
+            return .diagnosed(
+                message: String(localized: "This build only connects to HTTPS servers. Use an https:// address."),
+                diagnostic: SignInDiagnostic(stage: "Server URL", summary: "HTTPS required", details: "Server: \(server)")
+            )
         case .invalidServer:
             return .diagnosed(
                 message: String(localized: "Enter a valid PocketBase server URL."),
@@ -240,11 +251,21 @@ actor PocketBaseClient {
     }
 
     func refresh() async throws -> PocketBaseSession {
-        let response = try await raw(.POST, path: "/api/collections/users/auth-refresh", body: nil,
+        let response: Data
+        do {
+            response = try await raw(.POST, path: "/api/collections/users/auth-refresh", body: nil,
                                      token: active.token, server: active.server)
+        } catch PocketBaseError.http(let code, _) where [400, 401, 403, 404].contains(code) {
+            // The token is past its lifetime (PocketBase default: 7 days), revoked, or the user is gone.
+            // Only a fresh sign-in can recover, so surface that instead of a raw HTTP error.
+            throw PocketBaseError.expiredSession
+        }
         active = try decodeAuth(response, server: active.server, email: active.email)
         return active
     }
+
+    /// The session currently used for requests, including tokens refreshed after a 401/403 retry.
+    func currentSession() -> PocketBaseSession { active }
 
     func list(_ collection: String, filter: String? = nil) async throws -> [PocketBaseRecord] {
         var items: [PocketBaseRecord] = []

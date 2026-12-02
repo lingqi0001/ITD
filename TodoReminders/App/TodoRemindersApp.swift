@@ -11,6 +11,7 @@ struct TodoRemindersApp: App {
     @StateObject private var backupService: TodoBackupService
     @StateObject private var cloudSync: CloudSyncService
     @StateObject private var sharing = SharingService()
+    @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var notificationScheduler = NotificationScheduler.shared
     @State private var skinController = AppSkinController()
 
@@ -58,6 +59,13 @@ struct TodoRemindersApp: App {
                 .onReceive(timerStore.$presets.dropFirst()) { _ in cloudSync.localChanged() }
                 .onReceive(timerStore.$sequences.dropFirst()) { _ in cloudSync.localChanged() }
                 .onReceive(timerStore.logs.$entries.dropFirst()) { _ in cloudSync.localChanged() }
+                .onChange(of: scenePhase) { _, phase in
+                    switch phase {
+                    case .active: cloudSync.appBecameActive()
+                    case .background: cloudSync.appEnteredBackground()
+                    default: break
+                    }
+                }
                 .fullScreenCover(item: $notificationScheduler.activeUrgentAlarm) { alarm in
                     UrgentAlarmView(alarm: alarm)
                 }
