@@ -32,8 +32,11 @@ struct HomeView: View {
     @AppStorage(HomeCardAnchorStore.defaultsKey) private var cardAnchorsRaw = ""
     @AppStorage(HomeCardAnchorStore.hiddenKey) private var hiddenSmartRaw = ""
     @AppStorage(HomeWidgetStore.defaultsKey) private var widgetsRaw = ""
-    @EnvironmentObject private var countdownStore: CountdownStore
-    @EnvironmentObject private var timerStore: TimerStore
+    // Unobserved references: TimerStore republishes 60 times a second while a timer runs, and observing it here
+    // redrew the whole home page (grid, widgets, open widget gallery) on every frame. Home only calls actions on
+    // these stores; the widgets observe what they draw themselves.
+    @Environment(\.countdownStoreRef) private var countdownStore
+    @Environment(\.timerStoreRef) private var timerStore
     @Environment(\.appChrome) private var chrome
     @Namespace private var widgetZoom
     @State private var showWidgetGallery = false
@@ -47,8 +50,8 @@ struct HomeView: View {
     /// gesture is cancelled, so it can safely lock page scrolling.
     /// True from a card's hold until its touch ends (the UIKit surface always reports the end, even on cancel).
     @State private var cardHeld = false
-    /// True while the resize handle is being dragged; @GestureState resets itself even when the drag is cancelled.
-    @GestureState private var resizing = false
+    /// True while the resize handle is pressed (the UIKit handle always reports the end, even on cancel).
+    @State private var resizing = false
     @State private var pressStartedInAdjust = false
     @State private var resizeStart: HomeCardSize?
     @AppStorage("home.sidebarMode") private var sidebarMode = false
@@ -213,7 +216,7 @@ struct HomeView: View {
                 HomeWidgetGallerySheet(
                     onAdd: { addWidget($0) },
                     onAddEvent: { eventId in
-                        countdownStore.pinEvent(eventId)
+                        countdownStore?.pinEvent(eventId)
                         addWidget(homeEventCountdownWidgetId(eventId))
                     }
                 )
@@ -222,12 +225,12 @@ struct HomeView: View {
         .fullScreenCover(item: $previewPreset) { preset in
             TimerPresetPreview(
                 preset: preset,
-                palette: preset.paletteId.map { TimerPalettes.palette(id: $0) } ?? timerStore.palette,
+                palette: preset.paletteId.map { TimerPalettes.palette(id: $0) } ?? (timerStore?.palette ?? TimerPalettes.palette(id: nil)),
                 onStart: {
                     previewPreset = nil
                     var started = preset
                     started.startsImmediately = true
-                    timerStore.openPreset(started)
+                    timerStore?.openPreset(started)
                     chrome?.select(.timer)
                 },
                 onEdit: {
@@ -243,10 +246,9 @@ struct HomeView: View {
         .sheet(item: $presetEdit) { req in
             TimerPresetEditor(
                 original: req.preset, isNew: req.isNew,
-                onSave: { timerStore.savePreset($0) },
-                onDelete: { timerStore.deletePreset(req.preset) }
+                onSave: { timerStore?.savePreset($0) },
+                onDelete: { timerStore?.deletePreset(req.preset) }
             )
-            .environmentObject(timerStore)
         }
         .onReceive(NotificationCenter.default.publisher(for: .homeWidgetAdd)) { note in
             if adjust.active, let id = note.object as? String {
@@ -329,7 +331,8 @@ struct HomeView: View {
     /// Widgets on this device's home grid (per device, never synced).
     private var widgetIds: [String] { HomeWidgetStore.decode(widgetsRaw) }
 
-    static let cardSpring = Animation.spring(response: 0.36, dampingFraction: 0.84)
+    /// Android CardSpring / card size spring: stiffness 380, damping ratio ~0.84 (response = 2π/√380 ≈ 0.32 s).
+    static let cardSpring = Animation.spring(response: 0.32, dampingFraction: 0.84)
 
     /// Cards on the grid as saved: visible smart lists that are not hidden, then pinned lists, in stored order.
     private var committedGridIds: [String] {
@@ -407,11 +410,6 @@ struct HomeView: View {
             }
             .frame(maxWidth: .infinity, alignment: .topLeading)
             .coordinateSpace(name: "homeGrid")
-            // A cancelled gesture never calls onEnded: clean up from the self-resetting gesture states instead,
-            // so a card can never stay stuck "dragging" with page scrolling locked.
-            .onChange(of: resizing) { _, active in
-                if !active { resizeStart = nil }
-            }
             .background {
                 GeometryReader { geometry in
                     Color.clear
@@ -595,24 +593,31 @@ struct HomeView: View {
             .modifier(HomeCornerGlass())
             // 40pt touch target around the 24pt glyph, growing into the card (not past its corner).
             .padding([.top, .leading], 16)
-            .contentShape(Rectangle())
-            .highPriorityGesture(
-                DragGesture(minimumDistance: 0, coordinateSpace: .named("homeGrid"))
-                    .updating($resizing) { _, active, _ in active = true }
-                    .onChanged { value in
-                        let start = resizeStart ?? adjust.size(id)
-                        if resizeStart == nil { resizeStart = start }
-                        let fw = CGFloat(start.w) + value.translation.width / (unit + spacing)
-                        let fh = CGFloat(start.h) + value.translation.height / (rowH + spacing)
+            .overlay {
+                HomeResizeTouch(
+                    onStart: {
+                        resizeStart = adjust.size(id)
+                        resizing = true
+                    },
+                    onChange: { t in
+                        guard let start = resizeStart else { return }
+                        // Same rule as Android: start size + finger travel in cells, snapped to the nearest
+                        // supported footprint; crossing several cells in one drag steps through them.
+                        let fw = CGFloat(start.w) + t.width / (unit + spacing)
+                        let fh = CGFloat(start.h) + t.height / (rowH + spacing)
                         func distance(_ s: HomeCardSize) -> CGFloat { abs(CGFloat(s.w) - fw) + abs(CGFloat(s.h) - fh) }
                         guard let best = homeCardSupportedSizes(id).min(by: { distance($0) < distance($1) }) else { return }
                         if best != adjust.size(id) {
                             withAnimation(Self.cardSpring) { adjust.resize(id, to: best) }
                             HomeHaptics.tick()
                         }
+                    },
+                    onEnd: {
+                        resizeStart = nil
+                        resizing = false
                     }
-                    .onEnded { _ in resizeStart = nil }
-            )
+                )
+            }
             .accessibilityLabel(Text("Resize"))
     }
 
@@ -715,9 +720,9 @@ struct HomeView: View {
         case .agenda: chrome?.select(.calendar)
         case .course: chrome?.select(.courses)
         case .timerShortcut:
-            guard let preset = timerStore.presets.first(where: { $0.id == homeWidgetArg(id) }) else { return }
+            guard let preset = timerStore?.presets.first(where: { $0.id == homeWidgetArg(id) }) else { return }
             if preset.startsImmediately {
-                timerStore.openPreset(preset)
+                timerStore?.openPreset(preset)
                 chrome?.select(.timer)
             } else {
                 previewPreset = preset
@@ -1220,8 +1225,8 @@ struct HomeView: View {
                 .accessibilityLabel("Cancel")
         }
         ToolbarItem(placement: .confirmationAction) {
-            Button { commitAdjust() } label: { Image(systemName: "checkmark") }
-                .tint(Color(argb: 0xFF0A84FF))
+            Button { commitAdjust() } label: { Image(systemName: "checkmark").foregroundStyle(.white) }
+                .modifier(HomeDoneButtonStyle())
                 .accessibilityLabel("Done")
         }
     }
@@ -1239,9 +1244,9 @@ struct HomeView: View {
         }
         ToolbarItem(placement: .confirmationAction) {
             Button { withAnimation { isEditingLists = false } } label: {
-                Image(systemName: "checkmark")
+                Image(systemName: "checkmark").foregroundStyle(.white)
             }
-            .tint(Color(argb: 0xFF0A84FF))
+            .modifier(HomeDoneButtonStyle())
             .accessibilityLabel("Done")
         }
     }

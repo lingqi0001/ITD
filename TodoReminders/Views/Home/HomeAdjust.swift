@@ -282,3 +282,22 @@ enum HomeHaptics {
     static func tick() { UISelectionFeedbackGenerator().selectionChanged() }
     static func lift() { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
 }
+
+/// Toolbar Done ✓: white checkmark on a solid blue circle (Android's filled blue Done). Prominent glass on
+/// iOS 26, a prominent bordered circle before.
+struct HomeDoneButtonStyle: ViewModifier {
+    static let blue = Color(argb: 0xFF0A84FF)
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            content.buttonStyle(.glassProminent).tint(Self.blue)
+        } else {
+            content.buttonStyle(.borderedProminent).buttonBorderShape(.circle).tint(Self.blue)
+        }
+        #else
+        content.buttonStyle(.borderedProminent).buttonBorderShape(.circle).tint(Self.blue)
+        #endif
+    }
+}

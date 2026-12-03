@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import UIKit
 
 // Home widgets: non-list cards (countdown, agenda, course, timer…) on the same 4-column home grid as the
@@ -213,11 +214,15 @@ struct HomeWidgetDataProvider<Content: View>: View {
     @EnvironmentObject private var reminderStore: ReminderStore
     @EnvironmentObject private var countdownStore: CountdownStore
     @EnvironmentObject private var calendarStore: CalendarStore
-    @EnvironmentObject private var timerStore: TimerStore
+    // Not observed: TimerStore republishes every frame while a timer runs, which redrew the whole home grid (and
+    // the gallery) 60 times a second. Only the shortcut / interval lists matter here, followed via onReceive.
+    @Environment(\.timerStoreRef) private var timerStore
     @EnvironmentObject private var courseStore: CourseStore
     var addedIds: Set<String> = []
     @ViewBuilder let content: () -> Content
     @State private var cache = HomeWidgetImportedCache()
+    @State private var presets: [TimerPreset]?
+    @State private var sequences: [IntervalSequence]?
 
     var body: some View {
         // Imported rows depend on "now" only for the 180-day horizon; a minute tick is plenty.
@@ -235,12 +240,14 @@ struct HomeWidgetDataProvider<Content: View>: View {
                 calendars: calendarStore.calendars,
                 lists: reminderStore.lists,
                 courseBook: courseStore.book,
-                presets: timerStore.presets,
-                sequences: timerStore.sequences,
+                presets: presets ?? timerStore?.presets ?? [],
+                sequences: sequences ?? timerStore?.sequences ?? [],
                 addedIds: addedIds
             ))
         }
         .onReceive(countdownStore.objectWillChange) { _ in cache.stale = true }
+        .onReceive(timerStore?.$presets.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { presets = $0 }
+        .onReceive(timerStore?.$sequences.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { sequences = $0 }
     }
 }
 

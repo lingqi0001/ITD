@@ -89,3 +89,52 @@ struct HomeCardTouchSurface: UIViewRepresentable {
         }
     }
 }
+
+/// Resize handle touch (Android `detectDragGestures` on the handle). A zero-duration press recognizer takes the
+/// touch the moment the finger lands, so the page scroll view can never steal it mid-resize, and every press
+/// reports exactly one start and one end (also on cancel): each resize starts from the card's current size, so
+/// a card can be resized again and again, larger or smaller.
+struct HomeResizeTouch: UIViewRepresentable {
+    var onStart: () -> Void
+    /// Finger travel since the press began, in window points.
+    var onChange: (CGSize) -> Void
+    var onEnd: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .clear
+        let press = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.press(_:)))
+        press.minimumPressDuration = 0
+        press.allowableMovement = .greatestFiniteMagnitude
+        view.addGestureRecognizer(press)
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        context.coordinator.parent = self
+    }
+
+    final class Coordinator: NSObject {
+        var parent: HomeResizeTouch
+        private var start: CGPoint = .zero
+
+        init(_ parent: HomeResizeTouch) { self.parent = parent }
+
+        @objc func press(_ g: UILongPressGestureRecognizer) {
+            let p = g.location(in: g.view?.window)
+            switch g.state {
+            case .began:
+                start = p
+                parent.onStart()
+            case .changed:
+                parent.onChange(CGSize(width: p.x - start.x, height: p.y - start.y))
+            case .ended, .cancelled, .failed:
+                parent.onEnd()
+            default:
+                break
+            }
+        }
+    }
+}

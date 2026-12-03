@@ -276,7 +276,7 @@ private struct GalleryPreviewCard: View {
                                 .font(.system(size: 11, weight: .bold))
                                 .foregroundStyle(.white)
                                 .frame(width: 22, height: 22)
-                                .background(Circle().fill(Color.accentColor))
+                                .background(Circle().fill(HomeDoneButtonStyle.blue))
                                 .padding(6)
                         }
                     }
