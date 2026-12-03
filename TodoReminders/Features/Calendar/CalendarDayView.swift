@@ -298,24 +298,23 @@ struct CalendarReminderChip: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(ref.reminder.completed ? Text("Mark as incomplete") : Text("Mark as completed"))
-            if isPixel {
-                CalendarPixelLabel(ref.reminder.title,
-                                   color: ref.reminder.completed ? .secondary : .primary, fontSize: 15, fit: true)
-            } else {
-                Text(ref.reminder.title)
-                    .font(.footnote.weight(.medium))
-                    .strikethrough(ref.reminder.completed)
-                    .foregroundStyle(ref.reminder.completed ? .secondary : .primary)
-                    .lineLimit(1)
-            }
             if showsTime, let due = ref.reminder.dueAt {
-                if isPixel {
-                    CalendarPixelLabel(EventLabels.time(due), color: .secondary, fontSize: 11)
-                } else {
-                    Text(EventLabels.time(due))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                // The title comes first: the time only shows when both fit (its position already says it).
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        titleLabel(fit: false)
+                        if isPixel {
+                            CalendarPixelLabel(EventLabels.time(due), color: .secondary, fontSize: 11)
+                        } else {
+                            Text(EventLabels.time(due))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    titleLabel(fit: true)
                 }
+            } else {
+                titleLabel(fit: true)
             }
             Spacer(minLength: 0)
         }
@@ -324,6 +323,20 @@ struct CalendarReminderChip: View {
         .calendarChipBackground(color: color, opacity: 0.15)
         .contentShape(Rectangle())
         .onTapGesture { sheet = .viewReminder(id: ref.reminder.id) }
+    }
+
+    @ViewBuilder
+    private func titleLabel(fit: Bool) -> some View {
+        if isPixel {
+            CalendarPixelLabel(ref.reminder.title,
+                               color: ref.reminder.completed ? .secondary : .primary, fontSize: 15, fit: fit)
+        } else {
+            Text(ref.reminder.title)
+                .font(.footnote.weight(.medium))
+                .strikethrough(ref.reminder.completed)
+                .foregroundStyle(ref.reminder.completed ? .secondary : .primary)
+                .lineLimit(1)
+        }
     }
 }
 
@@ -354,7 +367,7 @@ struct CalendarTimedBlock: Identifiable {
         raw += reminders.compactMap { ref -> CalendarTimedBlock? in
             guard let due = ref.reminder.dueAt else { return nil }
             let start = min(max(minutes(due), 0), 1439)
-            return CalendarTimedBlock(id: "r:" + ref.id, occurrence: nil, reminder: ref, start: start, end: min(start + 30, 1440))
+            return CalendarTimedBlock(id: "r:" + ref.listId + ":" + ref.id, occurrence: nil, reminder: ref, start: start, end: min(start + 30, 1440))
         }
         raw += countdowns.compactMap { item -> CalendarTimedBlock? in
             guard let target = CountdownStore.occurrence(on: day, of: item) else { return nil }
@@ -631,7 +644,10 @@ private struct CalendarTimeline: View {
                     }
                 }
             } else {
-                blockText("\(minuteTime(block.start))  \(title)", size: 13, weight: .medium)
+                ViewThatFits(in: .horizontal) {
+                    blockText("\(minuteTime(block.start))  \(title)", size: 13, weight: .medium, fit: false)
+                    blockText(title, size: 13, weight: .medium)
+                }
             }
         }
         .padding(.horizontal, 8)
@@ -644,9 +660,9 @@ private struct CalendarTimeline: View {
     /// One line of block text: system text normally, bitmap text in the pixel skin (Android `CalendarPixelLabel`).
     @ViewBuilder
     private func blockText(_ string: String, size: CGFloat, weight: Font.Weight = .regular,
-                           secondary: Bool = false) -> some View {
+                           secondary: Bool = false, fit: Bool = true) -> some View {
         if isPixel {
-            CalendarPixelLabel(string, color: secondary ? .secondary : .primary, fontSize: size, fit: true)
+            CalendarPixelLabel(string, color: secondary ? .secondary : .primary, fontSize: size, fit: fit)
         } else if secondary {
             Text(string).font(.system(size: size, weight: weight)).foregroundStyle(.secondary).lineLimit(1)
         } else {

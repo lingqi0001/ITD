@@ -180,14 +180,30 @@ struct RootTabView: View {
     @State private var showTimerSkin = false
     @State private var courseRoute: CourseRoute?
     @State private var moreExpanded = false
-    /// System-bar mode only: the custom bar is standing in for the system bar while "More" is open.
+    /// System-bar mode only: the custom bar is standing in for the system bar, while "More" is open
+    /// or a drag that may switch tabs is in flight.
     @State private var moreOverlay = false
+    /// The current drag brought the custom bar up (it was not already standing in for "More").
+    @State private var dragOpenedOverlay = false
+    /// System-bar mode only: the system bar is hidden under the custom bar. It trails `moreOverlay`
+    /// on both edges (hidden after the custom bar is up, shown before it goes) so there is never a
+    /// frame with neither bar on screen.
+    @State private var systemBarCovered = false
+    /// System-bar mode only: the system bar's measured position and item layout, so the custom bar
+    /// covering it lands on exactly the same pixels.
+    @State private var nativeBar: NativeTabBarLayout?
+    /// The tab-bar overlay's frame in window coordinates (the space `nativeBar` is measured in).
+    @State private var barOverlayFrame: CGRect = .zero
     @State private var loadedTabs: Set<AppTab> = []
     @State private var isCrossDragging = false
+    /// A drag that may switch tabs is in flight. The custom bar is shown for it, because the system
+    /// bar's own drag hover selects through `selection`, which is held during a drag and snaps back.
+    @State private var tabDragging = false
     @State private var dragAnchorTab: AppTab?
     @ScaledMetric(relativeTo: .headline) private var moreHeaderHeight = GlassTabNavigation.defaultHeaderHeight
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.appSkin) private var skin
+    @Environment(\.layoutDirection) private var layoutDirection
 
     /// Android order: Reminders, Calendar, Countdown, Timer, Matrix, Courses.
     private var tabs: [AppTab] {
@@ -263,6 +279,37 @@ struct RootTabView: View {
             }
         }
         .background { CrossScreenRootWindowDropOverlay() }
+        .onReceive(CrossScreenDrag.shared.$active.map { $0?.canSwitchTabs == true }.removeDuplicates()) { dragging in
+            guard usesSystemTabBar else {
+                withAnimation(.easeInOut(duration: 0.22)) { tabDragging = dragging }
+                // Left system-bar mode mid-drag: clear the stand-in so it can't outlive the drag.
+                if !dragging { handBackSystemBar(after: .zero) }
+                return
+            }
+            if dragging {
+                dragOpenedOverlay = !moreOverlay
+                if bottomBarHidden || systemBarHidden(for: chrome.tab) {
+                    // No system bar on screen (a list page): the custom bar slides in over the page.
+                    withAnimation(.easeInOut(duration: 0.22)) {
+                        tabDragging = true
+                        moreOverlay = true
+                    }
+                } else {
+                    // The same swap as "More": the custom bar lands exactly on the system bar.
+                    tabDragging = true
+                    coverSystemBar()
+                }
+            } else {
+                // Over a list page this slides the custom bar back out with the page's hidden bar.
+                withAnimation(.easeInOut(duration: 0.22)) { tabDragging = false }
+                if !moreExpanded {
+                    handBackSystemBar(after: .zero)
+                } else if dragOpenedOverlay {
+                    // A "More" row opened by hovering belongs to the drag; fold it, then hand back.
+                    withAnimation(GlassTabNavigation.restingSpring) { moreExpanded = false }
+                }
+            }
+        }
         .onReceive(CrossScreenDrag.shared.$active.map { $0 != nil }.removeDuplicates()) { dragging in
             isCrossDragging = dragging
             if dragging {
@@ -284,18 +331,30 @@ struct RootTabView: View {
         .onChange(of: bottomBarHidden) { _, hidden in
             if hidden { moreExpanded = false }
         }
-        .onChange(of: sizeClass) { _, _ in moreExpanded = false }
-        .onChange(of: skin) { _, _ in moreExpanded = false }
+        // Leaving system-bar mode drops the stand-in too, or a later return would find the new
+        // system bar still covered.
+        .onChange(of: sizeClass) { _, _ in
+            moreExpanded = false
+            handBackSystemBar(after: .zero)
+        }
+        .onChange(of: skin) { _, _ in
+            moreExpanded = false
+            handBackSystemBar(after: .zero)
+        }
         .onChange(of: moreExpanded) { _, open in
-            guard !open, moreOverlay else { return }
-            // Hand back to the system bar once the second row has folded away.
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(450))
-                guard !moreExpanded else { return }
-                var swap = Transaction()
-                swap.disablesAnimations = true
-                withTransaction(swap) { moreOverlay = false }
+            guard moreOverlay else { return }
+            if open {
+                // Reopened from the custom bar while the hand-back below was in flight (system bar
+                // already shown again): cover it once more so it does not show through the panel.
+                if !systemBarCovered {
+                    var swap = Transaction()
+                    swap.disablesAnimations = true
+                    withTransaction(swap) { systemBarCovered = true }
+                }
+                return
             }
+            // Hand back to the system bar once the second row has folded away.
+            handBackSystemBar(after: .milliseconds(450))
         }
         .sheet(isPresented: $showTimerSkin) { TimerSkinSheet() }
         .sheet(item: $courseRoute) { route in
@@ -360,7 +419,7 @@ struct RootTabView: View {
                 ForEach(systemPrimaryTabs) { tab in
                     tabHostPage(tab)
                         .toolbar(systemBarHidden(for: chrome.tab) ? .hidden : .automatic, for: .tabBar)
-                        .background(SystemTabBarFade(hidden: moreOverlay, primaryTabs: systemPrimaryTabs, hasMore: !systemOverflow.isEmpty, onSelect: { chrome.select($0) }, onMore: openSystemMore))
+                        .background(SystemTabBarFade(hidden: systemBarCovered, toolbarHidden: systemBarHidden(for: chrome.tab), primaryTabs: systemPrimaryTabs, hasMore: !systemOverflow.isEmpty, onSelect: { chrome.select($0) }, onMore: openSystemMore, onMeasure: recordNativeBar))
                         .tabItem { Label(tab.title, systemImage: tab.symbol) }
                         .tag(RootTabTag.tab(tab))
                 }
@@ -386,7 +445,7 @@ struct RootTabView: View {
                         }
                     }
                     .toolbar(systemBarHidden(for: chrome.tab) ? .hidden : .automatic, for: .tabBar)
-                    .background(SystemTabBarFade(hidden: moreOverlay, primaryTabs: systemPrimaryTabs, hasMore: !systemOverflow.isEmpty, onSelect: { chrome.select($0) }, onMore: openSystemMore))
+                    .background(SystemTabBarFade(hidden: systemBarCovered, toolbarHidden: systemBarHidden(for: chrome.tab), primaryTabs: systemPrimaryTabs, hasMore: !systemOverflow.isEmpty, onSelect: { chrome.select($0) }, onMore: openSystemMore, onMeasure: recordNativeBar))
                     .tabItem { Label("More", systemImage: "ellipsis") }
                     .tag(RootTabTag.more)
                 }
@@ -414,7 +473,27 @@ struct RootTabView: View {
     }
 
     private func systemBarHidden(for tab: AppTab) -> Bool {
-        isIntervalPreview(tab) || (usesSystemTabBar && chrome.tab == tab && bottomBarHidden)
+        // A list page keeps the system bar hidden even while dragging: the custom bar floats over it,
+        // so the list does not shift under the finger.
+        isIntervalPreview(tab) || (usesSystemTabBar && chrome.tab == tab && (bottomBarHidden || onReminderDetail))
+    }
+
+    private func recordNativeBar(_ layout: NativeTabBarLayout) {
+        if nativeBar != layout { nativeBar = layout }
+    }
+
+    /// Padding that puts the custom glass bar where the system bar was measured (system-bar mode),
+    /// falling back to the built-in 21pt sides and safe-area bottom gap.
+    private func glassBarInsets(bottomGap: CGFloat) -> EdgeInsets {
+        let fallback = EdgeInsets(top: 0, leading: 21, bottom: bottomGap, trailing: 21)
+        guard usesSystemTabBar, let bar = nativeBar, barOverlayFrame.width > 0 else { return fallback }
+        let left = bar.minX - barOverlayFrame.minX
+        let right = barOverlayFrame.maxX - bar.maxX
+        let bottom = barOverlayFrame.maxY - bar.rowMidY - GlassTabNavigation.collapsedHeight / 2
+        // A stale or odd measurement (mid-rotation, bar off screen) must not throw the bar around.
+        guard left >= 0, right >= 0, abs(left - right) <= 24, (0...80).contains(bottom) else { return fallback }
+        let rtl = layoutDirection == .rightToLeft
+        return EdgeInsets(top: 0, leading: rtl ? right : left, bottom: bottom, trailing: rtl ? left : right)
     }
 
     private func openSystemMore() {
@@ -422,12 +501,36 @@ struct RootTabView: View {
             withAnimation(GlassTabNavigation.restingSpring) { moreExpanded = false }
             return
         }
-        // Swap without animation: the custom bar must appear exactly where the system bar was.
+        coverSystemBar {
+            withAnimation(GlassTabNavigation.restingSpring) { moreExpanded = true }
+        }
+    }
+
+    /// System-bar mode: brings the custom bar up exactly over the system bar (no animation: it
+    /// must land on the same pixels), then hides the system bar beneath it on the next turn, so
+    /// no frame shows neither bar.
+    private func coverSystemBar(then follow: (() -> Void)? = nil) {
         var swap = Transaction()
         swap.disablesAnimations = true
         withTransaction(swap) { moreOverlay = true }
         DispatchQueue.main.async {
-            withAnimation(GlassTabNavigation.restingSpring) { moreExpanded = true }
+            withTransaction(swap) { systemBarCovered = true }
+            follow?()
+        }
+    }
+
+    /// Hands back to the system bar once neither "More" nor a drag needs the custom bar: the system
+    /// bar is shown beneath first, and the custom bar on top is dropped a moment later.
+    private func handBackSystemBar(after delay: Duration) {
+        Task { @MainActor in
+            try? await Task.sleep(for: delay)
+            guard moreOverlay, !moreExpanded, !tabDragging else { return }
+            var swap = Transaction()
+            swap.disablesAnimations = true
+            withTransaction(swap) { systemBarCovered = false }
+            try? await Task.sleep(for: .milliseconds(80))
+            guard !moreExpanded, !tabDragging, !systemBarCovered else { return }
+            withTransaction(swap) { moreOverlay = false }
         }
     }
 
@@ -439,6 +542,7 @@ struct RootTabView: View {
                 let bottomGap = max(8, geometry.safeAreaInsets.bottom - 12)
                 Color.clear
                     .allowsHitTesting(false)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { barOverlayFrame = $0 }
                     .overlay(alignment: .bottom) {
                         if showsPixelTabBar {
                             PixelTabNavigation(tabs: tabs, selected: chrome.tab, moreExpanded: $moreExpanded,
@@ -450,9 +554,10 @@ struct RootTabView: View {
                             GlassTabNavigation(tabs: tabs, selected: chrome.tab, tint: chrome.navTint,
                                                moreExpanded: $moreExpanded, headerHeight: moreHeaderHeight,
                                                onSelect: { chrome.select($0) },
-                                               onEdit: { utility = .settings })
-                                .padding(.horizontal, 21)
-                                .padding(.bottom, bottomGap)
+                                               onEdit: { utility = .settings },
+                                               itemStyle: usesSystemTabBar ? nativeBar?.style : nil,
+                                               maxUnfoldedTabs: usesSystemTabBar ? 5 : 4)
+                                .padding(glassBarInsets(bottomGap: bottomGap))
                                 .transition(.move(edge: .bottom).combined(with: .opacity))
                         }
                     }
@@ -477,6 +582,8 @@ struct RootTabView: View {
     }
 
     private func tabBarReserve(for tab: AppTab) -> CGFloat {
+        // List pages reserve nothing, also while a drag brings the bar up over them.
+        if tab == .reminders && sizeClass == .compact && !chrome.isAtRoot(.reminders) { return 0 }
         if showsPixelTabBar {
             return PixelTabNavigation.height(expanded: tab == .timer && moreExpanded && tabs.count > 4) + 8
         }
@@ -488,11 +595,17 @@ struct RootTabView: View {
 
     /// Page transitions can hide the floating bottom bar without changing system toolbar visibility.
     private var bottomBarHidden: Bool {
+        (onReminderDetail && !tabDragging) ||
         (chrome.tab == .countdown && !chrome.isAtRoot(.countdown)) ||
         isIntervalPreview(chrome.tab) ||
         !(chrome.suppressed[chrome.tab] ?? []).isDisjoint(with: [
             "timer-fullscreen", "home-search", "calendar-search", "countdown-search", "timer-search", "countdown-preview", "utility-page"
         ])
+    }
+
+    /// A pushed page of the Reminders tab on a compact screen: no bottom bar unless dragging.
+    private var onReminderDetail: Bool {
+        sizeClass == .compact && chrome.tab == .reminders && !chrome.isAtRoot(.reminders)
     }
 
     private func isIntervalPreview(_ tab: AppTab) -> Bool {
@@ -526,14 +639,21 @@ enum RootTabTag: Hashable {
     case more
 }
 
-/// Fades the system tab bar out while the custom bar covers it. Alpha (rather than hiding the
-/// toolbar) keeps the bar's safe-area space, so the page underneath does not jump.
+/// Hides the system tab bar while the custom bar covers it. Hiding the UITabBar view (rather than
+/// the SwiftUI toolbar) keeps the bar's safe-area space, so the page underneath does not jump.
+/// Never fade it with `alpha`: Liquid Glass does not render correctly under partial or zero alpha,
+/// and coming back from it left the glass/lens stale (an item missing, the selection smeared).
 private struct SystemTabBarFade: UIViewControllerRepresentable {
     let hidden: Bool
+    /// SwiftUI's own `.toolbar(.hidden, for: .tabBar)` for the current page. That also hides the
+    /// UITabBar, so the cover must never unhide a bar SwiftUI wants hidden.
+    let toolbarHidden: Bool
     let primaryTabs: [AppTab]
     let hasMore: Bool
     let onSelect: @MainActor (AppTab) -> Void
     let onMore: @MainActor () -> Void
+    /// Reports the system bar's position and item layout whenever it can be read cleanly.
+    let onMeasure: @MainActor (NativeTabBarLayout) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
@@ -546,21 +666,35 @@ private struct SystemTabBarFade: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIViewController, context: Context) {
         context.coordinator.parent = self
         let hidden = hidden
+        let toolbarHidden = toolbarHidden
         // The tab bar controller is only reachable once this child is attached.
         DispatchQueue.main.async {
             guard let tabBarController = controller.tabBarController else { return }
             let tabBar = tabBarController.tabBar
+            context.coordinator.controller = tabBarController
             context.coordinator.interceptMore(in: tabBarController)
             context.coordinator.attach(to: tabBar)
-            let wasHidden = tabBar.alpha < 0.5
-            tabBar.alpha = hidden ? 0 : 1
-            if wasHidden && !hidden { context.coordinator.resetItemStates(in: tabBar) }
+            // Every tab page hosts one of these, so who hid the bar is recorded on the bar itself.
+            // Only a bar this cover hid is ever unhidden, and only once SwiftUI wants it shown;
+            // otherwise each refresh would undo SwiftUI's own hiding.
+            if hidden {
+                if !tabBar.isHidden { tabBar.isHidden = true }
+                CoveredFlag.set(true, on: tabBar)
+            } else if CoveredFlag.get(tabBar), !toolbarHidden {
+                CoveredFlag.set(false, on: tabBar)
+                if tabBar.isHidden {
+                    tabBar.isHidden = false
+                    context.coordinator.resetItemStates(in: tabBar)
+                }
+            }
+            if !hidden, !toolbarHidden { context.coordinator.reportLayout(of: tabBar) }
         }
     }
 
     @MainActor
     final class Coordinator: NSObject, UIDropInteractionDelegate {
         var parent: SystemTabBarFade
+        weak var controller: UITabBarController?
         private weak var attachedTabBar: UITabBar?
         private var interaction: UIDropInteraction?
         private var hoveredSlot: Int?
@@ -577,37 +711,27 @@ private struct SystemTabBarFade: UIViewControllerRepresentable {
             let hasMore = parent.hasMore
             let moreIndex = parent.primaryTabs.count
             let onMore = parent.onMore
-            let handler: @MainActor (Int) -> Bool = { [weak controller] index in
+            let handler: @MainActor (Int) -> Bool = { index in
                 guard hasMore, index == moreIndex else { return false }
-                controller?.tabBar.alpha = 0
                 onMore()
                 return true
             }
             MoreTabDelegateProxy.install(on: controller, handleMore: handler)
         }
 
-        /// Clears any press/highlight/magnification state an item was left in while the bar was
-        /// hidden, the same reset a tap on the item performs.
+        /// Clears a press highlight an item was left in while the bar was hidden. Only the
+        /// controls' highlight is touched: stripping layer animations or transforms across the
+        /// bar also froze the system's glass lens and item transitions mid-flight.
         func resetItemStates(in tabBar: UITabBar) {
-            func resetControlTree(_ view: UIView) {
-                view.layer.removeAllAnimations()
-                if view.transform != .identity { view.transform = .identity }
-                view.subviews.forEach(resetControlTree)
-            }
             func clear(_ view: UIView) {
-                view.layer.removeAllAnimations()
                 if let control = view as? UIControl {
                     if control.isHighlighted { control.isHighlighted = false }
-                    resetControlTree(control)
                     return
                 }
                 view.subviews.forEach(clear)
             }
-            UIView.performWithoutAnimation {
-                clear(tabBar)
-                tabBar.setNeedsLayout()
-                tabBar.layoutIfNeeded()
-            }
+            clear(tabBar)
+            tabBar.setNeedsLayout()
         }
 
         func attach(to tabBar: UITabBar) {
@@ -635,22 +759,140 @@ private struct SystemTabBarFade: UIViewControllerRepresentable {
                 return control
             }()
             let totalSlots = parent.primaryTabs.count + 1
-            let slotWidth = tabBar.bounds.width / CGFloat(totalSlots)
             let isRTL = tabBar.effectiveUserInterfaceLayoutDirection == .rightToLeft
-            interceptor.frame = CGRect(
-                x: isRTL ? 0 : tabBar.bounds.width - slotWidth,
-                y: 0,
-                width: slotWidth,
-                height: tabBar.bounds.height
-            )
+            if let item = moreItemFrame(in: tabBar, slots: totalSlots, rtl: isRTL) {
+                // Cover the real "…" button. The iOS 26 bar floats inset from its bounds, so an
+                // even split of the bounds can leave part of "…" uncovered, and a touch there
+                // still slides the system lens.
+                interceptor.frame = CGRect(x: item.minX, y: 0, width: item.width, height: tabBar.bounds.height)
+            } else {
+                let slotWidth = tabBar.bounds.width / CGFloat(totalSlots)
+                interceptor.frame = CGRect(
+                    x: isRTL ? 0 : tabBar.bounds.width - slotWidth,
+                    y: 0,
+                    width: slotWidth,
+                    height: tabBar.bounds.height
+                )
+            }
             interceptor.isHidden = false
-            let onMore = parent.onMore
-            interceptor.onTap = { [weak tabBar] in
-                tabBar?.alpha = 0
-                onMore()
+            interceptor.onTap = { [weak self, weak tabBar] in
+                guard let self else { return }
+                // Measure right before the swap, so the custom bar covers the bar as it is now.
+                if let tabBar { self.reportLayout(of: tabBar) }
+                self.parent.onMore()
             }
             tabBar.bringSubviewToFront(interceptor)
         }
+
+        /// The system "…" item's frame in bar coordinates. Nil when the item views can't be
+        /// matched to the slot count.
+        private func moreItemFrame(in tabBar: UITabBar, slots: Int, rtl: Bool) -> CGRect? {
+            let items = itemControls(in: tabBar)
+            guard items.count == slots, let more = rtl ? items.first : items.last else { return nil }
+            return more.convert(more.bounds, to: tabBar)
+        }
+
+        /// The bar's item buttons, left to right. The bar can draw an item twice (plain and inside
+        /// the selection lens); copies at the same spot count once.
+        private func itemControls(in tabBar: UITabBar) -> [UIControl] {
+            var found: [(control: UIControl, midX: CGFloat)] = []
+            func collect(_ view: UIView) {
+                if view is MoreTapInterceptor || view.isHidden || view.alpha < 0.01 { return }
+                if let control = view as? UIControl, control.bounds.width > 0 {
+                    let midX = control.convert(control.bounds, to: tabBar).midX
+                    if !found.contains(where: { abs($0.midX - midX) < 2 }) { found.append((control, midX)) }
+                    return
+                }
+                view.subviews.forEach(collect)
+            }
+            tabBar.subviews.forEach(collect)
+            return found.sorted { $0.midX < $1.midX }.map { $0.control }
+        }
+
+        func reportLayout(of tabBar: UITabBar) {
+            if let layout = measureLayout(of: tabBar) { parent.onMeasure(layout) }
+        }
+
+        /// Reads the system bar's position and item layout in window coordinates. Nil unless the bar
+        /// is on screen, settled, and its items match the expected slots.
+        private func measureLayout(of tabBar: UITabBar) -> NativeTabBarLayout? {
+            guard let window = tabBar.window, !tabBar.isHidden, tabBar.alpha > 0.01,
+                  tabBar.layer.animationKeys()?.isEmpty ?? true else { return nil }
+            let slots = parent.primaryTabs.count + (parent.hasMore ? 1 : 0)
+            let items = itemControls(in: tabBar)
+            guard slots > 1, items.count == slots,
+                  items.allSatisfy({ $0.transform == .identity && ($0.layer.animationKeys()?.isEmpty ?? true) })
+            else { return nil }
+            let frames = items.map { $0.convert($0.bounds, to: nil) }
+            guard let first = frames.first, let last = frames.last,
+                  let span = GlassTabNavigation.platterSpan(firstCenter: first.midX, lastCenter: last.midX,
+                                                            slotCount: slots),
+                  span.minX >= -1, span.maxX <= window.bounds.width + 1 else { return nil }
+            let rowMidY = frames.reduce(CGFloat(0)) { $0 + $1.midY } / CGFloat(frames.count)
+            // Tab order: the bar lays items out right to left in RTL.
+            let rtl = tabBar.effectiveUserInterfaceLayoutDirection == .rightToLeft
+            let ordered: [(control: UIControl, frame: CGRect)] = zip(items, frames).map { (control: $0.0, frame: $0.1) }
+            return NativeTabBarLayout(minX: Self.snap(span.minX), maxX: Self.snap(span.maxX),
+                                      rowMidY: Self.snap(rowMidY),
+                                      style: itemStyle(rtl ? Array(ordered.reversed()) : ordered))
+        }
+
+        private func itemStyle(_ items: [(control: UIControl, frame: CGRect)]) -> GlassTabItemStyle? {
+            let selected = controller?.selectedIndex ?? -1
+            var iconOffsets: [CGFloat] = []
+            var labelOffsets: [CGFloat] = []
+            var font: UIFont?
+            var selectedFont: UIFont?
+            for (index, item) in items.enumerated() {
+                guard let image = Self.firstDescendant(of: item.control, UIImageView.self, where: { $0.image != nil }),
+                      let label = Self.firstDescendant(of: item.control, UILabel.self, where: { !($0.text ?? "").isEmpty })
+                else { return nil }
+                let iconOffset = image.convert(image.bounds, to: nil).midY - item.frame.midY
+                let labelOffset = label.convert(label.bounds, to: nil).midY - item.frame.midY
+                guard abs(iconOffset) < 30, abs(labelOffset) < 30 else { return nil }
+                iconOffsets.append(Self.snap(iconOffset))
+                labelOffsets.append(Self.snap(labelOffset))
+                if index == selected {
+                    if selectedFont == nil { selectedFont = label.font }
+                } else if font == nil {
+                    font = label.font
+                }
+            }
+            guard let font, (8...16).contains(font.pointSize) else { return nil }
+            let symbols = parent.primaryTabs.map(\.symbol) + (parent.hasMore ? ["ellipsis"] : [])
+            return GlassTabItemStyle(iconPointSize: iconPointSize(item: items.last?.control, symbol: symbols.last),
+                                     iconOffsets: iconOffsets, labelOffsets: labelOffsets,
+                                     font: font, selectedFont: selectedFont ?? font)
+        }
+
+        /// Scales the custom bar's 18pt symbol to the system one, compared on the trailing item
+        /// ("…" when present), drawn the way the custom bar draws it (fill variant if one exists).
+        private func iconPointSize(item: UIControl?, symbol: String?) -> CGFloat {
+            let base: CGFloat = 18
+            let configuration = UIImage.SymbolConfiguration(pointSize: base, weight: .medium, scale: .large)
+            guard let item, let symbol,
+                  let imageView = Self.firstDescendant(of: item, UIImageView.self, where: { $0.image != nil }),
+                  let image = imageView.image,
+                  let reference = UIImage(systemName: symbol + ".fill", withConfiguration: configuration)
+                      ?? UIImage(systemName: symbol, withConfiguration: configuration)
+            else { return base }
+            let shown = imageView.preferredSymbolConfiguration.flatMap { image.applyingSymbolConfiguration($0) } ?? image
+            guard reference.size.width > 0, shown.size.width > 0 else { return base }
+            let ratio = shown.size.width / reference.size.width
+            return (0.75...1.35).contains(ratio) ? Self.snap(base * ratio) : base
+        }
+
+        private static func firstDescendant<T: UIView>(of view: UIView, _ type: T.Type,
+                                                       where match: (T) -> Bool) -> T? {
+            for subview in view.subviews where !subview.isHidden && subview.alpha > 0.01 {
+                if let hit = subview as? T, match(hit) { return hit }
+                if let hit = firstDescendant(of: subview, type, where: match) { return hit }
+            }
+            return nil
+        }
+
+        /// Half-point rounding keeps repeated measurements identical, so state settles.
+        private static func snap(_ value: CGFloat) -> CGFloat { (value * 2).rounded() / 2 }
 
         func dropInteraction(_ interaction: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
             CrossScreenDrag.shared.active?.canSwitchTabs == true
@@ -693,6 +935,19 @@ private struct SystemTabBarFade: UIViewControllerRepresentable {
             hoverTask?.cancel()
             hoverTask = nil
         }
+    }
+}
+
+/// Marks a UITabBar as hidden by SystemTabBarFade (shared by all its instances).
+private enum CoveredFlag {
+    private static var key: UInt8 = 0
+
+    static func get(_ tabBar: UITabBar) -> Bool {
+        (objc_getAssociatedObject(tabBar, &key) as? Bool) ?? false
+    }
+
+    static func set(_ value: Bool, on tabBar: UITabBar) {
+        objc_setAssociatedObject(tabBar, &key, value, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     }
 }
 
@@ -750,14 +1005,24 @@ private final class MoreTabDelegateProxy: NSObject, UITabBarControllerDelegate {
     }
 }
 
-private final class MoreTapInterceptor: UIControl {
+private final class MoreTapInterceptor: UIControl, UIGestureRecognizerDelegate {
     var onTap: (() -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         isAccessibilityElement = false
         backgroundColor = .clear
-        addTarget(self, action: #selector(handleTap), for: .touchUpInside)
+        // UITabBar's own lens gesture sits on the bar, an ancestor, so it still sees touches that
+        // land here and would slide the system lens to "…" while the custom bar slides its own
+        // (the lens moved twice). This press recognizer begins on touch-down and makes every other
+        // recognizer on that touch wait for it to fail, which it never does, so the system bar
+        // stays put and only the custom bar's lens travels.
+        let press = UILongPressGestureRecognizer(target: self, action: #selector(handlePress(_:)))
+        press.minimumPressDuration = 0
+        press.allowableMovement = .greatestFiniteMagnitude
+        press.cancelsTouchesInView = false
+        press.delegate = self
+        addGestureRecognizer(press)
     }
 
     @available(*, unavailable)
@@ -768,7 +1033,18 @@ private final class MoreTapInterceptor: UIControl {
         return super.hitTest(point, with: event)
     }
 
-    @objc private func handleTap() {
-        onTap?()
+    @objc private func handlePress(_ recognizer: UILongPressGestureRecognizer) {
+        // Open on touch-down, like a system tab item, so the custom bar takes over at once.
+        if recognizer.state == .began { onTap?() }
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        otherGestureRecognizer.view !== self
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        false
     }
 }

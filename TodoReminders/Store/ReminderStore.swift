@@ -935,7 +935,7 @@ final class ReminderStore: ObservableObject {
     /// Synchronous, throwing variant used by transactional backup and cloud commits.
     @discardableResult
     func applyThrowing(_ snapshot: TodoDataSnapshot) throws -> UInt64 {
-        lists = snapshot.lists
+        lists = Self.uniquingReminderIds(snapshot.lists)
         recentlyDeleted = snapshot.recentlyDeleted.filter { $0.deletedAt > Date().addingTimeInterval(-30 * 24 * 60 * 60) }
         templates = snapshot.templates
         groceryPreferences = snapshot.groceryPreferences
@@ -982,11 +982,38 @@ final class ReminderStore: ObservableObject {
         var mergeMap: [ImportMergeMapEntry]? = nil
     }
 
+    /// Reminder ids must be unique across lists: views and edits address a reminder by id alone.
+    /// An identical copy in the same list is dropped; any other clash keeps both under a new,
+    /// deterministic id, so nothing the user wrote is lost.
+    private static func uniquingReminderIds(_ source: [ReminderList]) -> [ReminderList] {
+        var taken = Set(source.flatMap(\.reminders).map(\.id))
+        var seen = Set<String>()
+        return source.map { list in
+            var list = list
+            var kept: [Reminder] = []
+            for reminder in list.reminders {
+                if seen.insert(reminder.id).inserted {
+                    kept.append(reminder)
+                } else if !kept.contains(reminder) {
+                    var copy = reminder
+                    var n = 2
+                    while taken.contains("\(reminder.id)-\(n)") { n += 1 }
+                    copy.id = "\(reminder.id)-\(n)"
+                    taken.insert(copy.id)
+                    seen.insert(copy.id)
+                    kept.append(copy)
+                }
+            }
+            list.reminders = kept
+            return list
+        }
+    }
+
     private func load() {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .millisecondsSince1970
         if let data = try? Data(contentsOf: fileURL), let payload = try? decoder.decode(Payload.self, from: data) {
-            lists = payload.lists
+            lists = Self.uniquingReminderIds(payload.lists)
             let cutoff = Date().addingTimeInterval(-30 * 24 * 60 * 60)
             recentlyDeleted = (payload.recentlyDeleted ?? []).filter { $0.deletedAt > cutoff }
             templates = payload.templates ?? []

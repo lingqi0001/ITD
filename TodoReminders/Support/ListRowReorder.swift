@@ -212,6 +212,39 @@ final class ListRowReorder: NSObject, ObservableObject, UIDragInteractionDelegat
         )
     }
 
+    /// Released where nothing takes the row: put the floating card away at once. Left to
+    /// `didEndWith`, it froze for the system's cancel animation and then vanished.
+    func dragInteraction(_ interaction: UIDragInteraction, session: UIDragSession, willEndWith operation: UIDropOperation) {
+        guard operation == .cancel || operation == .forbidden, let card = floatingOverlay else { return }
+        if CrossScreenDrag.shared.activeReorder === self {
+            CrossScreenDrag.shared.attachFloatingCard(nil, grab: .zero)
+        }
+        floatingOverlay = nil
+        let snapshot = floatingSnapshot
+        floatingSnapshot = nil
+        // Fly home only if the source page is still on screen; from another tab, shrink away.
+        var view: UIView? = scrollView
+        var visible = view?.window != nil
+        while let current = view, visible {
+            visible = !current.isHidden && current.alpha > 0.01
+            view = current.superview
+        }
+        let home = floatingOrigin
+        UIView.animate(withDuration: 0.24, delay: 0, usingSpringWithDamping: 0.86, initialSpringVelocity: 0) {
+            snapshot?.transform = .identity
+            card.layer.shadowOpacity = 0
+            if visible {
+                card.transform = .identity
+                card.center = CGPoint(x: home.midX, y: home.midY)
+            } else {
+                card.transform = CGAffineTransform(scaleX: 0.65, y: 0.65)
+                card.alpha = 0
+            }
+        } completion: { _ in
+            card.removeFromSuperview()
+        }
+    }
+
     func dragInteraction(_ interaction: UIDragInteraction, session: UIDragSession, didEndWith operation: UIDropOperation) {
         if CrossScreenDrag.shared.activeReorder === self {
             CrossScreenDrag.shared.end()

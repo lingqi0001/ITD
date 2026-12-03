@@ -582,6 +582,34 @@ private struct VerticalSwipeLabelStyle: LabelStyle {
     }
 }
 
+private let scrollSwipeGap: CGFloat = 8
+
+/// 0 → 1 as the swipe distance moves through `start...end`.
+private func swipeRevealProgress(_ distance: CGFloat, start: CGFloat, end: CGFloat) -> CGFloat {
+    min(max((distance - start) / max(end - start, 1), 0), 1)
+}
+
+/// iOS 26 swipe button shape by row height: a wide capsule on a single-line row, a circle on a
+/// taller one, and a circle with its title underneath on a tall row.
+private struct SwipeButtonMetrics {
+    let width: CGFloat
+    let height: CGFloat
+    let showsTitle: Bool
+    let iconSize: CGFloat
+
+    init(rowHeight: CGFloat) {
+        if rowHeight < 56 {
+            let h = min(max(rowHeight - 12, 30), 40)
+            width = (h * 1.4).rounded(); height = h; showsTitle = false; iconSize = 16
+        } else if rowHeight <= 88 {
+            let d = min(max(rowHeight - 16, 40), 52)
+            width = d; height = d; showsTitle = false; iconSize = 19
+        } else {
+            width = 48; height = 48; showsTitle = true; iconSize = 19
+        }
+    }
+}
+
 struct ScrollSwipeRow<Content: View>: View {
     let rowId: String
     @Binding var activeId: String?
@@ -609,11 +637,16 @@ struct ScrollSwipeRow<Content: View>: View {
     @State private var offset: CGFloat = 0
     @State private var baseOffset: CGFloat = 0
     @State private var rowWidth: CGFloat = 340
+    @State private var rowHeight: CGFloat = 44
     @State private var crossedFullSwipe = false
     @Environment(\.isPixel) private var isPixel
 
-    private var trailingRestingWidth: CGFloat { CGFloat(trailing.count) * 74 }
-    private var leadingRestingWidth: CGFloat { 82 }
+    private var metrics: SwipeButtonMetrics { SwipeButtonMetrics(rowHeight: rowHeight) }
+    private var trailingRestingWidth: CGFloat {
+        isPixel ? CGFloat(trailing.count) * 74
+            : CGFloat(trailing.count) * (metrics.width + scrollSwipeGap) + scrollSwipeGap
+    }
+    private var leadingRestingWidth: CGFloat { isPixel ? 82 : metrics.width + scrollSwipeGap * 2 }
     private var leadingFullThreshold: CGFloat { max(rowWidth * 0.45, 132) }
     private var trailingFullThreshold: CGFloat { max(rowWidth * 0.58, trailingRestingWidth + 48) }
     private var hasFullDestructive: Bool {
@@ -625,19 +658,30 @@ struct ScrollSwipeRow<Content: View>: View {
 
     var body: some View {
         ZStack {
-            if let leading, offset > 0.5 {
-                HStack(spacing: 0) {
-                    actionButton(leading, width: offset) {
-                        triggerAndClose(leading.action)
+            if isPixel {
+                if let leading, offset > 0.5 {
+                    HStack(spacing: 0) {
+                        actionButton(leading, width: offset) {
+                            triggerAndClose(leading.action)
+                        }
+                        Spacer(minLength: 0)
                     }
-                    Spacer(minLength: 0)
                 }
-            }
 
-            if !trailing.isEmpty, offset < -0.5 {
-                HStack(spacing: 0) {
-                    Spacer(minLength: 0)
-                    trailingStrip(totalWidth: -offset)
+                if !trailing.isEmpty, offset < -0.5 {
+                    HStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        trailingStrip(totalWidth: -offset)
+                    }
+                }
+            } else {
+                if let leading, offset > 0.5 {
+                    liquidLeading(leading, distance: offset)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if !trailing.isEmpty, offset < -0.5 {
+                    liquidTrailing(distance: -offset)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
 
@@ -658,8 +702,9 @@ struct ScrollSwipeRow<Content: View>: View {
                 dragDisabled: dragDisabled,
                 canSwipeRight: leading != nil || offset < 0,
                 canSwipeLeft: !trailing.isEmpty || offset > 0,
-                onBegan: { width in
-                    if width > 1 { rowWidth = width }
+                onBegan: { size in
+                    if size.width > 1 { rowWidth = size.width }
+                    if size.height > 1 { rowHeight = size.height }
                     baseOffset = offset
                     crossedFullSwipe = false
                     if activeId != rowId { activeId = rowId }
@@ -706,47 +751,107 @@ struct ScrollSwipeRow<Content: View>: View {
         .animation(.spring(response: 0.22, dampingFraction: 0.85), value: fullDelete)
     }
 
-    @ViewBuilder
+    /// Pixel skin: full-height bevel-free tiles that share the revealed width.
     private func actionButton(_ item: ScrollSwipeAction, width: CGFloat, onTap: @escaping () -> Void) -> some View {
-        let slot = max(width, 0)
-        if isPixel {
-            Button(action: onTap) {
-                ListPixelSwipeLabel(title: item.title, systemImage: item.systemImage)
-                    .labelStyle(VerticalSwipeLabelStyle())
-                    .foregroundStyle(.white)
-                    .frame(width: slot).frame(maxHeight: .infinity)
-                    .background(item.tint)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .clipped()
-        } else {
-            // iOS 26 swipe actions: separate round buttons that grow with the swipe and stretch into
-            // a capsule when the swipe goes far enough to trigger the action on release.
-            let room = max(slot - Self.swipeButtonGap, 0)
-            let diameter = min(Self.swipeButtonSize, room)
-            let stretched = room > Self.swipeButtonSize + 24
-            Button(action: onTap) {
-                ZStack {
-                    Capsule(style: .continuous)
-                        .fill(item.tint)
-                        .frame(width: stretched ? room : diameter, height: diameter)
-                    Image(systemName: item.systemImage)
-                        .font(.system(size: 19, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .opacity(diameter > 26 ? 1 : 0)
-                }
-                .frame(width: slot)
-                .frame(maxHeight: .infinity)
+        Button(action: onTap) {
+            ListPixelSwipeLabel(title: item.title, systemImage: item.systemImage)
+                .labelStyle(VerticalSwipeLabelStyle())
+                .foregroundStyle(.white)
+                .frame(width: max(width, 0)).frame(maxHeight: .infinity)
+                .background(item.tint)
                 .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text(item.title))
         }
+        .buttonStyle(.plain)
+        .clipped()
     }
 
-    private static var swipeButtonSize: CGFloat { 52 }
-    private static var swipeButtonGap: CGFloat { 10 }
+    // MARK: iOS 26 swipe actions
+
+    /// iOS 26 / Android `SwipeableListRow`: buttons sit at fixed slots from the trailing edge and are
+    /// uncovered by the sliding row; each grows in turn (edge button first) with a small pop, the edge
+    /// button stretches past the resting width, and past the full-swipe point the others give way
+    /// while the destructive one fills the space with its icon riding the leading edge.
+    private func liquidTrailing(distance d: CGFloat) -> some View {
+        let m = metrics
+        let g = scrollSwipeGap
+        let n = trailing.count
+        let stretch = max(0, d - trailingRestingWidth)
+        let full = hasFullDestructive
+        return ZStack(alignment: .trailing) {
+            ForEach(Array(trailing.enumerated()), id: \.offset) { index, item in
+                let k = CGFloat(n - 1 - index)
+                let isEdge = index == n - 1
+                let fills = full && item.isDestructive
+                let progress = swipeRevealProgress(d, start: 12 + k * (m.width + g), end: (k + 1) * (m.width + g) + g)
+                let width = fills ? max(d - g * 2, m.width) : (isEdge ? m.width + stretch : m.width)
+                let fromEdge = (fills || isEdge) ? g : g + k * (m.width + g) + stretch
+                liquidButton(item, width: width, progress: fills ? 1 : progress,
+                             hidden: full && !item.isDestructive,
+                             iconAlignment: fills ? .leading : .center) {
+                    triggerAndClose(item.action)
+                }
+                .offset(x: -fromEdge)
+            }
+        }
+        .frame(width: d, alignment: .trailing)
+        .frame(maxHeight: .infinity)
+        .clipped()
+        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: full)
+    }
+
+    private func liquidLeading(_ item: ScrollSwipeAction, distance d: CGFloat) -> some View {
+        let m = metrics
+        let g = scrollSwipeGap
+        let full = hasFullLeading
+        let progress = swipeRevealProgress(d, start: 12, end: m.width + g * 2)
+        return ZStack(alignment: .leading) {
+            liquidButton(item, width: max(m.width, d - g * 2), progress: full ? 1 : progress, hidden: false,
+                         iconAlignment: full ? .trailing : .center) {
+                triggerAndClose(item.action)
+            }
+            .offset(x: g)
+        }
+        .frame(width: d, alignment: .leading)
+        .frame(maxHeight: .infinity)
+        .clipped()
+        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: full)
+    }
+
+    private func liquidButton(_ item: ScrollSwipeAction, width: CGFloat, progress p: CGFloat, hidden: Bool,
+                              iconAlignment: Alignment, onTap: @escaping () -> Void) -> some View {
+        let m = metrics
+        let eased = 1 - (1 - p) * (1 - p)
+        let scale: CGFloat = hidden ? 0.01 : (p <= 0 ? 0.01 : 0.16 + 0.84 * eased)
+        let popped = p >= 0.95
+        return Button(action: onTap) {
+            VStack(spacing: 5) {
+                ZStack(alignment: iconAlignment) {
+                    Capsule(style: .continuous).fill(item.tint)
+                    Image(systemName: item.systemImage)
+                        .font(.system(size: m.iconSize, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, iconAlignment == .center ? 0 : 14)
+                }
+                .frame(width: width, height: m.height)
+                if m.showsTitle {
+                    Text(item.title)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+            }
+            // Android `listPopSpring`: a slight bounce once the button is fully out.
+            .scaleEffect(popped ? 1 : 0.95)
+            .animation(.spring(response: 0.28, dampingFraction: 0.55), value: popped)
+            .scaleEffect(scale)
+            .opacity(hidden ? 0 : min(1, p * 1.4))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .allowsHitTesting(!hidden && p > 0.5)
+        .accessibilityLabel(Text(item.title))
+    }
 
     private func updateOffset(forTranslationX dx: CGFloat) {
         var raw = baseOffset + dx
@@ -816,7 +921,7 @@ private struct HorizontalPanBridge: UIViewRepresentable {
     let dragDisabled: Bool
     let canSwipeRight: Bool
     let canSwipeLeft: Bool
-    let onBegan: (CGFloat) -> Void
+    let onBegan: (CGSize) -> Void
     let onChanged: (CGFloat) -> Void
     let onEnded: (CGFloat) -> Void
 
@@ -949,7 +1054,7 @@ private struct HorizontalPanBridge: UIViewRepresentable {
                     scrollPan.isEnabled = false
                     scrollPan.isEnabled = true
                 }
-                parent.onBegan(anchorView?.bounds.width ?? 0)
+                parent.onBegan(anchorView?.bounds.size ?? .zero)
             case .changed:
                 parent.onChanged(recognizer.translation(in: host).x)
             case .ended, .cancelled, .failed:

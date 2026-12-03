@@ -201,17 +201,20 @@ struct HomeView: View {
                 sheet = .newReminder
             }
             .navigationDestination(for: HomeRoute.self) { route in
-                switch route {
-                case .list(let id):
-                    if store.list(id: id)?.isSmartList == true {
-                        CustomSmartListView(listId: id)
-                    } else {
-                        ListDetailView(listId: id)
+                Group {
+                    switch route {
+                    case .list(let id):
+                        if store.list(id: id)?.isSmartList == true {
+                            CustomSmartListView(listId: id)
+                        } else {
+                            ListDetailView(listId: id)
+                        }
+                    case .smart(let kind): SmartListDetailView(kind: kind)
+                    case .group(let id): SidebarGroupView(groupId: id) { path.append(.list($0)) }
+                    case .recentlyDeleted: RecentlyDeletedView()
                     }
-                case .smart(let kind): SmartListDetailView(kind: kind)
-                case .group(let id): SidebarGroupView(groupId: id) { path.append(.list($0)) }
-                case .recentlyDeleted: RecentlyDeletedView()
                 }
+                .restoreTabBarOnInteractivePop(.reminders)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .openHomeRoute)) { note in

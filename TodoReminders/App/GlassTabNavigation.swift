@@ -1,4 +1,26 @@
 import SwiftUI
+import UIKit
+
+/// Item layout read off the real system tab bar (iOS 26 system-bar mode), so the custom bar that
+/// stands in for it while "More" is open draws its bottom row exactly where the system one was.
+struct GlassTabItemStyle: Equatable {
+    /// Point size giving the system bar's symbol size (Medium weight, Large scale).
+    var iconPointSize: CGFloat
+    /// Per bottom-row column, in tab order: vertical offset of the icon/label centre from the cell centre.
+    var iconOffsets: [CGFloat]
+    var labelOffsets: [CGFloat]
+    var font: UIFont
+    var selectedFont: UIFont
+}
+
+/// Where the system tab bar sits, in window coordinates.
+struct NativeTabBarLayout: Equatable {
+    var minX: CGFloat
+    var maxX: CGFloat
+    /// Centre line of the item row.
+    var rowMidY: CGFloat
+    var style: GlassTabItemStyle?
+}
 
 /// The floating compact bar. Its two rows share one surface; the selection lens only ever
 /// travels along the bottom row (an overflow selection rests on More).
@@ -10,6 +32,11 @@ struct GlassTabNavigation: View {
     let headerHeight: CGFloat
     let onSelect: (AppTab) -> Void
     let onEdit: () -> Void
+    /// Measured system-bar item layout; nil keeps the built-in metrics.
+    var itemStyle: GlassTabItemStyle? = nil
+    /// Up to this many tabs the bar shows them all; past it, four plus "More". Standing in for the
+    /// iOS 26 system bar this is 5, its own limit, so both bars show the same items.
+    var maxUnfoldedTabs: Int = 4
 
     @Environment(\.appSkin) private var skin
     @Environment(\.layoutDirection) private var layoutDirection
@@ -49,7 +76,7 @@ struct GlassTabNavigation: View {
         let origin: CGFloat?
     }
 
-    private var overflow: [AppTab] { Array(tabs.dropFirst(4)) }
+    private var overflow: [AppTab] { tabs.count > maxUnfoldedTabs ? Array(tabs.dropFirst(4)) : [] }
     private var expanded: Bool { moreExpanded && !overflow.isEmpty }
 
     private var bottomRow: [Slot] {
@@ -128,10 +155,11 @@ struct GlassTabNavigation: View {
                     .frame(height: headerHeight)
                     .padding(.top, Self.headerTopPadding(for: headerHeight))
                     .transition(.opacity)
-                    row(overflow.map(Slot.tab), size: size, response: response)
+                    row(overflow.map(Slot.tab), size: size, response: response, style: nil)
                         .transition(.opacity)
                 }
-                row(bottomRow, size: size, response: response)
+                row(bottomRow, size: size, response: response,
+                    style: itemStyle?.iconOffsets.count == bottomRow.count ? itemStyle : nil)
             }
             .padding(Self.inset)
 
@@ -166,13 +194,14 @@ struct GlassTabNavigation: View {
         }
     }
 
-    private func row(_ slots: [Slot], size: CGSize, response: GlassTabLensPosition) -> some View {
+    private func row(_ slots: [Slot], size: CGSize, response: GlassTabLensPosition,
+                     style: GlassTabItemStyle?) -> some View {
         let metrics = slotMetrics(in: size.width)
         let labelMaxWidth = labelMaxWidth(metrics: metrics)
         return ZStack(alignment: .leading) {
             ForEach(slots.indices, id: \.self) { column in
                 let slot = slots[column]
-                item(for: slot, labelMaxWidth: labelMaxWidth)
+                item(for: slot, column: column, style: style, labelMaxWidth: labelMaxWidth)
                     .foregroundStyle(color(for: slot))
                     .modifier(GlassTabIconMagnification(center: center(of: slot, in: size) ?? .zero,
                                                         lens: response, reach: metrics.slotWidth))
@@ -192,7 +221,28 @@ struct GlassTabNavigation: View {
 
     /// Native UIKit tab item metrics: 18pt Medium Large Symbol in a 28pt slot + 10pt label.
     @ViewBuilder
-    private func item(for slot: Slot, labelMaxWidth: CGFloat) -> some View {
+    private func item(for slot: Slot, column: Int, style: GlassTabItemStyle?, labelMaxWidth: CGFloat) -> some View {
+        if let style, style.iconOffsets.indices.contains(column), style.labelOffsets.indices.contains(column) {
+            // Placed from the system bar's measured item, so swapping bars moves nothing.
+            ZStack {
+                Image(systemName: symbol(for: slot))
+                    .symbolVariant(.fill)
+                    .font(.system(size: style.iconPointSize, weight: .medium))
+                    .imageScale(.large)
+                    .offset(y: style.iconOffsets[column])
+                Text(title(for: slot))
+                    .font(Font(isActive(slot) ? style.selectedFont as CTFont : style.font as CTFont))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .frame(maxWidth: labelMaxWidth)
+                    .offset(y: style.labelOffsets[column])
+            }
+        } else {
+            defaultItem(for: slot, labelMaxWidth: labelMaxWidth)
+        }
+    }
+
+    private func defaultItem(for slot: Slot, labelMaxWidth: CGFloat) -> some View {
         VStack(spacing: 1) {
             Image(systemName: symbol(for: slot))
                 // The system tab bar draws every item with the fill variant, selected or not.
@@ -247,6 +297,30 @@ struct GlassTabNavigation: View {
     }
 
     private func slotMetrics(in width: CGFloat) -> (slotWidth: CGFloat, step: CGFloat) {
+        Self.slotMetrics(width: width, slotCount: slotCount)
+    }
+
+    /// The bar's left and right edges whose item centres land on `firstCenter` and `lastCenter`
+    /// under these metrics (the same layout UIKit uses), found by bisection on the bar width.
+    static func platterSpan(firstCenter: CGFloat, lastCenter: CGFloat, slotCount: Int) -> (minX: CGFloat, maxX: CGFloat)? {
+        let distance = lastCenter - firstCenter
+        guard slotCount > 1, distance > 0 else { return nil }
+        func spread(_ width: CGFloat) -> CGFloat {
+            slotMetrics(width: width, slotCount: slotCount).step * CGFloat(slotCount - 1)
+        }
+        var low = distance
+        var high = distance * 2 + 200
+        guard spread(high) >= distance else { return nil }
+        for _ in 0..<40 {
+            let mid = (low + high) / 2
+            if spread(mid) < distance { low = mid } else { high = mid }
+        }
+        let minX = firstCenter - inset - slotMetrics(width: high, slotCount: slotCount).slotWidth / 2
+        return (minX, minX + high)
+    }
+
+    static func slotMetrics(width: CGFloat, slotCount: Int) -> (slotWidth: CGFloat, step: CGFloat) {
+        let slotCount = max(1, slotCount)
         let contentWidth = max(1, width - Self.inset * 2)
         let slotWidth: CGFloat
         if slotCount == 4 || slotCount == 5 {
