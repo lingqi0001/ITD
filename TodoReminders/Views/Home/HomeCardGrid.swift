@@ -81,6 +81,33 @@ extension View {
     }
 }
 
+/// Rect of a card inside the home grid (top-left origin), read by `HomeCardCanvasLayout`.
+struct HomeCardRectKey: LayoutValueKey {
+    static let defaultValue = CGRect.zero
+}
+
+/// Places every card at its explicit rect, anchored at the top-left. When a rect changes inside an animation the
+/// card's frame is interpolated as one rect: a resize keeps the top-left edge fixed and grows right / down, and a
+/// move slides the whole card. (A ZStack with frame + offset animated size and position separately.)
+struct HomeCardCanvasLayout: Layout {
+    var height: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: proposal.width ?? 0, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for subview in subviews {
+            let r = subview[HomeCardRectKey.self]
+            subview.place(
+                at: CGPoint(x: bounds.minX + r.minX, y: bounds.minY + r.minY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: r.width, height: r.height)
+            )
+        }
+    }
+}
+
 /// Dense packing on a 4-column grid: in order, each card takes the first free cell (row-major) where its
 /// whole footprint fits, so a later small card fills a hole left before it. Same rule as Android.
 func packHomeCards(_ sizes: [HomeCardSize], columns: Int = 4) -> [(col: Int, row: Int)] {
