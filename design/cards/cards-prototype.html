@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>主页卡片尺寸原型</title>
+<style>
+:root{--bg:#F2F1F6;--card:#fff;--ink:#111;--dim:#8e8e93;--line:#e5e5ea;--accent:#0A84FF}
+*{box-sizing:border-box}
+body{margin:0;background:#e9e8ee;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink)}
+.page{display:flex;gap:32px;padding:24px;align-items:flex-start;flex-wrap:wrap;justify-content:center}
+.phone{width:390px;height:800px;background:var(--bg);border-radius:44px;box-shadow:0 0 0 10px #1c1c1e,0 20px 60px rgba(0,0,0,.25);overflow:hidden;position:relative;flex:none}
+.bar{height:96px;padding:52px 20px 0;display:flex;justify-content:space-between;align-items:center;font-size:17px}
+.bar .t{font-weight:600;opacity:0;transition:.2s}.edit .bar .t{opacity:1}
+.bar button{border:0;background:#fff;border-radius:999px;padding:7px 14px;font:inherit;font-weight:600;color:var(--accent);cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.scroll{position:absolute;inset:96px 0 0;overflow-y:auto;padding:4px 16px 40px}
+.grid{position:relative;transition:height .3s}
+.card{position:absolute;border-radius:16px;color:#fff;padding:12px;cursor:pointer;user-select:none;touch-action:none;
+  transition:transform .32s cubic-bezier(.3,.9,.3,1),width .32s cubic-bezier(.3,.9,.3,1),height .32s cubic-bezier(.3,.9,.3,1),box-shadow .2s;overflow:hidden}
+.card.lift{transition:width .25s,height .25s,box-shadow .2s;box-shadow:0 14px 30px rgba(0,0,0,.25);z-index:20;cursor:grabbing}
+.card.press{filter:brightness(.94)}
+.slot{position:absolute;border-radius:16px;border:2px dashed rgba(0,0,0,.18);background:rgba(0,0,0,.03);transition:all .32s cubic-bezier(.3,.9,.3,1)}
+.edit .card{box-shadow:0 0 0 2px rgba(255,255,255,.9),0 2px 8px rgba(0,0,0,.08)}
+.card svg.g{width:26px;height:26px;flex:none}
+.cnt{font-size:24px;font-weight:700;line-height:1}
+.ttl{font-size:16px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.items{font-size:13px;line-height:1.25;opacity:.95}
+.items div{display:flex;gap:6px;align-items:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:3px 0}
+.items i{width:11px;height:11px;border:1.6px solid rgba(255,255,255,.85);border-radius:50%;flex:none}
+.items span.tm{margin-left:auto;opacity:.75;font-size:12px}
+.handle{position:absolute;right:4px;bottom:4px;width:22px;height:22px;border-radius:50%;background:rgba(255,255,255,.95);display:none;place-items:center;cursor:nwse-resize;box-shadow:0 1px 4px rgba(0,0,0,.2)}
+.handle::after{content:"";width:8px;height:8px;border-right:2px solid #555;border-bottom:2px solid #555;border-radius:0 0 2px 0}
+.edit .handle{display:grid}
+.badge{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(0,0,0,.55);padding:4px 10px;border-radius:999px;font-size:13px;font-weight:600;display:none}
+.resizing .badge{display:block}
+.hide-x{position:absolute;left:4px;top:4px;width:20px;height:20px;border-radius:50%;background:rgba(0,0,0,.35);display:none;place-items:center;font-size:14px;line-height:1}
+.edit .hide-x{display:grid}
+.menu{position:absolute;z-index:50;background:rgba(255,255,255,.97);border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.22);width:262px;padding:10px;display:none;backdrop-filter:blur(20px)}
+.menu .lab{font-size:12px;color:var(--dim);margin:2px 4px 8px}
+.sizes{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:8px}
+.sz{border:0;background:#f2f2f7;border-radius:10px;padding:8px 4px 6px;cursor:pointer;font:inherit;font-size:11px;color:#333;display:flex;flex-direction:column;align-items:center;gap:5px}
+.sz.on{background:#dbeafe;color:var(--accent);font-weight:600}
+.mini{display:grid;grid-template-columns:repeat(4,8px);grid-auto-rows:7px;gap:2px}
+.mini b{background:#c7c7cc;border-radius:2px}.sz.on .mini b{background:#d0d7e2}
+.mini b.f{background:#555}.sz.on .mini b.f{background:var(--accent)}
+.mi{display:flex;justify-content:space-between;padding:11px 8px;border-top:.5px solid var(--line);font-size:15px;cursor:pointer}
+.mi:hover{background:#f5f5f7}.mi.red{color:#ff3b30}
+.sec{font-size:22px;font-weight:700;margin:22px 12px 8px}
+.list{background:#fff;border-radius:16px}
+.row{display:flex;align-items:center;gap:12px;height:48px;padding:0 14px;border-bottom:.5px solid var(--line);font-size:16px}
+.row:last-child{border:0}.dot{width:30px;height:30px;border-radius:50%}
+.row .c{margin-left:auto;color:var(--dim)}
+.tray{display:none;margin-top:18px}
+.edit .tray{display:block}
+.tray .chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{background:#fff;border-radius:999px;padding:7px 12px 7px 8px;font-size:14px;display:flex;gap:6px;align-items:center;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.chip svg{width:18px;height:18px}
+.toast{position:absolute;left:50%;bottom:30px;transform:translateX(-50%);background:rgba(0,0,0,.78);color:#fff;padding:8px 14px;border-radius:999px;font-size:14px;opacity:0;transition:.25s;pointer-events:none;white-space:nowrap}
+.spec{max-width:560px;background:#fff;border-radius:20px;padding:22px 26px;line-height:1.65;font-size:14.5px}
+.spec h1{font-size:20px;margin:0 0 4px}.spec h2{font-size:16px;margin:20px 0 6px}
+.spec p,.spec li{color:#333}.spec ul,.spec ol{padding-left:20px;margin:4px 0}
+.spec table{border-collapse:collapse;width:100%;font-size:13.5px;margin-top:6px}
+.spec td,.spec th{border-bottom:1px solid #eee;padding:6px 6px;text-align:left;vertical-align:top}
+.spec th{color:#888;font-weight:600}
+.spec code{background:#f2f2f7;padding:1px 5px;border-radius:5px;font-size:13px}
+.tip{color:#888;font-size:13px}
+@media (max-width:460px){.page{padding:12px}.phone{transform:scale(.88);transform-origin:top center;margin-bottom:-90px}}
+</style></head><body>
+
+<svg width="0" height="0" style="position:absolute"><defs>
+  <g id="today"><circle cx="12" cy="12" r="5.2" fill="currentColor"/><g stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 2.7v1.2M12 20.1v1.2M2.7 12h1.2M20.1 12h1.2M5.42 5.42l.85.85M17.73 17.73l.85.85M5.42 18.58l.85-.85M17.73 6.27l.85-.85"/></g></g>
+  <path id="scheduled" fill="currentColor" fill-rule="evenodd" d="M12 2.8a9.2 9.2 0 1 1 0 18.4a9.2 9.2 0 1 1 0-18.4ZM10.85 7.4a1.15 1.15 0 0 1 2.3 0V10.85H15.9a1.15 1.15 0 0 1 0 2.3H12a1.15 1.15 0 0 1-1.15-1.15Z"/>
+  <g id="all" fill="currentColor"><rect x="3.4" y="3.6" width="17.2" height="8.4" rx="2.6"/><rect x="5.2" y="13.6" width="13.6" height="3.1" rx="1.55"/><rect x="7.4" y="18.3" width="9.2" height="2.7" rx="1.35"/></g>
+  <path id="completed" fill="currentColor" fill-rule="evenodd" d="M12 2.8a9.2 9.2 0 1 1 0 18.4a9.2 9.2 0 1 1 0-18.4ZM16.95 8.45a1.15 1.15 0 0 0-1.63.05l-4.9 5.2-2.1-2.05a1.15 1.15 0 1 0-1.6 1.65l2.95 2.85a1.15 1.15 0 0 0 1.64-.04l5.7-6.03a1.15 1.15 0 0 0-.06-1.63Z"/>
+  <g id="urgent" fill="currentColor"><path d="M12 3.6C8.5 3.6 6.3 6.3 6.3 9.7V13c0 1.6-.8 2.6-1.8 3.4-.6.5-.3 1.4.5 1.4h14c.8 0 1.1-.9.5-1.4-1-.8-1.8-1.8-1.8-3.4V9.7c0-3.4-2.2-6.1-5.7-6.1Z"/><path d="M9.7 19.4c.3 1.1 1.2 1.9 2.3 1.9s2-.8 2.3-1.9Z"/><circle cx="12" cy="2.9" r="1.2"/></g>
+  <polygon id="starred" fill="currentColor" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" points="12,4.4 14.59,9.24 20.18,10.14 16.18,14.16 17.05,19.76 12,17.2 6.95,19.76 7.82,14.16 3.82,10.14 9.41,9.24"/>
+</defs></svg>
+
+<div class="page">
+  <div class="phone" id="phone">
+    <div class="bar"><span></span><span class="t">编辑主页</span><button id="doneBtn" style="visibility:hidden">完成</button></div>
+    <div class="scroll" id="scroll">
+      <div class="grid" id="grid"></div>
+      <div class="tray"><div class="sec" style="font-size:15px;color:#888;margin:4px 4px 8px">已移到我的列表 · 点按置顶回卡片</div><div class="chips" id="chips"></div></div>
+      <div id="lists">
+        <div class="sec">我的列表</div>
+        <div class="list">
+          <div class="row"><span class="dot" style="background:#34C759"></span>购物<span class="c">6</span></div>
+          <div class="row"><span class="dot" style="background:#5856D6"></span>工作<span class="c">12</span></div>
+          <div class="row"><span class="dot" style="background:#FF9500"></span>家庭<span class="c">3</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="menu" id="menu"></div>
+    <div class="toast" id="toast"></div>
+  </div>
+
+  <div class="spec">
+    <h1>主页卡片：尺寸与排序</h1>
+    <p class="tip">左边原型可以直接操作：长按卡片弹出菜单；长按后不松手拖动，或进入编辑后拖动，可以排序；编辑模式下拖右下角圆点可以改尺寸。</p>
+
+    <h2>1. 网格</h2>
+    <ul>
+      <li>主页卡片区是 <b>4 格宽</b>的网格，每格高 80pt，间距 8pt；卡片最宽 4 格、最高 2 行。</li>
+      <li>手机上 1 格约 84pt 宽；iPad 和侧边栏同样按 4 格排，只是格子更宽，不增加列数，保证同一套布局到处一致。</li>
+      <li><b>排列规则</b>：卡片按顺序从左到右、从上到下摆放；后面的卡片如果能塞进前面留下的空位，会自动补进去，不留空洞。</li>
+    </ul>
+
+    <h2>2. 可选尺寸（宽×高）</h2>
+    <p>宽 1–4 格 × 高 1–2 行，共 8 种：1×1 小、2×1 中（默认）、3×1 宽、4×1 横条、1×2 竖条、2×2 大、3×2 宽大、4×2 超大。</p>
+    <ul>
+      <li>1 格宽：图标 + 数量（1×2 多显示标题）。</li>
+      <li>3 格宽、4 格宽和 2 行高的卡片会多显示 1–4 条最近的待办。</li>
+    </ul>
+
+    <h2>3. 长按（普通状态）</h2>
+    <ol>
+      <li>按住约 0.45 秒：卡片轻微缩小、震动一下，弹出菜单。</li>
+      <li>菜单顶部是 <b>6 个尺寸缩略图</b>，点一下立即生效，卡片带动画变大变小，其它卡片自动让位。</li>
+      <li>下面是：<b>移到我的列表</b>（智能列表变成「我的列表」里的一行，和其它列表一样）；置顶的列表卡片是「取消置顶」「列表信息」「删除」。</li>
+      <li>长按后<b>不松手直接拖动</b>：菜单收起，卡片浮起跟手，同时进入编辑模式，可以直接排序。</li>
+    </ol>
+
+    <h2>4. 编辑模式</h2>
+    <ul>
+      <li>入口：长按菜单「编辑主页」、长按后拖动，或者现在右上角的「编辑列表」。顶部显示「完成」。</li>
+      <li>卡片带白色描边；左上角 × 移到我的列表；右下角圆点拖动改尺寸。<b>（App 中尚未实现，目前在长按菜单里改尺寸）</b></li>
+      <li><b>拖动排序</b>：按住卡片任意位置就能拖（编辑模式下不需要长按）。原位置显示虚线占位，其它卡片实时让位；手指移到另一张卡片的左半边插到它前面，右半边插到它后面；拖到网格最下方放到最后。靠近屏幕上下边缘会自动滚动。</li>
+      <li><b>拖角改尺寸</b>：拖动时按格吸附，只会落在上面 6 种尺寸里；每跳一档震动一下，卡片中央显示「3×1」这样的提示。</li>
+      <li>移到我的列表的智能列表，在列表行上长按（iOS）或在编辑列表里打开开关（安卓），即可置顶回卡片。</li>
+      <li>编辑模式下点卡片不会打开列表；点「完成」或下方空白退出。</li>
+    </ul>
+
+    <h2>5. 数据与同步</h2>
+    <ul>
+      <li>顺序沿用现在的 <code>orderedHomeCardIds</code>；新增 <code>homeCardSizes: [卡片ID: "2x1"]</code>，没有记录的卡片按 2×1。</li>
+      <li>置顶列表（<code>pinned:</code> 开头）和智能列表用同一套尺寸。</li>
+      <li>旧版本或安卓端读不到尺寸时全部按 2×1 显示，不影响使用。</li>
+    </ul>
+
+    <h2>6. 无障碍</h2>
+    <ul>
+      <li>读屏为每张卡片提供自定义操作：「变大」「变小」「前移」「后移」「隐藏」，不依赖拖动也能完成所有操作。</li>
+      <li>大字号下内容超出时，优先减少待办条数，再省略标题。</li>
+    </ul>
+  </div>
+</div>
+
+<script>
+const COLS = 4, GAP = 8, ROWH = 80, LONG = 450, MOVE = 8;
+const SIZES = [[1,1,'小'],[2,1,'中'],[3,1,'宽'],[4,1,'横条'],[1,2,'竖条'],[2,2,'大'],[3,2,'宽大'],[4,2,'超大']];
+const GRADS = {today:['#7AC6FC','#65B6F2','#4E9FE7'],scheduled:['#F59C9C','#EE8486','#E36C6E'],all:['#686D73','#575C62','#44484E'],
+  starred:['#F8CA97','#F2BA81','#EAA56A'],urgent:['#F193B4','#EB7EA3','#E1658C'],completed:['#A8B0B7','#969EA6','#818991']};
+const ITEMS = {
+  today:[['交房租','09:00'],['给妈妈打电话','12:30'],['取快递','18:00'],['健身 40 分钟','20:00']],
+  scheduled:[['牙医复诊','周五'],['续签护照','12月12日'],['年终总结','12月20日'],['订机票','12月22日']],
+  all:[['买牛奶',''],['交房租','今天'],['读完第三章',''],['修自行车','']],
+  starred:[['年终总结','12月20日'],['准备面试',''],['妈妈的生日礼物','']],
+  urgent:[['交房租','09:00'],['报销发票','明天'],['回复房东','']],
+  completed:[['倒垃圾','昨天'],['洗车','周一'],['买电池','周日']]
+};
+let cards = [
+  {id:'today',title:'今天',count:4,w:2,h:1},{id:'scheduled',title:'计划',count:9,w:2,h:1},
+  {id:'all',title:'全部',count:23,w:2,h:1},{id:'starred',title:'星标',count:5,w:2,h:1},
+  {id:'urgent',title:'紧急',count:3,w:2,h:1},{id:'completed',title:'已完成',count:null,w:2,h:1,hidden:false}
+];
+let edit = false, drag = null, rz = null, menuFor = null;
+const grid = document.getElementById('grid'), phone = document.getElementById('phone'), scroller = document.getElementById('scroll');
+const menu = document.getElementById('menu'), doneBtn = document.getElementById('doneBtn');
+const els = {};
+const unitW = () => (grid.clientWidth - GAP * (COLS - 1)) / COLS;
+
+/* Dense packing: each card takes the first free spot (row-major) where it fits. */
+function pack(list) {
+  const occ = [], pos = {};
+  const free = (r, c, w, h) => { for (let y = r; y < r + h; y++) for (let x = c; x < c + w; x++) if (occ[y] && occ[y][x]) return false; return true; };
+  for (const k of list) {
+    outer: for (let r = 0; ; r++) for (let c = 0; c <= COLS - k.w; c++) if (free(r, c, k.w, k.h)) {
+      for (let y = r; y < r + k.h; y++) { occ[y] = occ[y] || []; for (let x = c; x < c + k.w; x++) occ[y][x] = 1; }
+      pos[k.id] = {r, c}; break outer;
+    }
+  }
+  return {pos, rows: occ.length};
+}
+const rect = (p, k) => { const u = unitW(); return {x: p.c * (u + GAP), y: p.r * (ROWH + GAP), w: k.w * u + (k.w - 1) * GAP, h: k.h * ROWH + (k.h - 1) * GAP}; };
+const glyph = id => `<svg class="g" viewBox="0 0 24 24"><use href="#${id}"/></svg>`;
+
+function content(k) {
+  const it = ITEMS[k.id], cnt = k.count == null ? '' : `<span class="cnt">${k.count}</span>`;
+  const top = `<div style="display:flex;justify-content:space-between;align-items:flex-start">${glyph(k.id)}${cnt}</div>`;
+  const li = (n, tm) => `<div class="items">${it.slice(0, n).map(([a, t]) => `<div><i></i>${a}${tm && t ? `<span class="tm">${t}</span>` : ''}</div>`).join('')}</div>`;
+  const s = `${k.w}x${k.h}`;
+  const col = 'display:flex;flex-direction:column;justify-content:space-between;height:100%';
+  if (k.w === 1) return `<div style="${col}">${glyph(k.id)}<div style="text-align:right">${k.count == null ? `<span class="ttl" style="font-size:13px">${k.title}</span>` : cnt}</div></div>`;
+  if (s === '2x1') return `<div style="${col}">${top}<div class="ttl">${k.title}</div></div>`;
+  if (s === '3x1') return `<div style="${col}">${top}<div style="display:flex;gap:10px;align-items:baseline;min-width:0"><span class="ttl" style="flex:none">${k.title}</span><span class="items" style="opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${it[0][0]}</span></div></div>`;
+  if (s === '4x1') return `<div style="display:flex;gap:12px;height:100%"><div style="${col};width:38%">${glyph(k.id)}<div class="ttl">${k.title}</div></div><div style="flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center">${li(2, true)}</div><div>${cnt}</div></div>`;
+  if (k.h === 2 && k.w < 4) return `<div style="${col}">${top}<div><div class="ttl" style="margin-bottom:4px">${k.title}</div>${li(k.w === 2 ? 3 : 4, k.w === 3)}</div></div>`;
+  return `<div style="${col}"><div style="display:flex;align-items:center;gap:8px">${glyph(k.id)}<span class="ttl">${k.title}</span><span style="margin-left:auto">${cnt}</span></div>${li(4, true)}</div>`;
+}
+
+function build() {
+  for (const k of cards) if (!els[k.id]) {
+    const e = document.createElement('div');
+    e.className = 'card'; e.dataset.id = k.id;
+    const [a, b, c] = GRADS[k.id];
+    e.style.background = `radial-gradient(circle at 28% 35%,${a} 0,${b} 42%,${c} 100%)`;
+    e.innerHTML = `<div class="body" style="height:100%"></div><div class="hide-x">×</div><div class="handle"></div><div class="badge"></div>`;
+    grid.appendChild(e); els[k.id] = e; bindCard(e, k);
+  }
+}
+
+function layout() {
+  const vis = cards.filter(k => !k.hidden);
+  const {pos, rows} = pack(vis);
+  grid.style.height = Math.max(rows * (ROWH + GAP) - GAP, 0) + 'px';
+  for (const k of cards) {
+    const e = els[k.id];
+    e.style.display = k.hidden ? 'none' : '';
+    if (k.hidden) continue;
+    const r = rect(pos[k.id], k);
+    if (e.dataset.sz !== `${k.w}x${k.h}`) { e.querySelector('.body').innerHTML = content(k); e.dataset.sz = `${k.w}x${k.h}`; }
+    e.style.width = r.w + 'px'; e.style.height = r.h + 'px';
+    if (!(drag && drag.k === k && drag.active)) e.style.transform = `translate(${r.x}px,${r.y}px)`;
+    e._slot = r;
+  }
+  let slot = grid.querySelector('.slot');
+  if (drag && drag.active) {
+    if (!slot) { slot = document.createElement('div'); slot.className = 'slot'; grid.prepend(slot); }
+    const r = drag.k && els[drag.k.id]._slot;
+    Object.assign(slot.style, {transform: `translate(${r.x}px,${r.y}px)`, width: r.w + 'px', height: r.h + 'px'});
+  } else if (slot) slot.remove();
+  document.getElementById('chips').innerHTML = cards.filter(k => k.hidden).map(k =>
+    `<span class="chip" data-id="${k.id}" style="color:${GRADS[k.id][2]}">${glyph(k.id)}<span style="color:#111">${k.title}</span></span>`).join('') || '<span class="tip">没有</span>';
+}
+
+function setEdit(on) {
+  edit = on; phone.classList.toggle('edit', on); doneBtn.style.visibility = on ? 'visible' : 'hidden';
+  closeMenu();
+}
+function toast(t) { const el = document.getElementById('toast'); el.textContent = t; el.style.opacity = 1; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.opacity = 0, 1200); }
+const buzz = () => navigator.vibrate && navigator.vibrate(8);
+
+/* ---------- menu ---------- */
+function openMenu(k) {
+  menuFor = k;
+  const e = els[k.id], pr = phone.getBoundingClientRect(), cr = e.getBoundingClientRect();
+  menu.innerHTML = `<div class="lab">卡片尺寸</div><div class="sizes">${SIZES.map(([w, h, n]) => {
+    const cells = Array.from({length: 8}, (_, i) => { const x = i % 4, y = (i / 4) | 0; return `<b class="${x < w && y < h ? 'f' : ''}"></b>`; }).join('');
+    return `<button class="sz ${k.w === w && k.h === h ? 'on' : ''}" data-w="${w}" data-h="${h}"><span class="mini">${cells}</span>${n} ${w}×${h}</button>`;
+  }).join('')}</div><div class="mi" data-act="edit">编辑主页<span>✎</span></div><div class="mi" data-act="hide">移到我的列表<span>☰</span></div>`;
+  menu.style.display = 'block';
+  let top = cr.bottom - pr.top + 8; if (top + 250 > pr.height) top = cr.top - pr.top - 258;
+  let left = Math.min(Math.max(cr.left - pr.left, 12), pr.width - 274);
+  menu.style.top = top + 'px'; menu.style.left = left + 'px';
+}
+function closeMenu() { menu.style.display = 'none'; if (menuFor) els[menuFor.id].classList.remove('press'); menuFor = null; }
+menu.addEventListener('click', ev => {
+  const b = ev.target.closest('.sz'), mi = ev.target.closest('.mi'); if (!menuFor) return;
+  if (b) { menuFor.w = +b.dataset.w; menuFor.h = +b.dataset.h; buzz(); layout(); openMenu(menuFor); }
+  if (mi && mi.dataset.act === 'edit') setEdit(true);
+  if (mi && mi.dataset.act === 'hide') { menuFor.hidden = true; closeMenu(); layout(); toast('已移到「我的列表」'); }
+});
+document.addEventListener('pointerdown', ev => { if (menuFor && !menu.contains(ev.target) && !ev.target.closest('.card')) closeMenu(); });
+doneBtn.onclick = () => setEdit(false);
+document.getElementById('chips').addEventListener('click', ev => {
+  const c = ev.target.closest('.chip'); if (!c) return;
+  const k = cards.find(x => x.id === c.dataset.id); k.hidden = false; k.w = 2; k.h = 1;
+  cards = cards.filter(x => x !== k).concat(k); layout();
+});
+scroller.addEventListener('click', ev => { if (edit && (ev.target === scroller || ev.target.closest('#lists'))) setEdit(false); });
+
+/* ---------- card gestures ---------- */
+function bindCard(e, k) {
+  e.querySelector('.hide-x').addEventListener('pointerdown', ev => { ev.stopPropagation(); k.hidden = true; layout(); });
+  e.querySelector('.handle').addEventListener('pointerdown', ev => startResize(ev, k));
+  e.addEventListener('pointerdown', ev => {
+    if (ev.target.closest('.handle,.hide-x')) return;
+    e.setPointerCapture(ev.pointerId);
+    const g = {k, x0: ev.clientX, y0: ev.clientY, long: false, moved: false};
+    if (!edit) { e.classList.add('press'); g.timer = setTimeout(() => { g.long = true; buzz(); openMenu(k); }, LONG); }
+    drag = g;
+  });
+  e.addEventListener('pointermove', ev => {
+    const g = drag; if (!g || g.k !== k) return;
+    const d = Math.hypot(ev.clientX - g.x0, ev.clientY - g.y0);
+    if (!g.active) {
+      if (d < MOVE) return;
+      if (!edit && !g.long) { clearTimeout(g.timer); e.classList.remove('press'); drag = null; return; }
+      startDrag(g, ev);
+    }
+    moveDrag(g, ev);
+  });
+  const end = () => {
+    const g = drag; if (!g || g.k !== k) return;
+    clearTimeout(g.timer);
+    if (g.active) { endDrag(g); return; }
+    drag = null;
+    if (!g.long) { e.classList.remove('press'); if (!edit) toast(`打开「${k.title}」`); }
+  };
+  e.addEventListener('pointerup', end); e.addEventListener('pointercancel', end);
+}
+
+function startDrag(g, ev) {
+  closeMenu(); if (!edit) setEdit(true);
+  const e = els[g.k.id], gr = grid.getBoundingClientRect();
+  g.active = true; g.offX = ev.clientX - gr.left - e._slot.x; g.offY = ev.clientY - gr.top - e._slot.y;
+  e.classList.remove('press'); e.classList.add('lift');
+  layout();
+}
+function moveDrag(g, ev) {
+  const e = els[g.k.id], gr = grid.getBoundingClientRect();
+  const px = ev.clientX - gr.left, py = ev.clientY - gr.top;
+  e.style.transform = `translate(${px - g.offX}px,${py - g.offY}px) scale(1.03)`;
+  // auto-scroll near edges
+  const sr = scroller.getBoundingClientRect();
+  if (ev.clientY < sr.top + 40) scroller.scrollTop -= 8; else if (ev.clientY > sr.bottom - 40) scroller.scrollTop += 8;
+  // insertion target
+  const vis = cards.filter(x => !x.hidden);
+  let target = null, after = false;
+  for (const k of vis) { if (k === g.k) continue; const r = els[k.id]._slot;
+    if (px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h) { target = k; after = px > r.x + r.w / 2; break; } }
+  const from = cards.indexOf(g.k);
+  if (target) {
+    const rest = cards.filter(x => x !== g.k); let i = rest.indexOf(target) + (after ? 1 : 0);
+    const next = rest.slice(0, i).concat(g.k, rest.slice(i));
+    if (next.indexOf(g.k) !== from || next.some((x, j) => x !== cards[j])) { cards = next; buzz(); layout(); }
+  } else if (py > parseFloat(grid.style.height) - 10 && cards[cards.length - 1] !== g.k) {
+    cards = cards.filter(x => x !== g.k).concat(g.k); layout();
+  }
+}
+function endDrag(g) {
+  const e = els[g.k.id]; e.classList.remove('lift'); drag = null; buzz(); layout();
+}
+
+function startResize(ev, k) {
+  ev.stopPropagation(); const e = els[k.id]; e.setPointerCapture(ev.pointerId);
+  const u = unitW(), s = {x0: ev.clientX, y0: ev.clientY, w0: k.w, h0: k.h};
+  e.classList.add('resizing'); e.querySelector('.badge').textContent = `${k.w}×${k.h}`;
+  const mv = m => {
+    const fw = s.w0 + (m.clientX - s.x0) / (u + GAP), fh = s.h0 + (m.clientY - s.y0) / (ROWH + GAP);
+    let best = SIZES[0], bd = 1e9;
+    for (const sz of SIZES) { const d = Math.abs(sz[0] - fw) + Math.abs(sz[1] - fh); if (d < bd - 1e-6) { bd = d; best = sz; } }
+    if (best[0] !== k.w || best[1] !== k.h) { k.w = best[0]; k.h = best[1]; buzz(); e.querySelector('.badge').textContent = `${k.w}×${k.h}`; layout(); }
+  };
+  const up = () => { e.classList.remove('resizing'); e.removeEventListener('pointermove', mv); e.removeEventListener('pointerup', up); };
+  e.addEventListener('pointermove', mv); e.addEventListener('pointerup', up);
+}
+
+build(); layout();
+new ResizeObserver(layout).observe(grid);
+</script>
+</body></html>

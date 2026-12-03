@@ -38,6 +38,12 @@ struct CountdownItemDetailView: View {
         ).first { $0.id == id }
     }
 
+    /// Calendar event behind an imported row: "Add to Reminders Home" pins it into Countdowns first.
+    private var homeWidgetEventId: String? {
+        guard case .imported(let id) = route else { return nil }
+        return importedItem(id: id)?.eventId
+    }
+
     private func showDetails() {
         switch route {
         case .own:
@@ -115,6 +121,12 @@ struct CountdownItemDetailView: View {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
                 .tint(.primary)
+            }
+            // Works from the Countdown tab and from a home widget (pushed on the Reminders stack); on the
+            // home grid already, HomeView ignores the duplicate.
+            ToolbarItem(placement: .topBarTrailing) {
+                CountdownAddToHomeButton(itemId: item.id, eventId: homeWidgetEventId)
+                    .tint(.primary)
             }
             #if compiler(>=6.2)
             if #available(iOS 26.0, *) {

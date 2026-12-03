@@ -463,7 +463,7 @@ struct CalendarEventDetailView: View {
                         Text(event.title.isEmpty ? String(localized: "New Event") : event.title)
                             .font(.title2.weight(.bold))
                         if event.flagged {
-                            Image(systemName: "flag.fill").foregroundStyle(.orange)
+                            Image(systemName: "star.fill").foregroundStyle(.orange)
                         }
                     }
                     if !event.location.isEmpty {

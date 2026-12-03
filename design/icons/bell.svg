@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="bl-body" gradientUnits="userSpaceOnUse" x1="22" y1="0" x2="106" y2="0">
+      <stop offset="0" stop-color="#E9473F"/>
+      <stop offset="0.28" stop-color="#FF8A7B"/>
+      <stop offset="0.55" stop-color="#F45A4F"/>
+      <stop offset="1" stop-color="#C2302D"/>
+    </linearGradient>
+    <linearGradient id="bl-top" gradientUnits="userSpaceOnUse" x1="0" y1="20" x2="0" y2="96">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.22"/>
+      <stop offset="0.6" stop-color="#fff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#7A1414" stop-opacity="0.25"/>
+    </linearGradient>
+    <linearGradient id="bl-rim" gradientUnits="userSpaceOnUse" x1="0" y1="88" x2="0" y2="101">
+      <stop offset="0" stop-color="#F26A5E"/>
+      <stop offset="0.45" stop-color="#D23B35"/>
+      <stop offset="1" stop-color="#A82525"/>
+    </linearGradient>
+    <radialGradient id="bl-gold" cx="0.36" cy="0.32" r="0.75">
+      <stop offset="0" stop-color="#FFF1A6"/>
+      <stop offset="0.45" stop-color="#FFC531"/>
+      <stop offset="1" stop-color="#D8840E"/>
+    </radialGradient>
+    <filter id="bl-blur2" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2"/></filter>
+    <filter id="bl-blur1" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1"/></filter>
+    <filter id="bl-shadow" x="-30%" y="-200%" width="160%" height="500%"><feGaussianBlur stdDeviation="3"/></filter>
+  </defs>
+
+  <!-- contact shadow -->
+  <ellipse cx="64" cy="117" rx="30" ry="4.5" fill="#000" opacity="0.16" filter="url(#bl-shadow)"/>
+
+  <g transform="rotate(-12 64 60)">
+  <!-- clapper -->
+  <circle cx="64" cy="103" r="10" fill="url(#bl-gold)"/>
+  <ellipse cx="60.5" cy="99.5" rx="3.6" ry="2.4" fill="#fff" opacity="0.8" filter="url(#bl-blur1)"/>
+
+  <!-- top knob -->
+  <circle cx="64" cy="20" r="8" fill="url(#bl-gold)"/>
+  <ellipse cx="61.5" cy="17" rx="2.8" ry="1.8" fill="#fff" opacity="0.85" filter="url(#bl-blur1)"/>
+
+  <!-- body -->
+  <path d="M64 22 C41 22 32 38 32 57 L32 69 C32 79 26 84 20 88 C16.5 90.5 18 96 23 96 L105 96 C110 96 111.5 90.5 108 88 C102 84 96 79 96 69 L96 57 C96 38 87 22 64 22 Z"
+        fill="url(#bl-body)"/>
+  <path d="M64 22 C41 22 32 38 32 57 L32 69 C32 79 26 84 20 88 C16.5 90.5 18 96 23 96 L105 96 C110 96 111.5 90.5 108 88 C102 84 96 79 96 69 L96 57 C96 38 87 22 64 22 Z"
+        fill="url(#bl-top)"/>
+
+  <!-- rim band -->
+  <rect x="16" y="88" width="96" height="12" rx="6" fill="url(#bl-rim)"/>
+  <rect x="23" y="89.2" width="62" height="2.6" rx="1.3" fill="#fff" opacity="0.35" filter="url(#bl-blur1)"/>
+
+  <!-- specular streak -->
+  <path d="M44 42 C42.5 52 42 63 42.5 75" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" opacity="0.7" filter="url(#bl-blur2)"/>
+  <ellipse cx="52" cy="31" rx="6" ry="3" transform="rotate(-30 52 31)" fill="#fff" opacity="0.75" filter="url(#bl-blur2)"/>
+</g>
+</svg>

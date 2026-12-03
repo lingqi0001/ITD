@@ -2,7 +2,8 @@
 "Today" = "今天";
 "Scheduled" = "计划";
 "All" = "全部";
-"Flagged" = "旗标";
+"Flagged" = "星标";
+"Starred" = "星标";
 "Urgent" = "紧急";
 "Completed" = "已完成";
 "My Lists" = "我的列表";
@@ -319,8 +320,11 @@
 "Clear" = "清除";
 "Indent" = "缩进";
 /* Row gestures / long-press menu (Android parity) */
-"Unflag" = "取消旗标";
-"Flag" = "旗标";
+"Unflag" = "取消星标";
+"Flag" = "星标";
+"Star" = "星标";
+"Unstar" = "取消星标";
+"Not Starred" = "未加星标";
 "Mark as Incomplete" = "标记为未完成";
 "Tomorrow" = "明天";
 "Next Week" = "下周";
@@ -688,7 +692,7 @@
 "Reorder" = "重新排序";
 "Outdent" = "减少缩进";
 "Outdent Reminder" = "减少缩进";
-"Unflag" = "取消旗标";
+"Unflag" = "取消星标";
 "Change Link" = "更换关联";
 
 "Sign Up" = "注册";
@@ -777,3 +781,89 @@
 "These items and their time records will be permanently deleted." = "这些项目及其计时记录将被彻底删除。";
 "Recover Event?" = "恢复日历事件？";
 "Recover Countdown?" = "恢复倒数日？";
+
+/* Home card sizes */
+"Card Size" = "卡片尺寸";
+"Move to My Lists" = "移到我的列表";
+"Pin to Cards" = "置顶为卡片";
+"Small" = "小";
+"Wide" = "宽";
+"Banner" = "横条";
+"Tall" = "竖条";
+"Large" = "大";
+"Wide Large" = "宽大";
+"Extra Large" = "超大";
+
+/* Home card adjust mode */
+"Discard" = "放弃";
+"Your changes to the home cards will be lost." = "对主页卡片的更改将不会保存。";
+"Resize" = "调整大小";
+"Hidden" = "已隐藏";
+"Edit Home Cards" = "调整主页卡片";
+
+/* Home widgets */
+"Add Widget" = "添加小组件";
+"Remove Widget" = "移除小组件";
+"Add to Reminders Home" = "添加到 Reminders 主页";
+"Today's Agenda" = "今日日程";
+"Shortcut Deleted" = "快捷计时已删除";
+"Widget" = "小组件";
+"Activity Deleted" = "活动已删除";
+"Interval Timer" = "间歇计时";
+"Overview" = "概览";
+"Schedule" = "日程";
+"Timer Shortcuts" = "快捷计时";
+"Interval Timers" = "间歇计时";
+"Countdown List" = "倒数日列表";
+"Added" = "已添加";
+"Import to Countdowns?" = "导入到倒数日？";
+"Import and Add" = "导入并添加";
+"An event has to be imported into Countdowns before it can show as a countdown widget on Reminders Home." = "日程需要先导入倒数日，才能作为倒数日小组件显示在 Reminders 主页。";
+"1 item" = "1 项";
+"%lld items" = "%lld 项";
+"%lld left" = "剩 %lld 项";
+"Free" = "无日程";
+"All done for today" = "今天的日程已结束";
+"Now · until %@" = "进行中 · 至 %@";
+"+%lld all-day" = "+%lld 全天";
+"+%lld more" = "还有 %lld 项";
+"No events" = "没有日程";
+"day ago" = "天前";
+"days ago" = "天前";
+"No upcoming countdowns" = "没有即将到来的倒数日";
+"widget.unit.dayLeft" = "天后";
+"widget.unit.daysLeft" = "天后";
+"widget.unit.d" = "天";
+"widget.unit.hr" = "小时后";
+"widget.unit.h" = "时";
+"widget.unit.min" = "分钟后";
+"widget.unit.m" = "分";
+"%lld min remaining" = "还剩 %lld 分钟";
+"%lld min left" = "还剩 %lld 分";
+"Ends %@" = "%@ 下课";
+"Starts %@" = "%@ 上课";
+"Class in %lld min" = "%lld 分钟后上课";
+"In %lld min" = "%lld 分钟后";
+"%@ · in %lld min" = "%@ · 还有 %lld 分";
+"min" = "分";
+"Classes done today" = "今日课程已结束";
+"No classes today" = "今天无课";
+"No upcoming classes" = "近期没有课程";
+"Up next" = "下节课";
+"In class" = "上课中";
+"No more classes today" = "之后没有课了";
+"%@ · no classes" = "%@ · 今天无课";
+"Add timetable" = "添加课程表";
+"Tap to set up your classes" = "点按设置你的课程";
+"+%lld more classes" = "还有 %lld 节";
+"No classes tomorrow" = "明天无课";
+"Paused" = "已暂停";
+"Running" = "计时中";
+"Waiting" = "等待继续";
+"Round %lld/%lld" = "第 %1$lld/%2$lld 轮";
+"Stage %lld" = "阶段 %lld";
+"1 stage" = "1 个阶段";
+"%lld stages" = "%lld 个阶段";
+"1 round" = "1 轮";
+"%lld rounds" = "%lld 轮";
+"Course Table" = "课程表";

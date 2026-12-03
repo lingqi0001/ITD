@@ -33,6 +33,82 @@ struct PocketBaseRecord: Decodable {
     var include_date_time: Bool?
     var include_tags: Bool?
     var include_locations: Bool?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, snapshot, token, payload, owner, owner_email, participants, participant_emails, access_mode,
+             used, used_by_email, shared_list, template_id, title, icon, color_argb, list_type,
+             include_date_time, include_tags, include_locations
+    }
+
+    /// The collections are shared with Android and the web app, so one record with an unexpected field
+    /// type (e.g. a JSON field instead of text, a float number, "" for an empty relation) must not make
+    /// the whole page fail with "The data couldn't be read because it isn't in the correct format".
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func json(_ k: CodingKeys) -> BackupJSON? { (try? c.decodeIfPresent(BackupJSON.self, forKey: k)) ?? nil }
+        func text(_ k: CodingKeys) -> String? {
+            switch json(k) {
+            case .string(let s)?: return s
+            case .int(let i)?: return String(i)
+            case .double(let d)?: return String(d)
+            case .bool(let b)?: return String(b)
+            // A JSON-typed field arrives as an object/array; keep its text so callers can still parse it.
+            case let v? where v.object != nil || v.array != nil:
+                return (try? JSONEncoder().encode(v)).map { String(decoding: $0, as: UTF8.self) }
+            default: return nil
+            }
+        }
+        func bool(_ k: CodingKeys) -> Bool? {
+            switch json(k) {
+            case .bool(let b)?: return b
+            case .int(let i)?: return i != 0
+            case .string(let s)?: return ["true", "1"].contains(s.lowercased())
+            default: return nil
+            }
+        }
+        id = text(.id) ?? ""
+        snapshot = text(.snapshot)
+        token = text(.token)
+        payload = {
+            // Some writers store the payload as a JSON string rather than a JSON field.
+            if case .string(let s)? = json(.payload), let d = s.data(using: .utf8),
+               let parsed = try? JSONDecoder().decode(BackupJSON.self, from: d) { return parsed }
+            return json(.payload)
+        }()
+        owner = text(.owner)
+        owner_email = text(.owner_email)
+        participants = {
+            guard let items = json(.participants)?.array ?? text(.participants).flatMap({
+                try? JSONDecoder().decode(BackupJSON.self, from: Data($0.utf8)).array
+            }) else { return nil }
+            return items.compactMap { item in
+                guard let email = item["email"]?.string, !email.isEmpty else { return nil }
+                return ShareParticipant(email: email,
+                                        role: item["role"]?.string ?? "participant",
+                                        status: item["status"]?.string ?? "invited")
+            }
+        }()
+        participant_emails = json(.participant_emails)?.array?.compactMap(\.string)
+        access_mode = text(.access_mode)
+        used = bool(.used)
+        used_by_email = text(.used_by_email)
+        shared_list = text(.shared_list)
+        template_id = text(.template_id)
+        title = text(.title)
+        icon = text(.icon)
+        color_argb = {
+            switch json(.color_argb) {
+            case .int(let i)?: return Int(i)
+            case .double(let d)? where d.isFinite: return Int(d)
+            case .string(let s)?: return Int(s)
+            default: return nil
+            }
+        }()
+        list_type = text(.list_type)
+        include_date_time = bool(.include_date_time)
+        include_tags = bool(.include_tags)
+        include_locations = bool(.include_locations)
+    }
 }
 
 struct PocketBasePage: Decodable {
@@ -267,6 +343,12 @@ actor PocketBaseClient {
     /// The session currently used for requests, including tokens refreshed after a 401/403 retry.
     func currentSession() -> PocketBaseSession { active }
 
+    /// Decodes a server response, naming the failing field instead of Swift's generic format error.
+    private static func decodeRecord<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
+        do { return try JSONDecoder().decode(type, from: data) }
+        catch { throw BackupJSONCodec.describe(error) }
+    }
+
     func list(_ collection: String, filter: String? = nil) async throws -> [PocketBaseRecord] {
         var items: [PocketBaseRecord] = []
         var page = 1
@@ -274,7 +356,7 @@ actor PocketBaseClient {
             var query = "perPage=100&page=\(page)"
             if let filter { query += "&filter=" + filter.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)! }
             let response = try await authorized(.GET, path: "/api/collections/\(collection)/records?\(query)", body: nil)
-            let decoded = try JSONDecoder().decode(PocketBasePage.self, from: response)
+            let decoded = try Self.decodeRecord(PocketBasePage.self, from: response)
             items.append(contentsOf: decoded.items)
             if page >= max(decoded.totalPages, 1) { return items }
             page += 1
@@ -283,12 +365,12 @@ actor PocketBaseClient {
 
     func create(_ collection: String, _ body: BackupJSON) async throws -> PocketBaseRecord {
         let data = try await authorized(.POST, path: "/api/collections/\(collection)/records", body: body)
-        return try JSONDecoder().decode(PocketBaseRecord.self, from: data)
+        return try Self.decodeRecord(PocketBaseRecord.self, from: data)
     }
 
     func update(_ collection: String, id: String, _ body: BackupJSON) async throws -> PocketBaseRecord {
         let data = try await authorized(.PATCH, path: "/api/collections/\(collection)/records/\(id)", body: body)
-        return try JSONDecoder().decode(PocketBaseRecord.self, from: data)
+        return try Self.decodeRecord(PocketBaseRecord.self, from: data)
     }
 
     func remove(_ collection: String, id: String) async throws {

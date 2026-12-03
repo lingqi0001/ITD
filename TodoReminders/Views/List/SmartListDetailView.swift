@@ -167,7 +167,7 @@ struct SmartListDetailView: View {
                         Button {
                             for id in selectedIds where store.reminder(id: id)?.reminder.flagged == false { store.toggleFlag(id) }
                             selectedIds.removeAll(); selecting = false
-                        } label: { Label("Flag", systemImage: "flag") }
+                        } label: { Label("Star", systemImage: "star") }
                         Menu("Move to List") {
                             ForEach(store.reminderLists) { list in
                                 Button(list.name) {

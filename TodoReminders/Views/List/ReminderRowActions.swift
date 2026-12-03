@@ -74,7 +74,7 @@ struct ReminderRowActions: ViewModifier {
                 listRowWithSwipeActions(content)
             }
         }
-        .contextMenu { menu }
+        .appContextMenu { menu }
         .sheet(isPresented: $showingDateTime) {
             ReminderDateTimeSheet(reminder: reminder) { updated in
                 if let parentId {
@@ -108,8 +108,8 @@ struct ReminderRowActions: ViewModifier {
                 Button {
                     performToggleFlag()
                 } label: {
-                    ListPixelSwipeLabel(title: reminder.flagged ? "Unflag" : "Flag",
-                                        systemImage: reminder.flagged ? "flag.slash.fill" : "flag.fill")
+                    ListPixelSwipeLabel(title: reminder.flagged ? "Unstar" : "Star",
+                                        systemImage: reminder.flagged ? "star.slash.fill" : "star.fill")
                 }
                 .tint(Color(argb: 0xFFFF9500))
                 Button(action: onDetails) {
@@ -149,8 +149,8 @@ struct ReminderRowActions: ViewModifier {
         [
             ScrollSwipeAction(title: "Details", systemImage: "info.circle", tint: grayColor, action: onDetails),
             ScrollSwipeAction(
-                title: reminder.flagged ? "Unflag" : "Flag",
-                systemImage: reminder.flagged ? "flag.slash.fill" : "flag.fill",
+                title: reminder.flagged ? "Unstar" : "Star",
+                systemImage: reminder.flagged ? "star.slash.fill" : "star.fill",
                 tint: Color(argb: 0xFFFF9500),
                 action: performToggleFlag
             ),
@@ -225,9 +225,7 @@ struct ReminderRowActions: ViewModifier {
         ControlGroup {
             Button(action: onDetails) { Label("Details", systemImage: "info.circle") }
             Button(action: performToggleFlag) { flagLabel }
-            Button(role: .destructive, action: performDelete) {
-                Label("Delete", systemImage: "trash").foregroundStyle(.red)
-            }
+            ContextMenuDeleteButton(action: performDelete)
         }
 
         Menu {
@@ -284,10 +282,8 @@ struct ReminderRowActions: ViewModifier {
             Button("Tomorrow") { setDue(daysFromToday: 1) }
             Button("Next Week") { setDue(daysFromToday: 7) }
             Divider()
-            Button(role: .destructive) {
+            Button("Clear Date") {
                 update { $0.dateEnabled = false; $0.timeEnabled = false; $0.dueAt = nil }
-            } label: {
-                Text("Clear Date")
             }
         } label: {
             Label("Due Date", systemImage: "calendar")
@@ -400,9 +396,9 @@ struct ReminderRowActions: ViewModifier {
     @ViewBuilder
     private var flagLabel: some View {
         if reminder.flagged {
-            Label("Unflag", systemImage: "flag.slash")
+            Label("Unstar", systemImage: "star.slash")
         } else {
-            Label("Flag", systemImage: "flag")
+            Label("Star", systemImage: "star")
         }
     }
 

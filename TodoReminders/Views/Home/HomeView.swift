@@ -28,6 +28,23 @@ struct HomeView: View {
     @State private var newGroupMembers: [String] = []
     @State private var homeWidth: CGFloat = 390
     @AppStorage("home.tagsExpanded") private var tagsExpanded = true
+    @AppStorage(HomeCardSizeStore.defaultsKey) private var cardSizesRaw = ""
+    @AppStorage(HomeCardAnchorStore.defaultsKey) private var cardAnchorsRaw = ""
+    @AppStorage(HomeCardAnchorStore.hiddenKey) private var hiddenSmartRaw = ""
+    @AppStorage(HomeWidgetStore.defaultsKey) private var widgetsRaw = ""
+    @EnvironmentObject private var countdownStore: CountdownStore
+    @EnvironmentObject private var timerStore: TimerStore
+    @Environment(\.appChrome) private var chrome
+    @Namespace private var widgetZoom
+    @State private var showWidgetGallery = false
+    @State private var previewPreset: TimerPreset?
+    @State private var presetEdit: TimerPresetRequest?
+    @StateObject private var adjust = HomeAdjustModel()
+    @State private var showDiscardAdjust = false
+    @State private var gridWidth: CGFloat = 358
+    @State private var pressedCardId: String?
+    @State private var pressStartedInAdjust = false
+    @State private var resizeStart: HomeCardSize?
     @AppStorage("home.sidebarMode") private var sidebarMode = false
     @Environment(\.appUtilityDestination) private var utilityDestination
     @State private var effectiveSidebarMode = UserDefaults.standard.bool(forKey: "home.sidebarMode")
@@ -37,18 +54,14 @@ struct HomeView: View {
     var sidebarOpen: ((HomeRoute) -> Void)? = nil
     /// False when an enclosing NavigationSplitView column already supplies the navigation bar.
     var ownsNavigationStack = true
-    /// The iPad app sidebar's leading button, which collapses it.
-    var onCollapseSidebar: (() -> Void)? = nil
     private var inSidebar: Bool { sidebarOpen != nil }
 
     init(
         sidebarOpen: ((HomeRoute) -> Void)? = nil,
-        ownsNavigationStack: Bool = true,
-        onCollapseSidebar: (() -> Void)? = nil
+        ownsNavigationStack: Bool = true
     ) {
         self.sidebarOpen = sidebarOpen
         self.ownsNavigationStack = ownsNavigationStack
-        self.onCollapseSidebar = onCollapseSidebar
     }
 
     private enum HomeSheet: Identifiable {
@@ -91,11 +104,24 @@ struct HomeView: View {
     private var pinnedLists: [ReminderList] {
         store.pinnedListIds.compactMap { id in userLists.first { $0.id == id } }
     }
+    /// Pinned as a home card. While adjusting, the draft decides, so a list unpinned there shows up in
+    /// My Lists right away (Android parity) instead of after Done.
+    private func togglePinnedOnHome(_ listId: String) {
+        guard adjust.active else { store.togglePinned(listId); return }
+        let id = "pinned:" + listId
+        withAnimation(Self.cardSpring) {
+            if adjust.order.contains(id) { adjust.moveToMyLists(id) } else { adjust.restore(id) }
+        }
+    }
+
+    private func isPinnedOnHome(_ listId: String) -> Bool {
+        adjust.active ? adjust.order.contains("pinned:" + listId) : store.pinnedListIds.contains(listId)
+    }
     private var groups: [ReminderList] { store.lists.filter(\.isGroup) }
     private var ungroupedLists: [ReminderList] {
         let groupIds = Set(groups.map(\.id))
         return userLists.filter { list in
-            guard !store.pinnedListIds.contains(list.id) else { return false }
+            guard !isPinnedOnHome(list.id) else { return false }
             guard let parent = list.parentGroupId else { return true }
             return !groupIds.contains(parent)
         }
@@ -168,6 +194,59 @@ struct HomeView: View {
         // Android: search opens a bar at the bottom of the screen, not under the title.
         .bottomSearchBar(isPresented: $searchPresented, text: $searchText)
         .toolbar { toolbarContent }
+        .alert("Discard changes?", isPresented: $showDiscardAdjust) {
+            Button("Keep Editing", role: .cancel) {}
+            Button("Discard", role: .destructive) {
+                withAnimation(Self.cardSpring) { adjust.end() }
+            }
+        } message: {
+            Text("Your changes to the home cards will be lost.")
+        }
+        .sheet(isPresented: $showWidgetGallery) {
+            HomeWidgetDataProvider(addedIds: Set(gridIds)) {
+                HomeWidgetGallerySheet(
+                    onAdd: { addWidget($0) },
+                    onAddEvent: { eventId in
+                        countdownStore.pinEvent(eventId)
+                        addWidget(homeEventCountdownWidgetId(eventId))
+                    }
+                )
+            }
+        }
+        .fullScreenCover(item: $previewPreset) { preset in
+            TimerPresetPreview(
+                preset: preset,
+                palette: preset.paletteId.map { TimerPalettes.palette(id: $0) } ?? timerStore.palette,
+                onStart: {
+                    previewPreset = nil
+                    var started = preset
+                    started.startsImmediately = true
+                    timerStore.openPreset(started)
+                    chrome?.select(.timer)
+                },
+                onEdit: {
+                    previewPreset = nil
+                    presetEdit = TimerPresetRequest(preset: preset, isNew: false)
+                },
+                onClose: { previewPreset = nil }
+            )
+            // Grows out of the shortcut widget and shrinks back into it (iOS 18 zoom), like the countdowns.
+            .zoomDestination(id: HomeWidgetKind.timerShortcut.id(preset.id), in: widgetZoom)
+        }
+        // Already saved by HomeWidgetBridge; an open adjust draft takes it too so Done keeps it.
+        .sheet(item: $presetEdit) { req in
+            TimerPresetEditor(
+                original: req.preset, isNew: req.isNew,
+                onSave: { timerStore.savePreset($0) },
+                onDelete: { timerStore.deletePreset(req.preset) }
+            )
+            .environmentObject(timerStore)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .homeWidgetAdd)) { note in
+            if adjust.active, let id = note.object as? String {
+                withAnimation(Self.cardSpring) { adjust.addWidget(id) }
+            }
+        }
     }
 
     /// Sidebar home: the same page, without the tab's stack, "+", depth or pop-to-root hooks (those
@@ -212,6 +291,9 @@ struct HomeView: View {
                     case .smart(let kind): SmartListDetailView(kind: kind)
                     case .group(let id): SidebarGroupView(groupId: id) { path.append(.list($0)) }
                     case .recentlyDeleted: RecentlyDeletedView()
+                    case .widget(let widgetRoute):
+                        HomeWidgetDestination(route: widgetRoute)
+                            .zoomDestination(id: widgetRoute.widgetId, in: widgetZoom)
                     }
                 }
                 .restoreTabBarOnInteractivePop(.reminders)
@@ -232,57 +314,480 @@ struct HomeView: View {
 
     // MARK: - Home content
 
+    private var cardSizes: [String: HomeCardSize] { HomeCardSizeStore.decode(cardSizesRaw) }
+    private var cardAnchors: [String: HomeGridCell] { HomeCardAnchorStore.decode(cardAnchorsRaw) }
+    private var hiddenSmartIds: [String] { HomeCardAnchorStore.decodeHidden(hiddenSmartRaw) }
+
+    private func cardSize(_ id: String) -> HomeCardSize { cardSizes[id] ?? homeCardDefaultSize(id) }
+
+    /// Widgets on this device's home grid (per device, never synced).
+    private var widgetIds: [String] { HomeWidgetStore.decode(widgetsRaw) }
+
+    static let cardSpring = Animation.spring(response: 0.36, dampingFraction: 0.84)
+
+    /// Cards on the grid as saved: visible smart lists that are not hidden, then pinned lists, in stored order.
+    private var committedGridIds: [String] {
+        let hidden = Set(hiddenSmartIds)
+        return store.orderedHomeCardIds.filter { id in
+            if let kind = SmartListKind(rawValue: id) { return store.isSmartListVisible(kind) && !hidden.contains(id) }
+            return id.hasPrefix("pinned:") && store.list(id: String(id.dropFirst(7))) != nil
+        } + widgetIds
+    }
+
+    private var gridIds: [String] { adjust.active ? adjust.order : committedGridIds }
+
+    private func gridSize(_ id: String) -> HomeCardSize { adjust.active ? adjust.size(id) : cardSize(id) }
+
+    // MARK: Adjust mode (long-press a card): Cancel / Done, corner buttons, drag to move, handle to resize.
+
+    private func beginAdjust() {
+        adjust.begin(ids: committedGridIds, sizes: cardSizes, anchors: cardAnchors, hidden: hiddenSmartIds)
+    }
+
+    private func commitAdjust() {
+        widgetsRaw = HomeWidgetStore.encode(adjust.order.filter(isHomeWidgetId))
+        let order = adjust.order.filter { id in
+            !isHomeWidgetId(id) && (SmartListKind(rawValue: id) != nil || store.list(id: String(id.dropFirst(7))) != nil)
+        }
+        for kind in SmartListKind.defaultOrder {
+            let visible = order.contains(kind.rawValue)
+            if store.isSmartListVisible(kind) != visible { store.setSmartListVisible(kind, visible: visible) }
+        }
+        for listId in Array(store.pinnedListIds) where !order.contains("pinned:" + listId) {
+            store.unpinHomeList(listId)
+        }
+        for id in order where id.hasPrefix("pinned:") && !store.pinnedListIds.contains(String(id.dropFirst(7))) {
+            store.pinHomeList(String(id.dropFirst(7)))
+        }
+        store.reorderSmartLists(order + store.orderedHomeCardIds.filter { !order.contains($0) })
+        cardSizesRaw = HomeCardSizeStore.encode(adjust.sizes)
+        cardAnchorsRaw = HomeCardAnchorStore.encode(adjust.anchors)
+        hiddenSmartRaw = HomeCardAnchorStore.encodeHidden(adjust.hidden)
+        withAnimation(Self.cardSpring) { adjust.end() }
+    }
+
+    private func cancelAdjust() {
+        if adjust.dirty { showDiscardAdjust = true } else { withAnimation(Self.cardSpring) { adjust.end() } }
+    }
+
+    private func openCard(_ id: String) {
+        if isHomeWidgetId(id) { openWidget(id); return }
+        if let kind = SmartListKind(rawValue: id) { open(.smart(kind)) }
+        else if id.hasPrefix("pinned:") { open(.list(String(id.dropFirst(7)))) }
+    }
+
     private var homeCardGrid: some View {
-        let previewShape = RoundedRectangle(cornerRadius: isPixel ? 0 : 16, style: .continuous)
-        return LazyVGrid(columns: gridColumns, spacing: 8) {
-            ForEach(store.orderedHomeCardIds, id: \.self) { cardId in
-                if let kind = SmartListKind(rawValue: cardId), store.isSmartListVisible(kind) {
-                    SmartListCard(kind: kind, count: store.count(for: kind)) {
-                        open(.smart(kind))
-                    }
-                    .contentShape(.contextMenuPreview, previewShape)
-                    .contextMenu {
-                        Button { store.setSmartListVisible(kind, visible: false) } label: {
-                            Label("Hide", systemImage: "eye.slash")
-                        }
-                    }
-                } else if cardId.hasPrefix("pinned:"), let list = store.list(id: String(cardId.dropFirst(7))) {
-                    let palette = HomeCardPalette.forList(list.colorArgb)
-                    Button { open(.list(list.id)) } label: {
-                        VStack(alignment: .leading, spacing: 0) {
-                            HStack(alignment: .top) {
-                                Image(systemName: list.icon).font(.system(size: 25, weight: .semibold))
-                                Spacer(minLength: 4)
-                                HomeCountLabel(count: list.isSmartList ? store.customSmartReminders(for: list).count : list.incompleteCount)
-                            }
-                            Spacer(minLength: 0)
-                            Text(list.name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
-                        }
-                        .padding(12).frame(maxWidth: .infinity, alignment: .leading).frame(height: 80)
-                        .foregroundStyle(.white)
-                        .background { HomeCardGradient(colors: palette.colors, centerX: palette.centerX) }
-                        .contentShape(previewShape)
-                    }
-                    .buttonStyle(HomeCardPressStyle(pixel: isPixel))
-                    .contentShape(.contextMenuPreview, previewShape)
-                    .contextMenu {
-                        Button { sheet = list.isSmartList ? .smartListEditor(list.id) : .listInfo(list.id) } label: {
-                            Label("Show List Info", systemImage: "info.circle")
-                        }
-                        Button { store.unpinHomeList(list.id) } label: {
-                            Label("Unpin List", systemImage: "pin.slash.fill")
-                        }
-                        Button(role: .destructive) { pendingDelete = list } label: {
-                            Label("Delete List", systemImage: "trash").foregroundStyle(.red)
-                        }
-                    }
+        let ids = gridIds
+        let spacing: CGFloat = 8, rowH: CGFloat = 80
+        let unit = max(0, (gridWidth - spacing * 3) / 4)
+        let cells = layoutHomeCards(ids, size: gridSize, anchors: adjust.active ? adjust.anchors : cardAnchors)
+        let rows = ids.map { (cells[$0]?.row ?? 0) + gridSize($0).h }.max() ?? 0
+        let height = rows == 0 ? 0 : CGFloat(rows) * rowH + CGFloat(rows - 1) * spacing
+        return HomeWidgetDataProvider(addedIds: Set(ids)) { VStack(alignment: .leading, spacing: 14) {
+            ZStack(alignment: .topLeading) {
+                ForEach(ids, id: \.self) { id in
+                    let size = gridSize(id)
+                    let cell = cells[id] ?? HomeGridCell(col: 0, row: 0)
+                    let frame = CGRect(
+                        x: CGFloat(cell.col) * (unit + spacing),
+                        y: CGFloat(cell.row) * (rowH + spacing),
+                        width: unit * CGFloat(size.w) + spacing * CGFloat(size.w - 1),
+                        height: rowH * CGFloat(size.h) + spacing * CGFloat(size.h - 1)
+                    )
+                    homeCard(id, size: size, frame: frame, unit: unit, rowH: rowH, spacing: spacing, rows: rows)
                 }
             }
-        }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .frame(height: height, alignment: .topLeading)
+            .coordinateSpace(name: "homeGrid")
+            .background {
+                GeometryReader { geometry in
+                    Color.clear
+                        .onAppear { gridWidth = geometry.size.width }
+                        .onChange(of: geometry.size.width) { _, width in gridWidth = width }
+                }
+            }
+
+            if adjust.active {
+                addWidgetButton.transition(.opacity.combined(with: .move(edge: .top)))
+            }
+
+            if adjust.active && !adjust.hidden.isEmpty {
+                hiddenTray.transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        } }
         .environment(\.locale, locale)
         .environment(\.colorScheme, colorScheme)
         .environment(\.appSkin, appSkin)
         .environment(\.pixelPalette, pixelPalette)
+    }
+
+    @ViewBuilder
+    private func homeCardFace(_ id: String, size: HomeCardSize) -> some View {
+        if isHomeWidgetId(id) {
+            HomeWidgetContent(id: id, size: size)
+        } else if let kind = SmartListKind(rawValue: id) {
+            SmartListCardFace(
+                kind: kind,
+                count: store.count(for: kind),
+                size: size,
+                previews: size.w >= 3 || size.h == 2 ? store.reminders(for: kind).prefix(3).map { HomeCardPreview($0.reminder) } : []
+            )
+        } else if id.hasPrefix("pinned:"), let list = store.list(id: String(id.dropFirst(7))) {
+            let palette = HomeCardPalette.forList(list.colorArgb)
+            HomeCardBody(
+                title: Text(list.name),
+                count: list.isSmartList ? store.customSmartReminders(for: list).count : list.incompleteCount,
+                size: size,
+                previews: list.isSmartList || (size.w < 3 && size.h == 1) ? [] : list.reminders.filter { !$0.completed }.prefix(3).map { HomeCardPreview($0) }
+            ) {
+                Image(systemName: list.icon).font(.system(size: 25, weight: .semibold)).frame(width: 28, height: 28)
+            }
+            .background { HomeCardGradient(colors: palette.colors, centerX: palette.centerX) }
+            .clipShape(RoundedRectangle(cornerRadius: isPixel ? 0 : 16, style: .continuous))
+        }
+    }
+
+    private func homeCard(_ id: String, size: HomeCardSize, frame: CGRect, unit: CGFloat, rowH: CGFloat, spacing: CGFloat, rows: Int) -> some View {
+        let dragging = adjust.dragId == id
+        let origin = dragging
+            ? CGPoint(x: adjust.dragOrigin.x + adjust.dragTranslation.width, y: adjust.dragOrigin.y + adjust.dragTranslation.height)
+            : frame.origin
+        let shape = RoundedRectangle(cornerRadius: isPixel ? 0 : 16, style: .continuous)
+        return homeCardFace(id, size: size)
+            .frame(width: frame.width, height: frame.height)
+            .modifier(HomeWidgetZoomSource(key: homeWidgetZoomKey(id), namespace: widgetZoom))
+            .contentShape(shape)
+            .overlay {
+                if adjust.active && !dragging {
+                    cornerControls(id, unit: unit, rowH: rowH, spacing: spacing)
+                        .transition(.scale(scale: 0.4).combined(with: .opacity))
+                }
+            }
+            .scaleEffect(dragging ? 1.04 : 1)
+            .shadow(color: .black.opacity(dragging ? 0.22 : 0), radius: dragging ? 14 : 0, y: dragging ? 6 : 0)
+            .onTapGesture { if !adjust.active { openCard(id) } }
+            .gesture(cardGesture(id, frame: frame, unit: unit, rowH: rowH, spacing: spacing, rows: rows))
+            .popover(isPresented: Binding(get: { adjust.menuId == id }, set: { if !$0 && adjust.menuId == id { adjust.menuId = nil } }),
+                     attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
+                cardMenu(id).presentationCompactAdaptation(.popover)
+            }
+            .offset(x: origin.x, y: origin.y)
+            // Above the other cards while held or dragged, so nothing clips it; all cards above the lists while adjusting.
+            .zIndex(dragging || pressedCardId == id ? 2 : (adjust.active ? 1 : 0))
+            .accessibilityElement(children: .contain)
+            .accessibilityAction(named: Text("Edit Home Cards")) { withAnimation(Self.cardSpring) { beginAdjust() } }
+    }
+
+    /// Normal: long-press enters adjust mode and, if the finger moves on, keeps dragging. Adjust: a shorter
+    /// long-press then drag moves the card; releasing without moving opens the card menu.
+    private func cardGesture(_ id: String, frame: CGRect, unit: CGFloat, rowH: CGFloat, spacing: CGFloat, rows: Int) -> some Gesture {
+        LongPressGesture(minimumDuration: adjust.active ? 0.28 : 0.45)
+            .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named("homeGrid")))
+            .onChanged { value in
+                guard case .second(true, let drag) = value else { return }
+                if pressedCardId != id {
+                    pressedCardId = id
+                    pressStartedInAdjust = adjust.active
+                    HomeHaptics.lift()
+                    if !adjust.active { withAnimation(Self.cardSpring) { beginAdjust() } }
+                }
+                guard let drag else { return }
+                let t = drag.translation
+                if adjust.dragId != id {
+                    guard hypot(t.width, t.height) > 6 else { return }
+                    adjust.startDrag(id, origin: frame.origin)
+                }
+                adjust.dragTranslation = t
+                let s = adjust.size(id)
+                let x = adjust.dragOrigin.x + t.width, y = adjust.dragOrigin.y + t.height
+                let col = min(max(Int((x / (unit + spacing)).rounded()), 0), 4 - s.w)
+                let row = min(max(Int((y / (rowH + spacing)).rounded()), 0), rows)
+                if withAnimation(Self.cardSpring, { adjust.dragTo(id, cell: HomeGridCell(col: col, row: row)) }) {
+                    HomeHaptics.tick()
+                }
+            }
+            .onEnded { value in
+                defer { pressedCardId = nil }
+                if adjust.dragId == id {
+                    withAnimation(Self.cardSpring) { adjust.endDrag() }
+                } else if case .second(true, _) = value, pressStartedInAdjust {
+                    adjust.menuId = id
+                }
+            }
+    }
+
+    /// Corner controls sit inside the card, concentric with its 16pt corners: 4pt inset + 12pt radius.
+    private func cornerControls(_ id: String, unit: CGFloat, rowH: CGFloat, spacing: CGFloat) -> some View {
+        ZStack {
+            HStack(spacing: 4) {
+                if isHomeWidgetId(id) {
+                    cornerButton("minus", "Remove Widget") {
+                        withAnimation(Self.cardSpring) { adjust.moveToMyLists(id) }
+                    }
+                } else {
+                    cornerButton("pin.slash.fill", "Unpin") {
+                        withAnimation(Self.cardSpring) { adjust.moveToMyLists(id) }
+                    }
+                }
+                if SmartListKind(rawValue: id) != nil {
+                    cornerButton("eye.slash.fill", "Hide") {
+                        withAnimation(Self.cardSpring) { adjust.hide(id) }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            resizeHandle(id, unit: unit, rowH: rowH, spacing: spacing)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+        }
+        .padding(4)
+    }
+
+    private func cornerButton(_ symbol: String, _ label: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(.primary)
+                .frame(width: 24, height: 24)
+                .modifier(HomeCornerGlass())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(label))
+    }
+
+    /// Drag the handle to resize; it snaps to the nearest of the eight footprints. Its own high-priority drag
+    /// means touching it never also long-presses the card.
+    private func resizeHandle(_ id: String, unit: CGFloat, rowH: CGFloat, spacing: CGFloat) -> some View {
+        HomeResizeCornerGlyph()
+            .stroke(.primary, style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+            .frame(width: 11, height: 11)
+            .frame(width: 24, height: 24)
+            .modifier(HomeCornerGlass())
+            .contentShape(Circle())
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .named("homeGrid"))
+                    .onChanged { value in
+                        let start = resizeStart ?? adjust.size(id)
+                        if resizeStart == nil { resizeStart = start }
+                        let fw = CGFloat(start.w) + value.translation.width / (unit + spacing)
+                        let fh = CGFloat(start.h) + value.translation.height / (rowH + spacing)
+                        func distance(_ s: HomeCardSize) -> CGFloat { abs(CGFloat(s.w) - fw) + abs(CGFloat(s.h) - fh) }
+                        guard let best = homeCardSupportedSizes(id).min(by: { distance($0) < distance($1) }) else { return }
+                        if best != adjust.size(id) {
+                            withAnimation(Self.cardSpring) { adjust.resize(id, to: best) }
+                            HomeHaptics.tick()
+                        }
+                    }
+                    .onEnded { _ in resizeStart = nil }
+            )
+            .accessibilityLabel(Text("Resize"))
+    }
+
+    /// Long-press menu while adjusting: size, move to My Lists, hide (smart lists) or info / delete (pinned lists).
+    @ViewBuilder
+    private func cardMenu(_ id: String) -> some View {
+        VStack(spacing: 0) {
+            Picker(selection: Binding(get: { adjust.size(id) }, set: { size in
+                withAnimation(Self.cardSpring) { adjust.resize(id, to: size) }
+            })) {
+                ForEach(homeCardSupportedSizes(id)) { size in
+                    (Text(verbatim: "\(size.label)  ") + Text(size.name)).tag(size)
+                }
+            } label: {
+                Label("Card Size", systemImage: "square.grid.2x2")
+            }
+            .pickerStyle(.menu)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            Divider()
+            if isHomeWidgetId(id) {
+                cardMenuRow("Remove Widget", "minus.circle", role: .destructive) {
+                    withAnimation(Self.cardSpring) { adjust.moveToMyLists(id) }
+                }
+            } else {
+                cardMenuRow("Move to My Lists", "pin.slash") {
+                    withAnimation(Self.cardSpring) { adjust.moveToMyLists(id) }
+                }
+            }
+            if SmartListKind(rawValue: id) != nil {
+                Divider()
+                cardMenuRow("Hide", "eye.slash") {
+                    withAnimation(Self.cardSpring) { adjust.hide(id) }
+                }
+            } else if let list = store.list(id: String(id.dropFirst(7))) {
+                Divider()
+                cardMenuRow("Show List Info", "info.circle") {
+                    sheet = list.isSmartList ? .smartListEditor(list.id) : .listInfo(list.id)
+                }
+                Divider()
+                cardMenuRow("Delete List", "trash", role: .destructive) { pendingDelete = list }
+            }
+        }
+        .frame(width: 250)
+    }
+
+    private func cardMenuRow(_ title: LocalizedStringKey, _ symbol: String, role: ButtonRole? = nil, action: @escaping () -> Void) -> some View {
+        Button(role: role) {
+            adjust.menuId = nil
+            action()
+        } label: {
+            HStack {
+                Text(title)
+                Spacer()
+                Image(systemName: symbol)
+            }
+            .foregroundStyle(role == .destructive ? Color.red : Color.primary)
+            .padding(.horizontal, 16)
+            .frame(height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: Widgets
+
+    private var addWidgetButton: some View {
+        Button { showWidgetGallery = true } label: {
+            Label("Add Widget", systemImage: "plus")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .modifier(HomeTrayGlass())
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity)
+    }
+
+    /// Puts a widget on the grid: into the draft while adjusting, otherwise saved right away.
+    private func addWidget(_ id: String) {
+        guard HomeWidgetKind.of(id) != nil else { return }
+        if adjust.active {
+            withAnimation(Self.cardSpring) { adjust.addWidget(id) }
+        } else if !widgetIds.contains(id) {
+            withAnimation(Self.cardSpring) { widgetsRaw = HomeWidgetStore.encode(widgetIds + [id]) }
+        }
+        HomeHaptics.lift()
+    }
+
+    /// Tap on a widget: countdowns and activities zoom into their detail page; the rest open their tab.
+    private func openWidget(_ id: String) {
+        if let route = HomeWidgetRoute.of(id) {
+            open(.widget(route))
+            return
+        }
+        switch HomeWidgetKind.of(id) {
+        case .countdownList: chrome?.select(.countdown)
+        case .agenda: chrome?.select(.calendar)
+        case .course: chrome?.select(.courses)
+        case .timerShortcut:
+            guard let preset = timerStore.presets.first(where: { $0.id == homeWidgetArg(id) }) else { return }
+            if preset.startsImmediately {
+                timerStore.openPreset(preset)
+                chrome?.select(.timer)
+            } else {
+                previewPreset = preset
+            }
+        default: break
+        }
+    }
+
+    /// Hidden smart lists while adjusting; tap one to put it back on the grid.
+    private var hiddenTray: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Hidden")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .padding(.leading, 12)
+            HomeFlowLayout(spacing: 8) {
+                ForEach(adjust.hidden, id: \.self) { id in
+                    if let kind = SmartListKind(rawValue: id) {
+                        Button {
+                            withAnimation(Self.cardSpring) { adjust.restore(id) }
+                        } label: {
+                            HStack(spacing: 6) {
+                                SmartListGlyph(kind: kind)
+                                    .foregroundStyle(kind.tint)
+                                    .frame(width: 16, height: 16)
+                                Text(LocalizedStringKey(kind.englishTitle))
+                                    .foregroundStyle(.primary)
+                            }
+                            .font(.subheadline.weight(.medium))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .modifier(HomeTrayGlass())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Smart lists taken off the card grid are listed in My Lists, like any other list (draft while adjusting).
+    private var myListSmartKinds: [SmartListKind] {
+        if adjust.active {
+            return store.orderedSmartLists.filter { !adjust.order.contains($0.rawValue) && !adjust.hidden.contains($0.rawValue) }
+        }
+        let hidden = Set(hiddenSmartIds)
+        return store.orderedSmartLists.filter { !store.isSmartListVisible($0) && !hidden.contains($0.rawValue) }
+    }
+
+    private func pinSmartList(_ kind: SmartListKind) {
+        withAnimation(Self.cardSpring) {
+            hiddenSmartRaw = HomeCardAnchorStore.encodeHidden(hiddenSmartIds.filter { $0 != kind.rawValue })
+            store.setSmartListVisible(kind, visible: true)
+        }
+    }
+
+    private func hideSmartList(_ kind: SmartListKind) {
+        withAnimation(Self.cardSpring) {
+            var ids = hiddenSmartIds
+            if !ids.contains(kind.rawValue) { ids.append(kind.rawValue) }
+            hiddenSmartRaw = HomeCardAnchorStore.encodeHidden(ids)
+        }
+    }
+
+    /// Right swipe pins it back as a card, left swipe hides it; smart lists have no info.
+    private func smartListRow(_ kind: SmartListKind) -> some View {
+        ScrollSwipeRow(
+            rowId: "smart:" + kind.rawValue,
+            activeId: $activeSwipeId,
+            leading: ScrollSwipeAction(title: "Pin to Cards", systemImage: "pin.fill", tint: Color(argb: 0xFFFFD60A)) {
+                pinSmartList(kind)
+            },
+            trailing: [
+                ScrollSwipeAction(title: "Hide", systemImage: "eye.slash.fill", tint: Color(argb: 0xFFFF9F0A)) {
+                    hideSmartList(kind)
+                },
+            ]
+        ) {
+            routeLink(.smart(kind)) {
+                HStack(spacing: 12) {
+                    SmartListIcon(kind: kind)
+                    Text(LocalizedStringKey(kind.englishTitle)).foregroundStyle(.primary).lineLimit(1)
+                    Spacer()
+                    if kind.showsCount {
+                        Text(store.count(for: kind), format: .number).foregroundStyle(.secondary)
+                    }
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                }
+                .padding(.horizontal, 16)
+                .frame(minHeight: 52)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .appContextMenu {
+            Button { pinSmartList(kind) } label: {
+                Label("Pin to Cards", systemImage: "pin.fill")
+            }
+            Button { hideSmartList(kind) } label: {
+                Label("Hide", systemImage: "eye.slash")
+            }
+        }
     }
 
     private var homeList: some View {
@@ -294,6 +799,7 @@ struct HomeView: View {
                 } else {
                     homeCardGrid
                         .padding(.horizontal, 16)
+                        .zIndex(1)
 
                     if isPixel {
                         pixelListsSection
@@ -313,6 +819,7 @@ struct HomeView: View {
             .padding(.bottom, searchPresented ? 88 : 28)
         }
         .scrollBounceBehavior(.always, axes: .vertical)
+        .scrollDisabled(adjust.dragId != nil || resizeStart != nil)
         .scrollIndicators(.hidden)
         .scrollContentBackground(.hidden)
         .background {
@@ -363,12 +870,12 @@ struct HomeView: View {
 
     private var editableLists: [ReminderList] {
         let roots = store.lists.filter { item in
-            !store.pinnedListIds.contains(item.id) &&
+            !isPinnedOnHome(item.id) &&
             (item.parentGroupId == nil || !groups.contains { $0.id == item.parentGroupId })
         }
         return roots.flatMap { item -> [ReminderList] in
             guard item.isGroup else { return [item] }
-            return [item] + store.lists.filter { $0.parentGroupId == item.id && !store.pinnedListIds.contains($0.id) }
+            return [item] + store.lists.filter { $0.parentGroupId == item.id && !isPinnedOnHome($0.id) }
         }
     }
 
@@ -515,7 +1022,10 @@ struct HomeView: View {
                     if let kind = SmartListKind(rawValue: id) {
                         HStack(spacing: 12) {
                             Button {
-                                withAnimation { store.setSmartListVisible(kind, visible: !store.isSmartListVisible(kind)) }
+                                withAnimation {
+                                    hiddenSmartRaw = HomeCardAnchorStore.encodeHidden(hiddenSmartIds.filter { $0 != kind.rawValue })
+                                    store.setSmartListVisible(kind, visible: !store.isSmartListVisible(kind))
+                                }
                             } label: {
                                 Image(systemName: store.isSmartListVisible(kind) ? "checkmark.circle.fill" : "circle")
                                     .foregroundStyle(store.isSmartListVisible(kind) ? Color.blue : Color.secondary)
@@ -610,7 +1120,7 @@ struct HomeView: View {
                         .homePixelSurface(first: index == 0, last: index == lists.count - 1)
                         .listRowDrag(editReorder, id: dragId, actions: editDragActions(for: dragId))
                         .opacity(editRowIsLifted(dragId) ? 0 : 1)
-                        .contextMenu {
+                        .appContextMenu {
                             if !list.isGroup {
                                 Button { store.pinHomeList(list.id) } label: { Label("Pin List", systemImage: "pin.fill") }
                                 Menu("Move to Group") {
@@ -630,15 +1140,8 @@ struct HomeView: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        // Android phone home has no leading button; the sidebar toggle only exists in the wide
-        // (tablet) layout, so iPad keeps it.
-        if let onCollapseSidebar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button(action: onCollapseSidebar) { Image(systemName: "sidebar.left") }
-                    .tint(.primary)
-                    .accessibilityLabel("Hide Sidebar")
-            }
-        } else if horizontalSizeClass == .regular && !inSidebar {
+        // The sidebar toggle lives on the detail/content toolbar; the sidebar itself has no leading button.
+        if horizontalSizeClass == .regular && !inSidebar {
             ToolbarItem(placement: .topBarLeading) {
                 Button { sheet = .navigation } label: { Image(systemName: "sidebar.left") }
                     .accessibilityLabel("Show Sidebar")
@@ -648,7 +1151,19 @@ struct HomeView: View {
             // Apple Reminders shows no title on the home screen; "Lists" is kept for the back button.
             Text(verbatim: "")
         }
-        if isEditingLists {
+        if adjust.active {
+            // Home card adjust mode: Cancel (asks before discarding) and Done, like Android.
+            ToolbarItem(placement: .cancellationAction) {
+                Button { cancelAdjust() } label: { Image(systemName: "xmark") }
+                    .tint(.primary)
+                    .accessibilityLabel("Cancel")
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button { commitAdjust() } label: { Image(systemName: "checkmark") }
+                    .tint(Color(argb: 0xFF0A84FF))
+                    .accessibilityLabel("Done")
+            }
+        } else if isEditingLists {
             // Android edit mode: New Group + New List share one capsule, Done is a separate blue ✓.
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button { newGroupMembers = []; showNewGroup = true } label: { Image(systemName: "rectangle.stack.badge.plus") }
@@ -883,7 +1398,7 @@ struct HomeView: View {
     private func homeDragActions(for list: ReminderList) -> ListRowDragActions {
         ListRowDragActions(
             accepts: { target in
-                guard target != list.id, !store.pinnedListIds.contains(target) else { return false }
+                guard target != list.id, !isPinnedOnHome(target) else { return false }
                 if list.isGroup {
                     return store.list(id: target)?.parentGroupId != list.id
                 }
@@ -893,7 +1408,7 @@ struct HomeView: View {
                 target == list.id || (list.isGroup && store.list(id: target)?.parentGroupId == list.id)
             },
             canHold: { target in
-                !list.isGroup && !store.pinnedListIds.contains(target) && target != list.id
+                !list.isGroup && !isPinnedOnHome(target) && target != list.id
             },
             didHold: { target in
                 if store.list(id: target)?.isGroup == true {
@@ -953,10 +1468,16 @@ struct HomeView: View {
                 .font(.system(size: 22, weight: .bold))
                 .foregroundStyle(.primary)
                 .padding(.horizontal, 12)
-            homeCardGroup(firstCount: items.count + (hasDeleted ? 1 : 0)) {
+            homeCardGroup(firstCount: myListSmartKinds.count + items.count + (hasDeleted ? 1 : 0)) {
+                ForEach(Array(myListSmartKinds.enumerated()), id: \.element) { index, kind in
+                    VStack(spacing: 0) {
+                        if index > 0 { homeRowSeparator(inset: 60, isPixel: false) }
+                        smartListRow(kind)
+                    }
+                }
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                     VStack(spacing: 0) {
-                        if index > 0 {
+                        if index > 0 || !myListSmartKinds.isEmpty {
                             homeRowSeparator(inset: item.parentGroupId == nil ? 60 : 76, isPixel: false)
                         }
                         if item.isGroup {
@@ -967,8 +1488,8 @@ struct HomeView: View {
                     }
                 }
                 if hasDeleted {
-                    if !items.isEmpty { homeRowSeparator(inset: 60, isPixel: false) }
-                    recentlyDeletedRow(first: items.isEmpty, last: true)
+                    if !items.isEmpty || !myListSmartKinds.isEmpty { homeRowSeparator(inset: 60, isPixel: false) }
+                    recentlyDeletedRow(first: items.isEmpty && myListSmartKinds.isEmpty, last: true)
                 }
             }
         }
@@ -1061,10 +1582,8 @@ struct HomeView: View {
             .listRowDrag(homeReorder, id: group.id, actions: homeDragActions(for: group))
         }
         .opacity(homeReorder.source == group.id ? 0 : 1)
-        .contextMenu {
-            Button(role: .destructive) { pendingGroupDelete = group } label: {
-                Label("Delete Group", systemImage: "trash")
-            }
+        .appContextMenu {
+            ContextMenuDeleteButton("Delete Group") { pendingGroupDelete = group }
         }
     }
 
@@ -1079,7 +1598,7 @@ struct HomeView: View {
     }
 
     private func listRow(_ list: ReminderList, indent: CGFloat = 0, first: Bool = false, last: Bool = false) -> some View {
-        let pinned = store.pinnedListIds.contains(list.id)
+        let pinned = isPinnedOnHome(list.id)
         let isMerge = homeReorder.landing?.target == list.id && homeReorder.landing?.position == .inside
         let hiddenAsChild = list.parentGroupId != nil && homeReorder.source == list.parentGroupId
         let grayColor = Color(argb: colorScheme == .dark ? 0xFF46454A : 0xFF8E8E93)
@@ -1092,7 +1611,7 @@ struct HomeView: View {
                 systemImage: pinned ? "pin.slash.fill" : "pin.fill",
                 tint: Color(argb: 0xFFFFD60A)
             ) {
-                withAnimation { store.togglePinned(list.id) }
+                withAnimation { togglePinnedOnHome(list.id) }
             },
             trailing: [
                 ScrollSwipeAction(title: "Info", systemImage: "info.circle", tint: grayColor) {
@@ -1130,15 +1649,15 @@ struct HomeView: View {
             .modifier(SidebarListDropTarget(list: list, store: store, enabled: inSidebar))
         }
         .opacity(homeReorder.source == list.id || hiddenAsChild ? 0 : 1)
-        .contextMenu {
+        .appContextMenu {
             Button {
                 sheet = list.isSmartList ? .smartListEditor(list.id) : .listInfo(list.id)
             } label: {
                 Label("Show List Info", systemImage: "info.circle")
             }
-            Button { store.togglePinned(list.id) } label: {
-                Label(store.pinnedListIds.contains(list.id) ? "Unpin List" : "Pin List",
-                      systemImage: store.pinnedListIds.contains(list.id) ? "pin.slash.fill" : "pin.fill")
+            Button { togglePinnedOnHome(list.id) } label: {
+                Label(isPinnedOnHome(list.id) ? "Unpin List" : "Pin List",
+                      systemImage: isPinnedOnHome(list.id) ? "pin.slash.fill" : "pin.fill")
             }
             if !groups.isEmpty {
                 Menu("Move to Group") {
@@ -1148,9 +1667,7 @@ struct HomeView: View {
                     }
                 }
             }
-            Button(role: .destructive) { pendingDelete = list } label: {
-                Label("Delete List", systemImage: "trash").foregroundStyle(.red)
-            }
+            ContextMenuDeleteButton("Delete List") { pendingDelete = list }
         }
     }
 

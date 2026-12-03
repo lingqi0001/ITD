@@ -103,11 +103,14 @@ private struct IntervalSequenceList: View {
                             }
                             .listRowDrag(sequenceReorder, id: seq.id, actions: seqs.count > 1 ? actions : nil)
                             .opacity(sequenceReorder.source == seq.id ? 0 : 1)
-                            .contextMenu {
+                            .appContextMenu {
                                 Button { store.startInterval(seq) } label: { Label("Start", systemImage: "play.fill") }
                                     .disabled(seq.timeline().isEmpty)
                                 Button { onEdit(seq) } label: { Label("Edit", systemImage: "pencil") }
-                                Button(role: .destructive) { store.deleteSequence(seq) } label: { Label("Delete", systemImage: "trash").foregroundStyle(.red) }
+                                Button { HomeWidgetBridge.requestAdd(HomeWidgetKind.interval.id(seq.id)) } label: {
+                                    Label(HomeWidgetStrings.addToHome, systemImage: HomeWidgetStrings.addToHomeSymbol)
+                                }
+                                ContextMenuDeleteButton { store.deleteSequence(seq) }
                             }
                             if index < seqs.count - 1 {
                                 Color(uiColor: .separator)
@@ -256,9 +259,13 @@ struct IntervalTimelineBar: View {
 struct IntervalDetailView: View {
     @EnvironmentObject private var store: TimerStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.appChrome) private var chrome
     @State private var cardSize: CGSize = .zero
     let sequenceId: String
     let onEdit: (IntervalSequence) -> Void
+    /// Tab whose stack pushed this page (the Reminders home opens it from an activity widget). Starting a run
+    /// from another tab switches to the Timer tab, where the run page lives.
+    var originTab: AppTab = .timer
 
     var body: some View {
         Group {
@@ -268,7 +275,7 @@ struct IntervalDetailView: View {
                 ContentUnavailableView("Activity Deleted", systemImage: "trash")
             }
         }
-        .restoreTabBarOnInteractivePop(.timer)
+        .restoreTabBarOnInteractivePop(originTab)
     }
 
     /// Android IntervalDetailScreen: the same lifted portrait card as a countdown, with the cover photo
@@ -328,6 +335,10 @@ struct IntervalDetailView: View {
                         store.startInterval(seq)
                         TimerHaptics.tap()
                         dismiss()
+                        if originTab != .timer {
+                            store.mode = .interval
+                            chrome?.select(.timer)
+                        }
                     } label: {
                         Label(isRunning ? LocalizedStringKey("Restart") : LocalizedStringKey("Start"), systemImage: "play.fill")
                             .font(.system(size: 17, weight: .semibold))
@@ -377,6 +388,14 @@ struct IntervalDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    HomeWidgetBridge.requestAdd(HomeWidgetKind.interval.id(seq.id))
+                } label: {
+                    Label(HomeWidgetStrings.addToHome, systemImage: HomeWidgetStrings.addToHomeSymbol)
+                }
+                .tint(.primary)
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 PreviewCardShareButton(size: cardSize) { card } label: {
                     Label("Share", systemImage: "square.and.arrow.up")

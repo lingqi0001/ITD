@@ -55,7 +55,7 @@ struct CalendarEventRow: View {
             if !readOnly {
                 Button(role: .destructive) { onDelete(occurrence) } label: { Label("Delete", systemImage: "trash") }
                 Button { calendarStore.toggleFlag(eventId: event.id) } label: {
-                    Label(event.flagged ? "Unflag" : "Flag", systemImage: event.flagged ? "flag.slash" : "flag")
+                    Label(event.flagged ? "Unstar" : "Star", systemImage: event.flagged ? "star.slash" : "star")
                 }
                 .tint(Color(argb: 0xFFFF9500))
                 if let onDetails {
@@ -64,7 +64,7 @@ struct CalendarEventRow: View {
                 }
             }
         }
-        .contextMenu {
+        .appContextMenu {
             // Android menu header: Details · Flag · Share (.ics) · Delete.
             ControlGroup {
                 if let onDetails {
@@ -72,14 +72,14 @@ struct CalendarEventRow: View {
                 }
                 if !readOnly {
                     Button { calendarStore.toggleFlag(eventId: event.id) } label: {
-                        Label(event.flagged ? "Unflag" : "Flag", systemImage: event.flagged ? "flag.slash" : "flag")
+                        Label(event.flagged ? "Unstar" : "Star", systemImage: event.flagged ? "star.slash" : "star")
                     }
                 }
                 ShareLink(item: CalendarICSInterchange.document(name: event.title, events: [event]), preview: SharePreview(event.title)) {
                     Label("Share (.ics)", systemImage: "square.and.arrow.up")
                 }
                 if !readOnly {
-                    Button(role: .destructive) { onDelete(occurrence) } label: { Label("Delete", systemImage: "trash").foregroundStyle(.red) }
+                    ContextMenuDeleteButton { onDelete(occurrence) }
                 }
             }
             eventTimerMenu
@@ -153,7 +153,7 @@ struct CalendarEventRow: View {
                 Image(systemName: "bell").font(.system(size: 13))
             }
             if event.flagged {
-                Image(systemName: "flag.fill").font(.system(size: 13)).foregroundStyle(.orange)
+                Image(systemName: "star.fill").font(.system(size: 13)).foregroundStyle(.orange)
             }
         }
         .font(.system(size: 14))

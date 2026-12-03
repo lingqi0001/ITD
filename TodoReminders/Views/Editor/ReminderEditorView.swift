@@ -930,7 +930,7 @@ private struct ReminderFlagPrioritySection: View {
 
     var body: some View {
         Section {
-            ToggleRow(title: "Flagged", systemImage: "flag", isOn: $draft.flagged)
+            ToggleRow(title: "Starred", systemImage: "star", isOn: $draft.flagged)
 
             Picker(selection: $draft.priority) {
                 ForEach(ReminderPriority.allCases) { p in

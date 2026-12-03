@@ -63,6 +63,9 @@ final class CountdownStore: ObservableObject {
     @Published private(set) var excludedCalendarIds: Set<String> = []
     /// Calendars explicitly included even when subscriptions/holiday calendars are excluded by default.
     @Published private(set) var includedCalendarIds: Set<String> = []
+    /// Calendar events the user chose one by one (e.g. "Add to Reminders Home" → import): always shown as
+    /// countdowns, whatever their calendar's filter or the horizon (Android SourceFilter.pinEvent).
+    @Published private(set) var pinnedEventIds: Set<String> = []
     /// Show hidden rows too (Android "showHidden").
     @Published var showHidden: Bool = false {
         didSet { defaults.set(showHidden, forKey: Keys.showHidden) }
@@ -81,6 +84,7 @@ final class CountdownStore: ObservableObject {
         static let listsOff = "countdown.sourceListsOff"
         static let calendarsOff = "countdown.sourceCalendarsOff"
         static let calendarsOn = "countdown.sourceCalendarsOn"
+        static let eventsOn = "countdown.sourceEventsOn"
     }
 
     /// How far ahead the page looks for dated reminders (Android IMPORT_HORIZON_MILLIS).
@@ -96,6 +100,7 @@ final class CountdownStore: ObservableObject {
         excludedListIds = Set(defaults.stringArray(forKey: Keys.listsOff) ?? [])
         excludedCalendarIds = Set(defaults.stringArray(forKey: Keys.calendarsOff) ?? [])
         includedCalendarIds = Set(defaults.stringArray(forKey: Keys.calendarsOn) ?? [])
+        pinnedEventIds = Set(defaults.stringArray(forKey: Keys.eventsOn) ?? [])
         showHidden = defaults.bool(forKey: Keys.showHidden)
         load()
         loadDeleted()
@@ -165,8 +170,9 @@ final class CountdownStore: ObservableObject {
         }
         let calendarById = Dictionary(calendars.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for event in events {
-            guard let calendar = calendarById[event.calendarId], calendar.isVisible,
-                  isCalendarIncluded(calendar) else { continue }
+            guard let calendar = calendarById[event.calendarId] else { continue }
+            let eventPinned = pinnedEventIds.contains(event.id)
+            guard eventPinned || (calendar.isVisible && isCalendarIncluded(calendar)) else { continue }
             var reminder = Reminder(title: event.title)
             reminder.notes = event.notes
             reminder.url = event.url
@@ -181,7 +187,7 @@ final class CountdownStore: ObservableObject {
                 icon: "calendar",
                 colorArgb: calendar.colorArgb
             )
-            guard let target = item.targetDate(now: now), target <= horizon else { continue }
+            guard let target = item.targetDate(now: now), eventPinned || target <= horizon else { continue }
             if !showHidden && hiddenIds.contains(item.id) { continue }
             out.append((target, CountdownImportedItem(item: item, source: .event(eventId: event.id))))
         }
@@ -454,6 +460,14 @@ final class CountdownStore: ObservableObject {
     func toggleImportedPin(id: String) {
         if pinnedImportedIds.contains(id) { pinnedImportedIds.remove(id) } else { pinnedImportedIds.insert(id) }
         saveSet(pinnedImportedIds, Keys.pinnedImported)
+    }
+
+    func isEventPinned(_ eventId: String) -> Bool { pinnedEventIds.contains(eventId) }
+
+    /// Imports one calendar event into Countdowns (only on the user's explicit choice).
+    func pinEvent(_ eventId: String) {
+        guard pinnedEventIds.insert(eventId).inserted else { return }
+        saveSet(pinnedEventIds, Keys.eventsOn)
     }
 
     func toggleListIncluded(_ listId: String) {

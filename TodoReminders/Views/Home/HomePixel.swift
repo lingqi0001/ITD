@@ -37,19 +37,33 @@ struct HomePixelCardSurface: View {
     }
 }
 
-/// Card count: 5x7 bitmap digits in the pixel skin, the usual 28pt number otherwise.
+/// Card count: 5x7 bitmap digits in the pixel skin, the usual 28pt number otherwise. On one-column cards
+/// (`compact`) longer numbers step down so 3–4 digits still fit (Android: 28 / 23 / 19 / 16 sp, 2 dp pixel cells).
 struct HomeCountLabel: View {
     let count: Int
+    var compact = false
     @Environment(\.isPixel) private var isPixel
+
+    private var digits: Int { String(count).count }
+
+    private var fontSize: CGFloat {
+        guard compact else { return 28 }
+        switch digits {
+        case ...2: return 28
+        case 3: return 23
+        case 4: return 19
+        default: return 16
+        }
+    }
 
     var body: some View {
         if isPixel {
-            PixelDigits(String(count), color: .white, cell: 3)
+            PixelDigits(String(count), color: .white, cell: compact && digits >= 3 ? 2 : 3)
                 .padding(.top, 2)
                 .accessibilityHidden(true)
         } else {
             Text(count, format: .number)
-                .font(.system(size: 28, weight: .semibold))
+                .font(.system(size: fontSize, weight: .semibold))
                 .contentTransition(.numericText())
                 .lineLimit(1)
         }

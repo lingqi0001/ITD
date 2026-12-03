@@ -81,10 +81,10 @@ struct ReminderRow: View {
                     titleText
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if reminder.flagged {
-                        Image(systemName: "flag.fill")
+                        Image(systemName: "star.fill")
                             .font(.system(size: 15))
                             .foregroundStyle(showsCompleted ? Color.secondary : Color.orange)
-                            .accessibilityLabel(Text("Flagged"))
+                            .accessibilityLabel(Text("Starred"))
                     }
                 }
 

@@ -269,6 +269,6 @@ struct PixelCountdownList: View {
         }
         .listRowDrag(reorder, id: e.id, actions: dragActions(e.id))
         .opacity(reorder.source == e.id ? 0 : 1)
-        .contextMenu { e.menu }
+        .appContextMenu { e.menu }
     }
 }

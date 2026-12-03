@@ -172,7 +172,7 @@ struct GroceryListView: View {
                     .foregroundStyle(reminder.completed ? Color.secondary : Color.primary)
                     .strikethrough(reminder.completed)
                 Spacer()
-                if reminder.flagged { Image(systemName: "flag.fill").foregroundStyle(.orange) }
+                if reminder.flagged { Image(systemName: "star.fill").foregroundStyle(.orange) }
                 }
             }
             .buttonStyle(.plain)
@@ -180,7 +180,7 @@ struct GroceryListView: View {
         .contentShape(Rectangle())
         .listRowBackground(Color.clear)
         .listPixelRowRule(inset: 34)
-        .contextMenu {
+        .appContextMenu {
             Button("Edit") { editorMode = .edit(reminderId: reminder.id) }
             Button { withAnimation { store.moveGroceryReminderToSuggested(reminder.id, in: listId) } } label: {
                 Label("Move to Suggested Category", systemImage: "sparkles")

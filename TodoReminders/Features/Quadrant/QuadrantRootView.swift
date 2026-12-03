@@ -137,7 +137,7 @@ private struct QuadrantCard: View {
         }
         .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .onTapGesture(perform: onOpen)
-        .contextMenu {
+        .appContextMenu {
             Button { controller.beginQuickAdd(quadrant) } label: { Label("New Reminder", systemImage: "plus.circle") }
             Button { controller.eventEditorMode = .new(start: ReminderStore.quadrantNextHour()) } label: { Label("New Event", systemImage: "calendar.badge.plus") }
         }
@@ -228,10 +228,10 @@ private struct QuadrantCompactRow: View {
             Text(item.title).font(.system(size: 14)).strikethrough(item.completed)
                 .foregroundStyle(item.completed ? .secondary : .primary).lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if item.flagged { Image(systemName: "flag.fill").font(.system(size: 10)).foregroundStyle(quadrant.accent) }
+            if item.flagged { Image(systemName: "star.fill").font(.system(size: 10)).foregroundStyle(quadrant.accent) }
         }.padding(.trailing, 4).contentShape(Rectangle())
         .onTapGesture { open() }
-        .contextMenu { QuadrantItemMenu(item: item) }
+        .appContextMenu { QuadrantItemMenu(item: item) }
         .draggable(payload.encodedString) {
             QuadrantDragPreview(title: item.title, tint: item.event.map { calendarStore.color(for: $0) } ?? quadrant.accent)
                 .onAppear { CrossScreenDrag.shared.begin(payload: payload) }
@@ -283,7 +283,7 @@ private struct QuadrantDetailView: View {
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         Button { controller.deletePrompt = item } label: { ListPixelSwipeLabel(title: "Delete", systemImage: "trash.fill") }.tint(.red)
                         Button { controller.bulkFlag([item], reminders: store, calendars: calendarStore) } label: {
-                            ListPixelSwipeLabel(title: item.flagged ? "Unflag" : "Flag", systemImage: item.flagged ? "flag.slash.fill" : "flag.fill")
+                            ListPixelSwipeLabel(title: item.flagged ? "Unstar" : "Star", systemImage: item.flagged ? "star.slash.fill" : "star.fill")
                         }.tint(.orange)
                         Button { open(item) } label: { ListPixelSwipeLabel(title: "Details", systemImage: "info.circle") }.tint(.gray)
                     }
@@ -331,7 +331,7 @@ private struct QuadrantDetailView: View {
             return true
         } isTargeted: { dropTargeted = $0 }
         .animation(.easeOut(duration: 0.15), value: dropTargeted)
-        .contextMenu(forSelectionType: String.self) { ids in selectionMenu(ids, rows: rows) } primaryAction: { ids in
+        .appContextMenu(forSelectionType: String.self) { ids in selectionMenu(ids, rows: rows) } primaryAction: { ids in
             guard !editMode.isEditing, ids.count == 1, let item = rows.first(where: { $0.key == ids.first }) else { return }
             open(item)
         }
@@ -383,7 +383,7 @@ private struct QuadrantDetailView: View {
                     } }
                 } label: { Label("Move to Quadrant", systemImage: "square.grid.2x2") }
                 Spacer()
-                Button { controller.bulkFlag(rows.filter { selection.contains($0.key) }, reminders: store, calendars: calendarStore) } label: { Label("Flag", systemImage: "flag") }
+                Button { controller.bulkFlag(rows.filter { selection.contains($0.key) }, reminders: store, calendars: calendarStore) } label: { Label("Star", systemImage: "star") }
                 Spacer()
                 Button { controller.bulkComplete(rows.filter { selection.contains($0.key) }, reminders: store); selection = [] } label: { Label("Complete", systemImage: "checkmark.circle") }
                 Spacer()
@@ -407,7 +407,7 @@ private struct QuadrantDetailView: View {
             Menu {
                 ForEach(Quadrant.allCases) { q in Button(q.title) { controller.bulkMove(selected, to: q, reminders: store, calendars: calendarStore) } }
             } label: { Label("Move to Quadrant", systemImage: "square.grid.2x2") }
-            Button { controller.bulkFlag(selected, reminders: store, calendars: calendarStore) } label: { Label("Flag", systemImage: "flag") }
+            Button { controller.bulkFlag(selected, reminders: store, calendars: calendarStore) } label: { Label("Star", systemImage: "star") }
             Button { controller.bulkComplete(selected, reminders: store) } label: { Label("Complete", systemImage: "checkmark.circle") }
         }
     }
@@ -435,7 +435,7 @@ private struct QuadrantDetailRow: View {
                     .foregroundStyle(item.completed ? .secondary : .primary).lineLimit(6)
                 if item.flagged || !attributes.isEmpty {
                     HStack(spacing: 4) {
-                        if item.flagged { Image(systemName: "flag.fill").font(.caption).foregroundStyle(quadrant.accent) }
+                        if item.flagged { Image(systemName: "star.fill").font(.caption).foregroundStyle(quadrant.accent) }
                         if !attributes.isEmpty { Text(attributes).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                     }
                 }
@@ -505,7 +505,7 @@ private struct QuadrantItemMenu: View {
     var body: some View {
         Button { open() } label: { Label("Show Details", systemImage: "info.circle") }
         Button { controller.bulkFlag([item], reminders: store, calendars: calendarStore) } label: {
-            Label(item.flagged ? "Unflag" : "Flag", systemImage: item.flagged ? "flag.slash" : "flag")
+            Label(item.flagged ? "Unstar" : "Star", systemImage: item.flagged ? "star.slash" : "star")
         }.disabled(readOnly)
         if let r = item.reminder {
             Button { withAnimation { store.toggleCompleted(r.id) } } label: {
@@ -532,7 +532,7 @@ private struct QuadrantItemMenu: View {
         }.disabled(readOnly)
         if !readOnly {
             Divider()
-            Button(role: .destructive) { controller.deletePrompt = item } label: { Label("Delete", systemImage: "trash").foregroundStyle(.red) }
+            ContextMenuDeleteButton { controller.deletePrompt = item }
         }
     }
     private func open() {

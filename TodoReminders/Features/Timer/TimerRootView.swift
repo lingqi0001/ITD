@@ -975,12 +975,15 @@ private struct TimerShortcutGrid: View {
             .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(TimerPressStyle())
-        .contextMenu {
+        .appContextMenu {
             if store.presets.first?.id != item.id {
                 Button { store.movePresetToFront(item) } label: { Label("Move to Front", systemImage: "pin") }
             }
             Button { onEdit(item) } label: { Label("Edit", systemImage: "info.circle") }
-            Button(role: .destructive) { pendingDelete = item } label: { Label("Delete", systemImage: "trash").foregroundStyle(.red) }
+            Button { HomeWidgetBridge.requestAdd(HomeWidgetKind.timerShortcut.id(item.id)) } label: {
+                Label(HomeWidgetStrings.addToHome, systemImage: HomeWidgetStrings.addToHomeSymbol)
+            }
+            ContextMenuDeleteButton { pendingDelete = item }
         }
 
     }
@@ -1081,6 +1084,17 @@ struct TimerPresetPreview: View {
                     .reminderGlass(cornerRadius: 22)
                     .accessibilityLabel("Back")
                     Spacer()
+                    Button {
+                        HomeWidgetBridge.requestAdd(HomeWidgetKind.timerShortcut.id(preset.id))
+                    } label: {
+                        Image(systemName: HomeWidgetStrings.addToHomeSymbol)
+                            .font(.system(size: 18, weight: .semibold))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .reminderGlass(cornerRadius: 22)
+                    .accessibilityLabel(Text(HomeWidgetStrings.addToHome))
                     PreviewCardShareButton(size: cardSize) { card } label: {
                         Image(systemName: "square.and.arrow.up")
                             .font(.system(size: 18, weight: .semibold))

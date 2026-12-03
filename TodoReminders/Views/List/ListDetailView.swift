@@ -181,7 +181,7 @@ struct ListDetailView: View {
                             if let ref = store.reminder(id: id), !ref.reminder.flagged { store.toggleFlag(id) }
                         }
                         selecting = false; selectedIds.removeAll()
-                    } label: { Label("Flag", systemImage: "flag") }
+                    } label: { Label("Star", systemImage: "star") }
                     Menu("Move to List") {
                         ForEach(store.reminderLists.filter { $0.id != listId }) { target in
                             Button(target.name) {
@@ -523,7 +523,7 @@ struct ListDetailView: View {
                 }
 
                 if flagged {
-                    Image(systemName: "flag.fill")
+                    Image(systemName: "star.fill")
                         .font(.system(size: 13))
                         .foregroundStyle(Color(argb: 0xFFFF9500))
                         .padding(.top, 3)
@@ -672,16 +672,14 @@ struct ListDetailView: View {
             .textCase(nil)
             .contentShape(Rectangle())
             .onTapGesture { withAnimation(.snappy) { toggleCollapsed(section.id) } }
-            .contextMenu {
+            .appContextMenu {
                 Button {
                     startRename(section)
                 } label: {
                     Label("Rename", systemImage: "pencil")
                 }
-                Button(role: .destructive) {
+                ContextMenuDeleteButton("Delete Section") {
                     withAnimation { store.deleteSection(section.id, in: listId) }
-                } label: {
-                    Label("Delete Section", systemImage: "trash").foregroundStyle(.red)
                 }
             }
         } else {

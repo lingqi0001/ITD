@@ -24,6 +24,6 @@ struct SettingIcon: View {
     Form {
         Label { Text("Date") } icon: { SettingIcon(systemName: "calendar", color: .red) }
         Label { Text("Time") } icon: { SettingIcon(systemName: "clock.fill", color: .blue) }
-        Label { Text("Flag") } icon: { SettingIcon(systemName: "flag.fill", color: .orange) }
+        Label { Text("Star") } icon: { SettingIcon(systemName: "star.fill", color: .orange) }
     }
 }

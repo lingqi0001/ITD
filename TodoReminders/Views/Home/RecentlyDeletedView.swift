@@ -370,17 +370,15 @@ struct RecentlyDeletedView: View {
                         }
                     }
                 )
-                .contextMenu {
+                .appContextMenu {
                     if !selecting {
                         Button {
                             recoverExtra(extra)
                         } label: {
                             Label("Recover", systemImage: "arrow.uturn.backward")
                         }
-                        Button(role: .destructive) {
+                        ContextMenuDeleteButton {
                             pendingDeleteExtra = extra
-                        } label: {
-                            Label("Delete", systemImage: "trash")
                         }
                     }
                 }
@@ -443,7 +441,7 @@ struct RecentlyDeletedView: View {
                     enabled: canReorder && handleDragId == nil
                 )
                 .opacity(reorder.source == rowId ? 0 : 1)
-                .contextMenu {
+                .appContextMenu {
                     if !selecting {
                         Button {
                             recover([rowId], to: nil)
@@ -457,11 +455,9 @@ struct RecentlyDeletedView: View {
                         } label: {
                             Label("Move", systemImage: "list.bullet")
                         }
-                        Button(role: .destructive) {
+                        ContextMenuDeleteButton {
                             pendingDeleteIds = [rowId]
                             confirmSingleDelete = true
-                        } label: {
-                            Label("Delete", systemImage: "trash")
                         }
                     }
                 }

@@ -44,10 +44,40 @@ struct TodoBackupEnvelope: Codable, Equatable {
     }
 }
 
+/// `value` is kept as text in memory; on the wire a "set" is a JSON array of strings, as on Android.
 struct BackupPreferenceEntry: Codable, Equatable {
     var key: String
     var type: String
     var value: String
+
+    init(key: String, type: String, value: String) {
+        self.key = key; self.type = type; self.value = value
+    }
+
+    enum CodingKeys: String, CodingKey { case key, type, value }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = try c.decode(String.self, forKey: .key)
+        type = try c.decode(String.self, forKey: .type)
+        if type == "set", let items = try? c.decode([String].self, forKey: .value) {
+            value = String(decoding: try JSONEncoder().encode(items), as: UTF8.self)
+        } else {
+            // Older iOS builds wrote a set as a JSON-encoded string.
+            value = try c.decode(String.self, forKey: .value)
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(key, forKey: .key)
+        try c.encode(type, forKey: .type)
+        if type == "set", let items = try? JSONDecoder().decode([String].self, from: Data(value.utf8)) {
+            try c.encode(items, forKey: .value)
+        } else {
+            try c.encode(value, forKey: .value)
+        }
+    }
 }
 
 struct BackupPreferenceGroup: Codable, Equatable {
@@ -254,7 +284,9 @@ enum TodoBackupCodec {
     static func decode(_ data: Data) throws -> (envelope: TodoBackupEnvelope, text: String) {
         guard data.count <= maxBytes else { throw BackupError("Backup exceeds the 10 MB limit") }
         let decoder = BackupJSONCodec.decoder()
-        let envelope = try decoder.decode(TodoBackupEnvelope.self, from: data)
+        let envelope: TodoBackupEnvelope
+        do { envelope = try decoder.decode(TodoBackupEnvelope.self, from: data) }
+        catch { throw BackupJSONCodec.describe(error) }
         try validate(envelope.data)
         return (envelope, String(decoding: data, as: UTF8.self))
     }

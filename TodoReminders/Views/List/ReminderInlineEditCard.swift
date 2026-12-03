@@ -65,10 +65,10 @@ struct ReminderQuickActionBar: View {
                 Button {
                     apply { $0.flagged.toggle() }
                 } label: {
-                    circle(reminder.flagged ? "flag.fill" : "flag", tint: reminder.flagged ? .orange : .primary)
+                    circle(reminder.flagged ? "star.fill" : "star", tint: reminder.flagged ? .orange : .primary)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(reminder.flagged ? Text("Unflag") : Text("Flag"))
+                .accessibilityLabel(reminder.flagged ? Text("Unstar") : Text("Star"))
                 photoMenu
             }
             .padding(.top, 8)

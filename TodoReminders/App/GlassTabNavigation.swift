@@ -45,6 +45,12 @@ struct GlassTabNavigation: View {
     @State private var lensMotion: UUID?
     @State private var lensOrigin: CGFloat?
     @State private var settling = false
+    /// A tab picked while "More" is open: shown as selected at once, but the page switch waits
+    /// until the fold has (logically) finished, so building the page cannot stall the fold.
+    @State private var pendingTab: AppTab?
+
+    /// What the bar draws as selected: the pending pick, else the real selection.
+    private var shownSelection: AppTab { pendingTab ?? selected }
 
     private static let cellHeight: CGFloat = 54
     private static let inset: CGFloat = 4
@@ -58,6 +64,13 @@ struct GlassTabNavigation: View {
         guard expanded else { return collapsedHeight }
         return collapsedHeight + cellHeight + rowSpacing * 2 + headerHeight + headerTopPadding(for: headerHeight)
     }
+
+    /// The header and second row fade in with the panel, but fade out quickly on fold, so they are
+    /// gone before the top edge reaches them.
+    private static let upperRowTransition = AnyTransition.asymmetric(
+        insertion: .opacity,
+        removal: .opacity.animation(.easeOut(duration: 0.12))
+    )
 
     private static func headerTopPadding(for height: CGFloat) -> CGFloat {
         max(0, cornerRadius - inset - height / 2)
@@ -86,7 +99,7 @@ struct GlassTabNavigation: View {
 
     private var slotCount: Int { max(1, bottomRow.count) }
     private var selectedSlot: Slot {
-        overflow.contains(selected) ? .more : .tab(selected)
+        overflow.contains(shownSelection) ? .more : .tab(shownSelection)
     }
 
     /// Where the lens rests: on More while the second row is open, otherwise on the selection.
@@ -96,7 +109,10 @@ struct GlassTabNavigation: View {
 
     /// Springs from the Android port (Glasmio NavigationTabMotion): resting capsule travel,
     /// and the lens lift/drop on touch.
-    static let restingSpring = Animation.spring(response: 0.40, dampingFraction: 0.85)
+    private static let restingSpringModel = Spring(response: 0.40, dampingRatio: 0.85)
+    static let restingSpring = Animation.spring(restingSpringModel)
+    /// How long the resting spring takes to come fully to rest (not just "logically complete").
+    static var restingSettleDuration: Duration { .seconds(restingSpringModel.settlingDuration) }
     private static let liftSpring = Animation.spring(response: 0.25, dampingFraction: 1)
 
     private var motion: Animation? {
@@ -109,6 +125,8 @@ struct GlassTabNavigation: View {
         }
         .frame(height: Self.height(expanded: expanded, headerHeight: headerHeight))
         .onDisappear {
+            // Never drop a pick if the bar goes away before its fold finished.
+            if let tab = pendingTab { commitPending(tab) }
             lensMotion = nil
             lensOrigin = nil
             settling = false
@@ -135,7 +153,7 @@ struct GlassTabNavigation: View {
                     .fill(Color.primary)
                     .opacity(lens.lifted ? (usesLiquidGlass ? 0 : 0.17) : 0.09)
                     .scaleEffect(lens.lifted && !usesLiquidGlass && !reduceMotion ? 1.08 : 1)
-                    .modifier(LensTravel(center: lens.center, origin: lens.origin, panelHeight: size.height,
+                    .modifier(LensTravel(center: lens.center, origin: lens.origin, panel: size,
                                          size: CGSize(width: lens.width, height: Self.cellHeight),
                                          reach: stretchReach(lens, in: size)))
                     .allowsHitTesting(false)
@@ -154,24 +172,36 @@ struct GlassTabNavigation: View {
                     .padding(.horizontal, Self.cornerRadius - Self.inset)
                     .frame(height: headerHeight)
                     .padding(.top, Self.headerTopPadding(for: headerHeight))
-                    .transition(.opacity)
+                    .transition(Self.upperRowTransition)
                     row(overflow.map(Slot.tab), size: size, response: response, style: nil)
-                        .transition(.opacity)
+                        .transition(Self.upperRowTransition)
                 }
                 row(bottomRow, size: size, response: response,
                     style: itemStyle?.iconOffsets.count == bottomRow.count ? itemStyle : nil)
             }
             .padding(Self.inset)
+            // Keep the rows inside the dock while it folds: the header and second row fade out
+            // where they were, and the edge sliding down used to pass over them, leaving "More"
+            // and the overflow icons drawn outside the bar.
+            .frame(width: size.width, height: size.height, alignment: .bottom)
+            .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius))
 
             // Draw the lens after the icons so their pixels can show through it.
             if #available(iOS 26.0, *), usesLiquidGlass, let lens {
-                foregroundLens(lens, reach: stretchReach(lens, in: size), panelHeight: size.height)
+                foregroundLens(lens, reach: stretchReach(lens, in: size), panel: size)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
         }
         .frame(width: size.width, height: size.height, alignment: .bottom)
-        .animation(reduceMotion ? nil : Self.liftSpring, value: touch != nil)
+        // Lift/drop the lens with the lift spring, but only when the update has no animation of
+        // its own. `.animation(_:value:)` replaced the transaction outright, so releasing on More
+        // (touch ends in the same update that folds the panel) ran the panel's contents on the
+        // 0.25 s lift spring while the outer frame folded on the 0.40 s resting spring: two
+        // curves pulling against each other, which made the fold stutter.
+        .transaction(value: touch != nil) { transaction in
+            if !reduceMotion, transaction.animation == nil { transaction.animation = Self.liftSpring }
+        }
         .contentShape(Rectangle())
         .coordinateSpace(name: Self.space)
         // One gesture handles taps and drags, so a drag released over another tab always lands there.
@@ -278,7 +308,7 @@ struct GlassTabNavigation: View {
     }
 
     @available(iOS 26.0, *)
-    private func foregroundLens(_ lens: SelectionLens, reach: CGFloat, panelHeight: CGFloat) -> some View {
+    private func foregroundLens(_ lens: SelectionLens, reach: CGFloat, panel: CGSize) -> some View {
         let raised = lens.lifted && !reduceMotion
         let extra: CGFloat = raised ? (settling ? 8 : 16) : 0
         return GlassEffectContainer(spacing: 0) {
@@ -290,7 +320,7 @@ struct GlassTabNavigation: View {
                 }
             }
         }
-        .modifier(LensTravel(center: lens.center, origin: lens.origin, panelHeight: panelHeight,
+        .modifier(LensTravel(center: lens.center, origin: lens.origin, panel: panel,
                              size: CGSize(width: lens.width + extra,
                                           height: Self.cellHeight + extra),
                              reach: reach))
@@ -426,38 +456,70 @@ struct GlassTabNavigation: View {
             // while the panel resizes.
             setExpanded(!expanded)
         case .tab(let tab):
-            let collapse = moreExpanded
-            guard tab != selected else {
+            guard tab != shownSelection else {
+                pendingTab = nil
                 onSelect(tab)
                 setExpanded(false)
                 return
             }
             let destination: Slot = overflow.contains(tab) ? .more : .tab(tab)
-            guard destination != selectedSlot else {
-                // Overflow to overflow: the lens already rests on More.
-                withAnimation(motion) {
-                    onSelect(tab)
-                    moreExpanded = false
-                }
-                return
-            }
             let width = slotMetrics(in: size.width).slotWidth
             let left = min(Self.inset + width / 2, size.width / 2)
             let origin = fingerX.map { min(max($0, left), size.width - left) }
                 ?? center(of: lensSlot, in: size)?.x
-            animateLens(from: origin) {
-                onSelect(tab)
-                if collapse { moreExpanded = false }
+
+            guard expanded else {
+                // Plain bottom-row switch: nothing is folding, switch at once.
+                animateLens(from: origin) { onSelect(tab) }
+                return
+            }
+
+            // Fold first; the page switch (which builds or refreshes the page on the main
+            // thread) runs once the fold is logically done, instead of stalling its first frames.
+            let commit = { commitPending(tab) }
+            if destination == lensSlot {
+                // The lens already rests here (an overflow pick, lens on More): no lift, so the
+                // glass outline is not warped and re-pathed on every frame of the fold.
+                guard let motion else {
+                    pendingTab = tab
+                    moreExpanded = false
+                    commit()
+                    return
+                }
+                withAnimation(motion, completionCriteria: .logicallyComplete) {
+                    pendingTab = tab
+                    moreExpanded = false
+                } completion: {
+                    commit()
+                }
+            } else {
+                animateLens(from: origin, then: commit) {
+                    pendingTab = tab
+                    moreExpanded = false
+                }
             }
         }
     }
 
-    private func animateLens(from origin: CGFloat?, _ update: () -> Void) {
+    /// Hands a pending pick to the app. The bar already shows it as selected, so swap the
+    /// pending state for the real selection without animation.
+    private func commitPending(_ tab: AppTab) {
+        guard pendingTab == tab else { return }
+        var swap = Transaction()
+        swap.disablesAnimations = true
+        withTransaction(swap) {
+            onSelect(tab)
+            pendingTab = nil
+        }
+    }
+
+    private func animateLens(from origin: CGFloat?, then: (() -> Void)? = nil, _ update: () -> Void) {
         guard let motion else {
             lensMotion = nil
             lensOrigin = nil
             settling = false
             update()
+            then?()
             return
         }
 
@@ -468,6 +530,7 @@ struct GlassTabNavigation: View {
             settling = false
             update()
         } completion: {
+            then?()
             settleLens(request)
         }
     }
@@ -497,7 +560,7 @@ struct GlassTabNavigation: View {
     }
 
     private func isActive(_ slot: Slot) -> Bool {
-        slot == selectedSlot || slot == .tab(selected)
+        slot == selectedSlot || slot == .tab(shownSelection)
     }
 
     private func symbol(for slot: Slot) -> String {
@@ -515,7 +578,7 @@ struct GlassTabNavigation: View {
     }
 
     private func color(for slot: Slot) -> Color {
-        isActive(slot) ? (tint[selected] ?? .accentColor) : .primary
+        isActive(slot) ? (tint[shownSelection] ?? .accentColor) : .primary
     }
 }
 
@@ -529,16 +592,18 @@ private struct LensTravel: ViewModifier, Animatable {
     let origin: CGFloat?
     let size: CGSize
     let reach: CGFloat
+    let panelWidth: CGFloat
     /// Distance from the panel's bottom edge to the lens centre.
     let fromBottom: CGFloat
 
-    init(center: CGPoint, origin: CGFloat?, panelHeight: CGFloat, size: CGSize, reach: CGFloat) {
+    init(center: CGPoint, origin: CGFloat?, panel: CGSize, size: CGSize, reach: CGFloat) {
         self.x = center.x
         self.target = center.x
         self.origin = origin
         self.size = size
         self.reach = reach
-        self.fromBottom = panelHeight - center.y
+        self.panelWidth = panel.width
+        self.fromBottom = panel.height - center.y
     }
 
     var animatableData: CGFloat {
@@ -546,12 +611,14 @@ private struct LensTravel: ViewModifier, Animatable {
         set { x = newValue }
     }
 
+    /// Bottom-centre alignment plus an offset: the per-frame travel is a pure render
+    /// translation (no layout pass), and the lens stays glued to the bottom edge like the rows.
     func body(content: Content) -> some View {
-        GeometryReader { panel in
-            content
-                .frame(width: size.width + reach * stretch, height: size.height * (1 - 0.1 * stretch))
-                .position(x: x, y: panel.size.height - fromBottom)
-        }
+        let height = size.height * (1 - 0.1 * stretch)
+        content
+            .frame(width: size.width + reach * stretch, height: height)
+            .offset(x: x - panelWidth / 2, y: height / 2 - fromBottom)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
     }
 
     // `x` is the in-flight value; `target` is where it is heading.
@@ -569,11 +636,16 @@ private struct GlassTabLensPosition: Animatable {
     /// Only x and lift animate. `center.y` is measured from the panel's top, which moves when
     /// the second row opens, so it takes the new layout's value at once (the lens never leaves
     /// the bottom row).
+    ///
+    /// x travels weighted by lift (x·lift, lift). A resting lens (lift 0 at both ends) then has
+    /// identical animatable data however far it slides, so the glass outline and every icon
+    /// are not re-evaluated each frame while the plain gray capsule moves (e.g. More closing).
+    /// While lifting in or out at one spot, x·lift / lift stays exactly x.
     var animatableData: AnimatablePair<CGFloat, CGFloat> {
-        get { AnimatablePair(center.x, lift) }
+        get { AnimatablePair(center.x * lift, lift) }
         set {
-            center.x = newValue.first
             lift = newValue.second
+            if lift > 0.001 { center.x = newValue.first / lift }
         }
     }
 

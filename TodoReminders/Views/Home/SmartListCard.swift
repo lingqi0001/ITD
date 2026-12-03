@@ -144,40 +144,18 @@ struct HomeCardPalette {
     }
 }
 
-/// Apple Reminders style smart list tile: colored icon top-left, count top-right, title below.
+/// Smart list tile: glyph, count and title, laid out for the card's footprint on the home grid.
 struct SmartListCard: View {
     let kind: SmartListKind
     let count: Int
+    var size: HomeCardSize = .default
+    var previews: [HomeCardPreview] = []
     let action: () -> Void
     @Environment(\.isPixel) private var isPixel
 
     var body: some View {
-        let cardShape = RoundedRectangle(cornerRadius: isPixel ? 0 : 16, style: .continuous)
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .top) {
-                    Image(systemName: kind == .today ? "\(Calendar.current.component(.day, from: Date())).calendar" : kind.systemImage)
-                        .font(.system(size: 25, weight: .semibold))
-                        .frame(width: 28, height: 28)
-                    Spacer(minLength: 4)
-                    if kind.showsCount {
-                        HomeCountLabel(count: count)
-                    }
-                }
-                Spacer(minLength: 0)
-                Text(LocalizedStringKey(kind.englishTitle))
-                    .font(.system(size: 16, weight: .semibold))
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: 80)
-            .foregroundStyle(.white)
-            .background { HomeCardGradient(colors: kind.cardColors) }
-            .clipShape(cardShape)
-            .contentShape(cardShape)
-            .contentShape(.contextMenuPreview, cardShape)
+            SmartListCardFace(kind: kind, count: count, size: size, previews: previews)
         }
         .buttonStyle(HomeCardPressStyle(pixel: isPixel))
         .accessibilityElement(children: .ignore)
@@ -187,27 +165,40 @@ struct SmartListCard: View {
     }
 }
 
-/// Colored circle with a white glyph. Today shows the current day number inside the calendar glyph.
+/// The card's visuals without a button, for the home grid where tap / long-press / drag are composed by hand.
+struct SmartListCardFace: View {
+    let kind: SmartListKind
+    let count: Int
+    var size: HomeCardSize = .default
+    var previews: [HomeCardPreview] = []
+    @Environment(\.isPixel) private var isPixel
+
+    var body: some View {
+        let cardShape = RoundedRectangle(cornerRadius: isPixel ? 0 : 16, style: .continuous)
+        HomeCardBody(
+            title: Text(LocalizedStringKey(kind.englishTitle)),
+            count: kind.showsCount ? count : nil,
+            size: size,
+            previews: previews
+        ) {
+            SmartListGlyph(kind: kind).frame(width: 28, height: 28)
+        }
+        .background { HomeCardGradient(colors: kind.cardColors) }
+        .clipShape(cardShape)
+        .contentShape(cardShape)
+        .contentShape(.contextMenuPreview, cardShape)
+    }
+}
+
+/// Colored circle with the white smart list glyph.
 struct SmartListIcon: View {
     let kind: SmartListKind
 
     var body: some View {
         ZStack {
             Circle().fill(kind.tint)
-            if kind == .today {
-                TimelineView(.everyMinute) { context in
-                    ZStack {
-                        Image(systemName: "calendar")
-                            .font(.system(size: 16, weight: .semibold))
-                        Text(verbatim: "\(Calendar.current.component(.day, from: context.date))")
-                            .font(.system(size: 8, weight: .heavy, design: .rounded))
-                            .offset(y: 2.5)
-                    }
-                }
-            } else {
-                Image(systemName: kind.systemImage)
-                    .font(.system(size: 15, weight: .semibold))
-            }
+            SmartListGlyph(kind: kind)
+                .frame(width: 19, height: 19)
         }
         .foregroundStyle(.white)
         .frame(width: 32, height: 32)

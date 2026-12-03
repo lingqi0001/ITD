@@ -341,7 +341,7 @@ struct CountdownRootView: View {
             .listRowDrag(countdownReorder, id: item.id, actions: dragActions)
         }
         .opacity(countdownReorder.source == item.id ? 0 : 1)
-        .contextMenu { ownMenu(item, hidden: hidden) }
+        .appContextMenu { ownMenu(item, hidden: hidden) }
     }
 
     private func importedRow(_ imp: CountdownImportedItem) -> some View {
@@ -383,7 +383,7 @@ struct CountdownRootView: View {
             .buttonStyle(.plain)
             .zoomSource(id: CountdownRoute.imported(item.id), in: zoom)
         }
-        .contextMenu { importedMenu(imp, hidden: hidden) }
+        .appContextMenu { importedMenu(imp, hidden: hidden) }
     }
 
     @ViewBuilder
@@ -397,13 +397,12 @@ struct CountdownRootView: View {
         ShareLink(item: CountdownFormat.shareText(for: item, now: now)) {
             Label("Share", systemImage: "square.and.arrow.up")
         }
+        CountdownAddToHomeButton(itemId: item.id)
         Button { store.toggleHidden(id: item.id) } label: {
             Label(hidden ? "Unhide" : "Hide", systemImage: hidden ? "eye" : "eye.slash")
         }
         Divider()
-        Button(role: .destructive) { pendingDelete = item } label: {
-            Label("Delete", systemImage: "trash").foregroundStyle(.red)
-        }
+        ContextMenuDeleteButton { pendingDelete = item }
     }
 
     @ViewBuilder
@@ -414,6 +413,7 @@ struct CountdownRootView: View {
         ShareLink(item: CountdownFormat.shareText(for: imp.item, now: now)) {
             Label("Share", systemImage: "square.and.arrow.up")
         }
+        CountdownAddToHomeButton(itemId: imp.id, eventId: imp.eventId)
         Button { store.toggleHidden(id: imp.id) } label: {
             Label(hidden ? "Unhide" : "Hide", systemImage: hidden ? "eye" : "eye.slash")
         }
@@ -553,7 +553,7 @@ struct CountdownRootView: View {
             case .imported(let imp): return CountdownRoute.imported(imp.id)
             }
         }(), in: zoom)
-        .contextMenu {
+        .appContextMenu {
             switch cell {
             case .own(let own): ownMenu(own, hidden: hidden)
             case .imported(let imp): importedMenu(imp, hidden: hidden)

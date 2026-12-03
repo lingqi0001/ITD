@@ -575,9 +575,7 @@ struct AppSidebar: View {
     @EnvironmentObject private var chrome: AppChrome
 
     var body: some View {
-        HomeView(sidebarOpen: open, onCollapseSidebar: {
-            withAnimation(.snappy) { chrome.sidebarExpanded = false }
-        })
+        HomeView(sidebarOpen: open)
     }
 
     private func open(_ route: HomeRoute) {

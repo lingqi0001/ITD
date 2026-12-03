@@ -113,10 +113,43 @@ enum BackupJSONCodec {
         return f.string(from: date)
     }
 
+    /// Accepts Android's `Instant.toString()` (0–9 fractional digits, e.g. `…57.183087Z`), PocketBase's
+    /// space-separated form (`2026-11-27 00:52:57.183Z`) and plain ISO-8601. ISO8601DateFormatter only
+    /// handles millisecond fractions reliably, so the fraction is normalised to 3 digits first.
     static func parseISO(_ value: String) -> Date? {
+        var text = value.trimmingCharacters(in: .whitespaces)
+        if text.count > 10, text[text.index(text.startIndex, offsetBy: 10)] == " " {
+            text.replaceSubrange(text.index(text.startIndex, offsetBy: 10)...text.index(text.startIndex, offsetBy: 10), with: "T")
+        }
+        if let dot = text.firstIndex(of: "."), let tzStart = text[dot...].firstIndex(where: { $0 == "Z" || $0 == "+" || $0 == "-" }) {
+            let digits = text[text.index(after: dot)..<tzStart]
+            if !digits.isEmpty, digits.allSatisfy(\.isNumber) {
+                let ms = String(digits.prefix(3)).padding(toLength: 3, withPad: "0", startingAt: 0)
+                text.replaceSubrange(text.index(after: dot)..<tzStart, with: ms)
+            }
+        }
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f.date(from: value) ?? ISO8601DateFormatter().date(from: value)
+        return f.date(from: text) ?? ISO8601DateFormatter().date(from: text)
+    }
+
+    /// Turns Swift's generic "The data couldn't be read because it isn't in the correct format" into a
+    /// message that names the offending field, e.g. `data.lists[2].colorArgb: expected Int32`.
+    static func describe(_ error: Error) -> Error {
+        guard let decoding = error as? DecodingError else { return error }
+        func path(_ ctx: DecodingError.Context) -> String {
+            let p = ctx.codingPath.map { $0.intValue.map { "[\($0)]" } ?? ".\($0.stringValue)" }.joined()
+            return p.hasPrefix(".") ? String(p.dropFirst()) : (p.isEmpty ? "(root)" : p)
+        }
+        switch decoding {
+        case .typeMismatch(let type, let ctx): return BackupError("\(path(ctx)): expected \(type)")
+        case .valueNotFound(let type, let ctx): return BackupError("\(path(ctx)): missing \(type) value")
+        case .keyNotFound(let key, let ctx):
+            let base = path(ctx)
+            return BackupError("\(base == "(root)" ? "" : base + ".")\(key.stringValue): missing field")
+        case .dataCorrupted(let ctx): return BackupError("\(path(ctx)): \(ctx.debugDescription)")
+        @unknown default: return error
+        }
     }
 }
 

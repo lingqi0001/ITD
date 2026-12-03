@@ -835,7 +835,7 @@ struct TimerLinkPickerSheet: View {
         let rest = (allowsMultiple || !q.isEmpty) ? matching.filter { !grouped.contains($0.id) } : []
         let groups: [(LocalizedStringKey, [ReminderCandidate])] = [
             (LocalizedStringKey("Due Today"), todayItems),
-            (LocalizedStringKey("Flagged"), flaggedItems),
+            (LocalizedStringKey("Starred"), flaggedItems),
             (LocalizedStringKey(q.isEmpty ? "Other Reminders" : "Search Results"), rest),
         ]
         if groups.allSatisfy({ $0.1.isEmpty }) {

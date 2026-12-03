@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>图标方向</title>
+<style>
+body{margin:0;background:#F2F1F6;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:#111;padding:20px 24px}
+h2{font-size:17px;margin:26px 0 4px}
+p{margin:0 0 12px;color:#777;font-size:13px}
+.set{display:flex;gap:28px;align-items:flex-start;flex-wrap:wrap}
+.grid{display:grid;grid-template-columns:repeat(2,160px);gap:8px}
+.card{height:80px;border-radius:16px;padding:12px;box-sizing:border-box;color:#fff;display:flex;flex-direction:column;justify-content:space-between}
+.card .top{display:flex;justify-content:space-between;align-items:flex-start}
+.card svg{width:28px;height:28px}
+.card .n{font-size:24px;font-weight:700;line-height:1}
+.card .t{font-size:16px;font-weight:600}
+.pink{background:radial-gradient(circle at 28% 35%,#F193B4 0,#EB7EA3 42%,#E1658C 100%)}
+.orange{background:radial-gradient(circle at 28% 35%,#F8CA97 0,#F2BA81 42%,#EAA56A 100%)}
+.list{background:#fff;border-radius:16px;width:280px}
+.row{display:flex;align-items:center;gap:12px;height:48px;padding:0 14px;border-bottom:.5px solid #e5e5ea}
+.row:last-child{border:0}
+.dot{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;color:#fff}
+.dot svg{width:18px;height:18px}
+.row .c{margin-left:auto;color:#8e8e93}
+.inline{display:flex;gap:16px;align-items:center;background:#fff;border-radius:16px;padding:14px 18px}
+.inline svg{width:22px;height:22px}
+</style></head><body>
+
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <!-- 24-unit grid, shared geometry -->
+    <path id="bellBody" d="M12 3.6C8.5 3.6 6.3 6.3 6.3 9.7V13c0 1.6-.8 2.6-1.8 3.4-.6.5-.3 1.4.5 1.4h14c.8 0 1.1-.9.5-1.4-1-.8-1.8-1.8-1.8-3.4V9.7c0-3.4-2.2-6.1-5.7-6.1Z"/>
+    <path id="bellClap" d="M9.7 19.4c.3 1.1 1.2 1.9 2.3 1.9s2-.8 2.3-1.9Z"/>
+    <polygon id="star" points="12,4.4 14.59,9.24 20.18,10.14 16.18,14.16 17.05,19.76 12,17.2 6.95,19.76 7.82,14.16 3.82,10.14 9.41,9.24"/>
+  </defs>
+</svg>
+
+<h2>A · 圆角实心</h2>
+<p>和 SF Symbols 实心图标同一个重量级，形状更圆、更胖，最贴合现在的列表</p>
+<div class="set" data-style="A"></div>
+
+<h2>B · 双色调</h2>
+<p>主体半透明，细节实色；同样是单色，但多一层层次，比实心更轻</p>
+<div class="set" data-style="B"></div>
+
+<h2>C · 圆角线性</h2>
+<p>1.8 粗细的圆头描边，最克制，像 Things / Notion 一类的风格</p>
+<div class="set" data-style="C"></div>
+
+<script>
+const S = {
+  A: {
+    bell: `<use href="#bellBody" fill="currentColor"/><use href="#bellClap" fill="currentColor"/><circle cx="12" cy="2.9" r="1.2" fill="currentColor"/>`,
+    star: `<use href="#star" fill="currentColor" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/>`
+  },
+  B: {
+    bell: `<use href="#bellBody" fill="currentColor" opacity=".45"/><rect x="4.2" y="15.9" width="15.6" height="1.9" rx=".95" fill="currentColor"/><use href="#bellClap" fill="currentColor"/><circle cx="12" cy="2.9" r="1.2" fill="currentColor"/>`,
+    star: `<use href="#star" fill="currentColor" opacity=".45" stroke="currentColor" stroke-opacity=".45" stroke-width="2.2" stroke-linejoin="round"/><g transform="translate(12 12.4) scale(.48) translate(-12 -12.8)"><use href="#star" fill="currentColor" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/></g>`
+  },
+  C: {
+    bell: `<g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#bellBody"/><path d="M10 20.2c.4.7 1.1 1.1 2 1.1s1.6-.4 2-1.1"/><path d="M12 3.6V2.4"/></g>`,
+    star: `<g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><use href="#star"/></g>`
+  }
+};
+const svg = (k, n) => `<svg viewBox="0 0 24 24">${S[k][n]}</svg>`;
+document.querySelectorAll('.set').forEach(el => {
+  const k = el.dataset.style;
+  el.innerHTML = `
+  <div class="grid">
+    <div class="card pink"><div class="top">${svg(k,'bell')}<span class="n">3</span></div><div class="t">紧急</div></div>
+    <div class="card orange"><div class="top">${svg(k,'star')}<span class="n">5</span></div><div class="t">星标</div></div>
+  </div>
+  <div class="list">
+    <div class="row"><span class="dot" style="background:#FF375F">${svg(k,'bell')}</span>提醒<span class="c">4</span></div>
+    <div class="row"><span class="dot" style="background:#FF9F0A">${svg(k,'star')}</span>星标<span class="c">7</span></div>
+  </div>
+  <div class="inline" style="color:#FF9F0A">${svg(k,'star')}<span style="color:#111">待办里的星标记</span><span style="color:#FF375F;display:flex">${svg(k,'bell')}</span></div>`;
+});
+</script>
+</body></html>

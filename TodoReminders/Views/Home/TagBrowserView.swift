@@ -41,10 +41,10 @@ struct TagBrowserView: View {
                                 filterChip(LocalizedStringKey("#" + tag), selected: selectedTags.contains(tag)) {
                                     if selectedTags.contains(tag) { selectedTags.remove(tag) } else { selectedTags.insert(tag) }
                                 }
-                                .contextMenu {
+                                .appContextMenu {
                                     Button { smartTag = TagSelection(tag: tag) } label: { Label("Create Smart List", systemImage: "line.3.horizontal.decrease.circle") }
                                     Button { renaming = tag; newName = tag } label: { Label("Rename Tag", systemImage: "pencil") }
-                                    Button(role: .destructive) { deleting = tag } label: { Label("Delete Tag", systemImage: "trash").foregroundStyle(.red) }
+                                    ContextMenuDeleteButton("Delete Tag") { deleting = tag }
                                 }
                             }
                         }

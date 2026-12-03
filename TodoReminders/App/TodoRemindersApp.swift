@@ -158,6 +158,8 @@ enum HomeRoute: Hashable {
     case smart(SmartListKind)
     case group(String)
     case recentlyDeleted
+    /// A home widget's detail page (countdown, interval activity), zooming out of the widget.
+    case widget(HomeWidgetRoute)
 }
 
 /// The TabView retains the section stacks while compact glass and Pixel skins supply the bar.
@@ -353,8 +355,10 @@ struct RootTabView: View {
                 }
                 return
             }
-            // Hand back to the system bar once the second row has folded away.
-            handBackSystemBar(after: .milliseconds(450))
+            // Hand back to the system bar only once the fold and the lens's slide back have fully
+            // come to rest. A fixed 450 ms cut the spring off mid-travel, so the gray lens and the
+            // panel jumped the last few points at the swap.
+            handBackSystemBar(after: GlassTabNavigation.restingSettleDuration)
         }
         .sheet(isPresented: $showTimerSkin) { TimerSkinSheet() }
         .sheet(item: $courseRoute) { route in
@@ -475,8 +479,12 @@ struct RootTabView: View {
     private func systemBarHidden(for tab: AppTab) -> Bool {
         // A list page keeps the system bar hidden even while dragging: the custom bar floats over it,
         // so the list does not shift under the finger.
-        isIntervalPreview(tab) || (usesSystemTabBar && chrome.tab == tab && (bottomBarHidden || onReminderDetail))
+        singleTab || isIntervalPreview(tab) || (usesSystemTabBar && chrome.tab == tab && (bottomBarHidden || onReminderDetail))
     }
+
+    /// Only one section is enabled in Navigation settings: there is nothing to switch to, so no
+    /// tab bar is shown in any skin (Android does the same).
+    private var singleTab: Bool { tabs.count <= 1 }
 
     private func recordNativeBar(_ layout: NativeTabBarLayout) {
         if nativeBar != layout { nativeBar = layout }
@@ -595,6 +603,7 @@ struct RootTabView: View {
 
     /// Page transitions can hide the floating bottom bar without changing system toolbar visibility.
     private var bottomBarHidden: Bool {
+        singleTab ||
         (onReminderDetail && !tabDragging) ||
         (chrome.tab == .countdown && !chrome.isAtRoot(.countdown)) ||
         isIntervalPreview(chrome.tab) ||

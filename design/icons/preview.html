@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>图标预览</title>
+<style>
+body{margin:0;background:#F2F1F6;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:#111;padding:24px}
+h2{font-size:15px;color:#666;font-weight:600;margin:28px 0 12px}
+.big{display:flex;gap:24px}
+.tile{width:180px;height:180px;border-radius:28px;display:grid;place-items:center}
+.tile img{width:128px;height:128px}
+.w{background:#fff}.d{background:#1c1c1e}
+.grid{display:grid;grid-template-columns:repeat(2,170px);gap:8px}
+.card{height:80px;border-radius:16px;padding:12px;box-sizing:border-box;color:#fff;display:flex;flex-direction:column;justify-content:space-between}
+.card .top{display:flex;justify-content:space-between;align-items:flex-start}
+.card img{width:42px;height:42px;margin:-8px 0 0 -8px;filter:drop-shadow(0 1px 1px rgba(0,0,0,.12))}
+.card .n{font-size:26px;font-weight:700;line-height:1}
+.card .t{font-size:16px;font-weight:600}
+.rows{display:flex;flex-direction:column;gap:14px;width:380px}
+.row{background:#fff;border-radius:999px;height:96px;display:flex;align-items:center;gap:16px;padding:0 28px}
+.row img{width:60px;height:60px}
+.row b{font-size:22px;display:block}.row span{color:#888;font-size:16px}
+.sizes{display:flex;align-items:end;gap:18px}
+</style></head><body>
+<h2>原尺寸</h2>
+<div class="big">
+  <div class="tile w"><img src="bell.svg"></div>
+  <div class="tile w"><img src="star.svg"></div>
+  <div class="tile d"><img src="bell.svg"></div>
+  <div class="tile d"><img src="star.svg"></div>
+</div>
+<h2>主页智能卡片（紧急 / 星标）</h2>
+<div class="grid">
+  <div class="card" style="background:radial-gradient(circle at 28% 35%,#F193B4 0,#EB7EA3 38%,#E1658C 100%)">
+    <div class="top"><img src="bell.svg"><span class="n">3</span></div><div class="t">紧急</div></div>
+  <div class="card" style="background:radial-gradient(circle at 28% 35%,#F8CA97 0,#F2BA81 38%,#EAA56A 100%)">
+    <div class="top"><img src="star.svg"><span class="n">5</span></div><div class="t">星标</div></div>
+</div>
+<h2>倒数日行样式对照</h2>
+<div class="rows">
+  <div class="row"><img src="bell.svg"><div><b>交房租</b><span>2026.12.05</span></div></div>
+  <div class="row"><img src="star.svg"><div><b>重要的事</b><span>2026.12.20</span></div></div>
+</div>
+<h2>小尺寸（列表行 / 标记）</h2>
+<div class="sizes">
+  <img src="star.svg" width="64"><img src="star.svg" width="32"><img src="star.svg" width="20"><img src="star.svg" width="14">
+  <img src="bell.svg" width="64"><img src="bell.svg" width="32"><img src="bell.svg" width="20">
+</div>
+</body></html>

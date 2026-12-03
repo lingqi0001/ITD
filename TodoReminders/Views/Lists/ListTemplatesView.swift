@@ -73,16 +73,14 @@ struct ListTemplatesView: View {
                         }
                     }
                     .listPixelRowRule(inset: 12)
-                    .contextMenu {
+                    .appContextMenu {
                         Button { editingTemplate = template } label: {
                             Label("Edit Template", systemImage: "pencil")
                         }
                         Button { sharingTemplate = template } label: {
                             Label("Share Template", systemImage: "square.and.arrow.up")
                         }
-                        Button(role: .destructive) { pendingDelete = template } label: {
-                            Label("Delete Template", systemImage: "trash").foregroundStyle(.red)
-                        }
+                        ContextMenuDeleteButton("Delete Template") { pendingDelete = template }
                     }
                 }
                 .onMove { store.moveTemplates(from: $0, to: $1) }

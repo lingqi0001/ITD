@@ -54,7 +54,7 @@ struct ReminderNavigationDrawer: View {
     private func listButton(_ list: ReminderList) -> some View {
         Button { choose(.list(list.id)) } label: { HomeListRow(list: list) }
             .homePixelPlainRow()
-            .contextMenu {
+            .appContextMenu {
                 if !list.isSmartList {
                     Button { store.togglePinned(list.id) } label: {
                         Label(store.pinnedListIds.contains(list.id) ? "Unpin List" : "Pin List",

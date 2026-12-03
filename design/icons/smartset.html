@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>智能列表图标</title>
+<style>
+body{margin:0;background:#F2F1F6;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:#111;padding:20px 24px}
+h2{font-size:15px;color:#666;font-weight:600;margin:24px 0 10px}
+.grid{display:grid;grid-template-columns:repeat(2,170px);gap:8px}
+.card{height:80px;border-radius:16px;padding:12px;box-sizing:border-box;color:#fff;display:flex;flex-direction:column;justify-content:space-between}
+.card .top{display:flex;justify-content:space-between;align-items:flex-start}
+.card svg{width:28px;height:28px}
+.card .n{font-size:24px;font-weight:700;line-height:1}
+.card .t{font-size:16px;font-weight:600}
+.list{background:#fff;border-radius:16px;width:300px}
+.row{display:flex;align-items:center;gap:12px;height:48px;padding:0 14px;border-bottom:.5px solid #e5e5ea}
+.row:last-child{border:0}
+.dot{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;color:#fff}
+.dot svg{width:18px;height:18px}
+.row .c{margin-left:auto;color:#8e8e93}
+.wrap{display:flex;gap:28px;flex-wrap:wrap;align-items:flex-start}
+.big{display:flex;gap:22px;background:#fff;border-radius:16px;padding:18px 22px;color:#1c1c1e}
+.big div{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px;color:#888}
+.big svg{width:48px;height:48px;color:#1c1c1e}
+.dark{background:#1c1c1e}.dark svg{color:#fff}
+</style></head><body>
+
+<svg width="0" height="0" style="position:absolute"><defs>
+  <!-- 今天：太阳 -->
+  <g id="today">
+    <circle cx="12" cy="12" r="5.2" fill="currentColor"/>
+    <g stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
+      <path d="M12 2.7v1.2M12 20.1v1.2M2.7 12h1.2M20.1 12h1.2M5.42 5.42l.85.85M17.73 17.73l.85.85M5.42 18.58l.85-.85M17.73 6.27l.85-.85"/>
+    </g>
+  </g>
+  <!-- 计划：时钟（指针镂空） -->
+  <path id="scheduled" fill="currentColor" fill-rule="evenodd"
+        d="M12 2.8a9.2 9.2 0 1 1 0 18.4a9.2 9.2 0 1 1 0-18.4Z
+           M10.85 7.4a1.15 1.15 0 0 1 2.3 0V10.85H15.9a1.15 1.15 0 0 1 0 2.3H12a1.15 1.15 0 0 1-1.15-1.15Z"/>
+  <!-- 全部：叠放的卡片 -->
+  <g id="all" fill="currentColor">
+    <rect x="3.4" y="3.6" width="17.2" height="8.4" rx="2.6"/>
+    <rect x="5.2" y="13.6" width="13.6" height="3.1" rx="1.55"/>
+    <rect x="7.4" y="18.3" width="9.2" height="2.7" rx="1.35"/>
+  </g>
+  <!-- 已完成：圆内镂空对勾 -->
+  <path id="completed" fill="currentColor" fill-rule="evenodd"
+        d="M12 2.8a9.2 9.2 0 1 1 0 18.4a9.2 9.2 0 1 1 0-18.4Z
+           M16.95 8.45a1.15 1.15 0 0 0-1.63.05l-4.9 5.2-2.1-2.05a1.15 1.15 0 1 0-1.6 1.65l2.95 2.85a1.15 1.15 0 0 0 1.64-.04l5.7-6.03a1.15 1.15 0 0 0-.06-1.63Z"/>
+  <!-- 紧急：铃铛 -->
+  <g id="urgent" fill="currentColor">
+    <path d="M12 3.6C8.5 3.6 6.3 6.3 6.3 9.7V13c0 1.6-.8 2.6-1.8 3.4-.6.5-.3 1.4.5 1.4h14c.8 0 1.1-.9.5-1.4-1-.8-1.8-1.8-1.8-3.4V9.7c0-3.4-2.2-6.1-5.7-6.1Z"/>
+    <path d="M9.7 19.4c.3 1.1 1.2 1.9 2.3 1.9s2-.8 2.3-1.9Z"/>
+    <circle cx="12" cy="2.9" r="1.2"/>
+  </g>
+  <!-- 星标：圆角星 -->
+  <polygon id="starred" fill="currentColor" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"
+           points="12,4.4 14.59,9.24 20.18,10.14 16.18,14.16 17.05,19.76 12,17.2 6.95,19.76 7.82,14.16 3.82,10.14 9.41,9.24"/>
+</defs></svg>
+
+<h2>主页智能卡片</h2>
+<div class="grid" id="cards"></div>
+
+<h2>列表行 / 大尺寸</h2>
+<div class="wrap">
+  <div class="list" id="rows"></div>
+  <div>
+    <div class="big" id="big"></div>
+    <div class="big dark" id="bigd" style="margin-top:8px"></div>
+  </div>
+</div>
+
+<script>
+const K = [
+  ['today','今天',4,'#7AC6FC','#65B6F2','#4E9FE7','#0A84FF'],
+  ['scheduled','计划',9,'#F59C9C','#EE8486','#E36C6E','#FF3B30'],
+  ['all','全部',23,'#686D73','#575C62','#44484E','#5B626A'],
+  ['starred','星标',5,'#F8CA97','#F2BA81','#EAA56A','#FF9500'],
+  ['urgent','紧急',3,'#F193B4','#EB7EA3','#E1658C','#FF2D55'],
+  ['completed','已完成',null,'#A8B0B7','#969EA6','#818991','#5C6B73'],
+];
+const ic = id => `<svg viewBox="0 0 24 24"><use href="#${id}"/></svg>`;
+cards.innerHTML = K.map(([id,t,n,a,b,c]) =>
+  `<div class="card" style="background:radial-gradient(circle at 28% 35%,${a} 0,${b} 42%,${c} 100%)">
+     <div class="top">${ic(id)}<span class="n">${n ?? ''}</span></div><div class="t">${t}</div></div>`).join('');
+rows.innerHTML = K.map(([id,t,n,,,,tint]) =>
+  `<div class="row"><span class="dot" style="background:${tint}">${ic(id)}</span>${t}<span class="c">${n ?? ''}</span></div>`).join('');
+big.innerHTML = bigd.innerHTML = K.map(([id,t]) => `<div>${ic(id)}${t}</div>`).join('');
+</script>
+</body></html>

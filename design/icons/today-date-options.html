@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>「今天」日期图标 · 变体</title>
+<style>
+body{margin:0;background:#F2F1F6;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:#111;padding:20px 24px 40px}
+h1{font-size:20px;margin:4px 0 4px}
+.sub{color:#666;font-size:13px;margin:0 0 18px;line-height:1.6}
+.opt{background:#fff;border-radius:18px;padding:16px 18px;margin-bottom:14px;display:grid;grid-template-columns:170px 1fr;gap:18px;align-items:center}
+.opt h3{margin:0 0 4px;font-size:16px}
+.opt p{margin:0;font-size:12px;color:#777;line-height:1.55}
+.tag{display:inline-block;font-size:11px;font-weight:700;color:#0A84FF;background:#E8F2FF;border-radius:6px;padding:1px 7px;margin-bottom:6px}
+.tag.ref{color:#8E8E93;background:#F2F2F7}
+.show{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.card{height:80px;border-radius:16px;padding:12px;box-sizing:border-box;color:#fff;display:flex;flex-direction:column;justify-content:space-between;background:radial-gradient(circle at 28% 35%,#7AC6FC 0,#65B6F2 42%,#4E9FE7 100%)}
+.card.w2{width:170px}.card.w1{width:81px}
+.card .top{display:flex;justify-content:space-between;align-items:flex-start}
+.card svg{width:28px;height:28px}
+.card .n{font-size:26px;font-weight:600;line-height:1}
+.card .t{font-size:16px;font-weight:600}
+.card.w1 .n{align-self:flex-end}
+.row{display:flex;align-items:center;gap:12px;height:48px;padding:0 14px;background:#F7F7F9;border-radius:12px;width:150px}
+.dot{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;color:#fff;background:#0A84FF;flex:none}
+.dot svg{width:19px;height:19px}
+.big{width:56px;height:56px;border-radius:14px;display:grid;place-items:center}
+.big svg{width:40px;height:40px}
+.big.l{background:#F2F1F6;color:#1c1c1e}.big.d{background:#1c1c1e;color:#fff}
+.set{display:flex;gap:6px;padding:8px 10px;background:#1c1c1e;border-radius:12px;color:#fff}
+.set svg{width:22px;height:22px}
+.set svg.new{color:#64D2FF}
+</style></head><body>
+
+<h1>「今天」日期图标 · 8 个变体</h1>
+<p class="sub">方向都是「日历页 + 当天日期（镂空，每天变化）」。为了和苹果的日历图标拉开差别：不用顶部两个装订环，也不用苹果那种红色页眉横条，改用撕页孔、折角、吊牌、叠页、下划线等特征。<br>
+大图标浅色用今天的日期，深色固定用「28」测两位数宽度；卡片和列表行用今天的日期；最右边是和其余 5 个图标并排的一致性检查（蓝色是新图标）。</p>
+
+<svg width="0" height="0" style="position:absolute"><defs>
+  <path id="scheduled" fill="currentColor" fill-rule="evenodd" d="M12 2.8a9.2 9.2 0 1 1 0 18.4a9.2 9.2 0 1 1 0-18.4Z M10.85 7.4a1.15 1.15 0 0 1 2.3 0V10.85H15.9a1.15 1.15 0 0 1 0 2.3H12a1.15 1.15 0 0 1-1.15-1.15Z"/>
+  <g id="all" fill="currentColor"><rect x="3.4" y="3.6" width="17.2" height="8.4" rx="2.6"/><rect x="5.2" y="13.6" width="13.6" height="3.1" rx="1.55"/><rect x="7.4" y="18.3" width="9.2" height="2.7" rx="1.35"/></g>
+  <path id="completed" fill="currentColor" fill-rule="evenodd" d="M12 2.8a9.2 9.2 0 1 1 0 18.4a9.2 9.2 0 1 1 0-18.4Z M16.95 8.45a1.15 1.15 0 0 0-1.63.05l-4.9 5.2-2.1-2.05a1.15 1.15 0 1 0-1.6 1.65l2.95 2.85a1.15 1.15 0 0 0 1.64-.04l5.7-6.03a1.15 1.15 0 0 0-.06-1.63Z"/>
+  <g id="urgent" fill="currentColor"><path d="M12 3.6C8.5 3.6 6.3 6.3 6.3 9.7V13c0 1.6-.8 2.6-1.8 3.4-.6.5-.3 1.4.5 1.4h14c.8 0 1.1-.9.5-1.4-1-.8-1.8-1.8-1.8-3.4V9.7c0-3.4-2.2-6.1-5.7-6.1Z"/><path d="M9.7 19.4c.3 1.1 1.2 1.9 2.3 1.9s2-.8 2.3-1.9Z"/><circle cx="12" cy="2.9" r="1.2"/></g>
+  <polygon id="starred" fill="currentColor" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" points="12,4.4 14.59,9.24 20.18,10.14 16.18,14.16 17.05,19.76 12,17.2 6.95,19.76 7.82,14.16 3.82,10.14 9.41,9.24"/>
+</defs></svg>
+
+<div id="opts"></div>
+
+<script>
+const today = String(new Date().getDate());
+const FONT = `-apple-system,'SF Pro Rounded','Helvetica Neue',Arial,sans-serif`;
+let uid = 0;
+// Each variant: (day, mask id) -> inner SVG. White in a mask keeps ink, black cuts it out.
+const num = (d, x, y, size) =>
+  `<text x="${x}" y="${y}" text-anchor="middle" font-size="${d.length > 1 ? size * 0.86 : size}" font-weight="800" letter-spacing="-.3" font-family="${FONT}" fill="#000">${d}</text>`;
+const masked = (m, keep, cut) =>
+  `<mask id="${m}" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">${keep}${cut}</mask>
+   <rect width="24" height="24" fill="currentColor" mask="url(#${m})"/>`;
+
+const V = {
+  // B0 上一版：装订环 + 页眉缝（与苹果最像，仅作对照）
+  B0: (d, m) => `<rect x="7" y="2.4" width="2.6" height="5" rx="1.3" fill="currentColor"/><rect x="14.4" y="2.4" width="2.6" height="5" rx="1.3" fill="currentColor"/>` +
+    masked(m, `<rect x="3.4" y="4.8" width="17.2" height="17" rx="3.2" fill="#fff"/>`,
+      `<rect x="4.6" y="9.4" width="14.8" height="1.6" fill="#000"/>${num(d, 12, 19.4, 8.4)}`),
+  // B1 撕页孔：页面顶部一排撕页孔
+  B1: (d, m) => masked(m, `<rect x="3" y="3.2" width="18" height="18" rx="4.2" fill="#fff"/>`,
+      [7.2, 10.4, 13.6, 16.8].map(x => `<circle cx="${x}" cy="6.9" r="1.05" fill="#000"/>`).join('') + num(d, 12, 18.4, 9.2)),
+  // B2 撕边：顶边被撕下留下的齿口
+  B2: (d, m) => masked(m, `<rect x="3" y="3" width="18" height="18" rx="3.8" fill="#fff"/>`,
+      [6.6, 10.2, 13.8, 17.4].map(x => `<circle cx="${x}" cy="3" r="1.45" fill="#000"/>`).join('') + num(d, 12, 17.2, 9.6)),
+  // B3 折角页：右上角折起
+  B3: (d, m) => masked(m,
+      `<path d="M6.4 3h8.2l6.4 6.4v8.4a3.2 3.2 0 0 1-3.2 3.2H6.4a3.2 3.2 0 0 1-3.2-3.2V6.2A3.2 3.2 0 0 1 6.4 3Z" fill="#fff"/>`,
+      `<path d="M14.7 3.2V7.6a1.6 1.6 0 0 0 1.6 1.6H20.8" fill="none" stroke="#000" stroke-width="1.5" stroke-linejoin="round"/>${num(d, 11.2, 18.4, 9.2)}`),
+  // B4 吊牌：顶部挂孔，像一张日签
+  B4: (d, m) => masked(m,
+      `<path d="M9.6 2.6h4.8a2.2 2.2 0 0 1 2.2 2.2v1.2h1.2a3.4 3.4 0 0 1 3.4 3.4v8.4a3.4 3.4 0 0 1-3.4 3.4H6.2a3.4 3.4 0 0 1-3.4-3.4V9.4A3.4 3.4 0 0 1 6.2 6h1.2V4.8a2.2 2.2 0 0 1 2.2-2.2Z" fill="#fff"/>`,
+      `<circle cx="12" cy="5.2" r="1.2" fill="#000"/>${num(d, 12, 18.6, 9.2)}`),
+  // B5 日期 + 今日下划线：没有页眉，只用一条下划线标出「今天」
+  B5: (d, m) => masked(m, `<rect x="3" y="3" width="18" height="18" rx="5" fill="#fff"/>`,
+      `${num(d, 12, 14.9, 9.8)}<rect x="8.4" y="16.9" width="7.2" height="1.9" rx=".95" fill="#000"/>`),
+  // B6 叠页：前页 + 下方两张页边，和「全部」的叠放语言一致
+  B6: (d, m) => masked(m, `<rect x="3.4" y="2.8" width="17.2" height="13.6" rx="3.4" fill="#fff"/>`, num(d, 12, 13.2, 9.2)) +
+    `<rect x="5.4" y="17.8" width="13.2" height="1.9" rx=".95" fill="currentColor"/><rect x="7.6" y="20.6" width="8.8" height="1.6" rx=".8" fill="currentColor"/>`,
+  // B7 侧边书脊：左侧一条竖缝，像台历 / 日记本
+  B7: (d, m) => masked(m, `<rect x="3" y="3" width="18" height="18" rx="4.2" fill="#fff"/>`,
+      `<rect x="6.6" y="3" width="1.5" height="18" fill="#000"/>${num(d, 14.2, 16.4, 9.6)}`),
+};
+const O = [
+  ['B1','撕页孔','顶部一排小孔，像撕页台历。特征明确、和苹果完全不同，小尺寸下孔仍可辨认。','推荐'],
+  ['B2','撕边齿口','顶边被撕下后留下的半圆齿口，比 B1 更轻、更有趣。',''],
+  ['B3','折角页','右上角折起，像一张日签。轮廓独特，数字略偏左。',''],
+  ['B4','吊牌日签','顶部挂孔，像挂着的日签 / 标签。和其他图标外形区别最大。',''],
+  ['B5','日期 + 下划线','最简洁：圆角方块里只有日期和一条下划线（表示「今天」）。最克制。','推荐'],
+  ['B6','叠页','前页写日期，下方两条页边，和「全部」的叠放语言一致，整组最统一。',''],
+  ['B7','侧边书脊','左侧一条竖缝，像台历或日记本，数字偏右。',''],
+  ['B0','上一版（对照）','装订环 + 页眉缝：最像苹果的日历图标，仅作对照。','ref'],
+];
+const others = ['scheduled','all','starred','urgent','completed'];
+const glyph = (id, d, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24">${V[id](d, 'm' + (++uid))}</svg>`;
+const use = id => `<svg viewBox="0 0 24 24"><use href="#${id}"/></svg>`;
+opts.innerHTML = O.map(([id, name, desc, tag]) => `
+  <div class="opt">
+    <div>${tag === 'ref' ? '<span class="tag ref">对照</span>' : tag ? `<span class="tag">${tag}</span>` : ''}<h3>${id}. ${name}</h3><p>${desc}</p></div>
+    <div class="show">
+      <div class="big l">${glyph(id, today)}</div>
+      <div class="big d">${glyph(id, '28')}</div>
+      <div class="card w2"><div class="top">${glyph(id, today)}<span class="n">28</span></div><div class="t">今天</div></div>
+      <div class="card w1"><div class="top">${glyph(id, today)}</div><span class="n">28</span></div>
+      <div class="row"><span class="dot">${glyph(id, today)}</span>今天</div>
+      <div class="set">${glyph(id, today, 'new')}${others.map(use).join('')}</div>
+    </div>
+  </div>`).join('');
+</script>
+</body></html>

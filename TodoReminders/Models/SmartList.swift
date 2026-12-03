@@ -13,7 +13,7 @@ enum SmartListKind: String, CaseIterable, Identifiable, Hashable {
         case .today: String(localized: "Today")
         case .scheduled: String(localized: "Scheduled")
         case .all: String(localized: "All")
-        case .flagged: String(localized: "Flagged")
+        case .flagged: String(localized: "Starred")
         case .urgent: String(localized: "Urgent")
         case .completed: String(localized: "Completed")
         }
@@ -24,7 +24,7 @@ enum SmartListKind: String, CaseIterable, Identifiable, Hashable {
         case .today: "Today"
         case .scheduled: "Scheduled"
         case .all: "All"
-        case .flagged: "Flagged"
+        case .flagged: "Starred"
         case .urgent: "Urgent"
         case .completed: "Completed"
         }
@@ -43,14 +43,16 @@ enum SmartListKind: String, CaseIterable, Identifiable, Hashable {
         return values.map { Color(argb: $0) }
     }
 
+    /// Closest SF Symbol to SmartListGlyph, for places that need a symbol name
+    /// (pixel skin, empty states). The home cards and list icons draw SmartListGlyph instead.
     var systemImage: String {
         switch self {
-        case .today: "calendar"
-        case .scheduled: "calendar"
-        case .all: "tray.fill"
-        case .flagged: "flag.fill"
-        case .urgent: "alarm.fill"
-        case .completed: "checkmark"
+        case .today: "sun.max.fill"
+        case .scheduled: "clock.fill"
+        case .all: "square.stack.fill"
+        case .flagged: "star.fill"
+        case .urgent: "bell.fill"
+        case .completed: "checkmark.circle.fill"
         }
     }
 

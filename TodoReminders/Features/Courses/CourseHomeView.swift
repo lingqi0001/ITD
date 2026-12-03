@@ -263,12 +263,12 @@ struct CourseHomeView: View {
             Button { path.append(.detail(course.id)) } label: { Label("Info", systemImage: "info.circle") }
                 .tint(.gray)
         }
-        .contextMenu {
+        .appContextMenu {
             Button { courseStore.updateCourse(course.id) { $0.pinned.toggle() } } label: {
                 course.pinned ? Label("Unpin", systemImage: "pin.slash") : Label("Pin", systemImage: "pin")
             }
             Button { path.append(.edit(courseId: course.id)) } label: { Label("Edit", systemImage: "pencil") }
-            Button(role: .destructive) { pendingDelete = course } label: { Label("Delete", systemImage: "trash").foregroundStyle(.red) }
+            ContextMenuDeleteButton { pendingDelete = course }
         }
     }
 }
@@ -489,7 +489,7 @@ struct TimetableGrid: View {
         if let occ = b.occurrence {
             content
                 .onTapGesture { path.append(.detail(occ.slot.courseId)) }
-                .contextMenu {
+                .appContextMenu {
                     Button { path.append(.detail(occ.slot.courseId)) } label: {
                         Label("Course Info", systemImage: "info.circle")
                     }

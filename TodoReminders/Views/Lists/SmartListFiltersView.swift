@@ -473,7 +473,7 @@ private enum FilterKind: CaseIterable, Identifiable {
         case .date: "Date"
         case .time: "Time"
         case .location: "Location"
-        case .flag: "Flag"
+        case .flag: "Star"
         case .priority: "Priority"
         case .lists: "Lists"
         }
@@ -485,7 +485,7 @@ private enum FilterKind: CaseIterable, Identifiable {
         case .date: "calendar"
         case .time: "clock.fill"
         case .location: "location.fill"
-        case .flag: "flag.fill"
+        case .flag: "star.fill"
         case .priority: "exclamationmark"
         case .lists: "list.bullet"
         }
@@ -550,8 +550,8 @@ private enum FilterKind: CaseIterable, Identifiable {
                      Option(raw: "NoLocation", label: "No Location")]]
         case .flag:
             return [[off],
-                    [Option(raw: "Flagged", label: "Flagged"),
-                     Option(raw: "NotFlagged", label: "Not Flagged")]]
+                    [Option(raw: "Flagged", label: "Starred"),
+                     Option(raw: "NotFlagged", label: "Not Starred")]]
         case .priority:
             return [[off],
                     [Option(raw: "Any", label: "Any"),

@@ -71,6 +71,12 @@ struct SidebarHomeView: View {
     }
 
     private func select(_ route: HomeRoute) {
+        // A widget's detail page is pushed over the current list, so it has a back button.
+        if case .widget = route {
+            detailPath.append(route)
+            compactColumn = .detail
+            return
+        }
         selected = route
         detailPath.removeAll()
         compactColumn = .detail
@@ -99,6 +105,7 @@ struct SidebarHomeView: View {
             else { ListDetailView(listId: id) }
         case .group(let id): SidebarGroupView(groupId: id) { detailPath.append(.list($0)) }
         case .recentlyDeleted: RecentlyDeletedView()
+        case .widget(let route): HomeWidgetDestination(route: route)
         }
     }
 }

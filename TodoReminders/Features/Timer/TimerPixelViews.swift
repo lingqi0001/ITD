@@ -598,11 +598,14 @@ struct IntervalPixelList: View {
                         .padding(.horizontal, 4)
                         .listRowDrag(sequenceReorder, id: seq.id, actions: seqs.count > 1 ? actions : nil)
                         .opacity(sequenceReorder.source == seq.id ? 0 : 1)
-                        .contextMenu {
+                        .appContextMenu {
                             Button { store.startInterval(seq) } label: { Label("Start", systemImage: "play.fill") }
                                 .disabled(seq.timeline().isEmpty)
                             Button { onEdit(seq) } label: { Label("Edit", systemImage: "pencil") }
-                            Button(role: .destructive) { store.deleteSequence(seq) } label: { Label("Delete", systemImage: "trash").foregroundStyle(.red) }
+                            Button { HomeWidgetBridge.requestAdd(HomeWidgetKind.interval.id(seq.id)) } label: {
+                                Label(HomeWidgetStrings.addToHome, systemImage: HomeWidgetStrings.addToHomeSymbol)
+                            }
+                            ContextMenuDeleteButton { store.deleteSequence(seq) }
                         }
                     }
                 }
