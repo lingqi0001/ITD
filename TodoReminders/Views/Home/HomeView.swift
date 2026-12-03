@@ -1152,71 +1152,87 @@ struct HomeView: View {
             Text(verbatim: "")
         }
         if adjust.active {
-            // Home card adjust mode: Cancel (asks before discarding) and Done, like Android.
-            ToolbarItem(placement: .cancellationAction) {
-                Button { cancelAdjust() } label: { Image(systemName: "xmark") }
-                    .tint(.primary)
-                    .accessibilityLabel("Cancel")
-            }
-            ToolbarItem(placement: .confirmationAction) {
-                Button { commitAdjust() } label: { Image(systemName: "checkmark") }
-                    .tint(Color(argb: 0xFF0A84FF))
-                    .accessibilityLabel("Done")
-            }
+            adjustToolbar
         } else if isEditingLists {
-            // Android edit mode: New Group + New List share one capsule, Done is a separate blue ✓.
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                Button { newGroupMembers = []; showNewGroup = true } label: { Image(systemName: "rectangle.stack.badge.plus") }
-                    .tint(.primary)
-                    .accessibilityLabel("New Group")
-                Button { sheet = .newList } label: { NewListToolbarIcon() }
-                    .tint(.primary)
-                    .accessibilityLabel("Add List")
-            }
-            ToolbarItem(placement: .confirmationAction) {
-                Button { withAnimation { isEditingLists = false } } label: {
-                    Image(systemName: "checkmark")
-                }
+            editListsToolbar
+        } else if !searchPresented && !isSearching {
+            homeToolbar
+        }
+    }
+
+    // Split out so each builder type-checks quickly.
+    @ToolbarContentBuilder
+    private var adjustToolbar: some ToolbarContent {
+        // Home card adjust mode: Cancel (asks before discarding) and Done, like Android.
+        ToolbarItem(placement: .cancellationAction) {
+            Button { cancelAdjust() } label: { Image(systemName: "xmark") }
+                .tint(.primary)
+                .accessibilityLabel("Cancel")
+        }
+        ToolbarItem(placement: .confirmationAction) {
+            Button { commitAdjust() } label: { Image(systemName: "checkmark") }
                 .tint(Color(argb: 0xFF0A84FF))
                 .accessibilityLabel("Done")
-            }
-        } else if !searchPresented && !isSearching {
-            // Android home pill: New List · More · Search. Hidden while the search bar is open.
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                Button { sheet = .newList } label: {
-                    NewListToolbarIcon()
-                }
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var editListsToolbar: some ToolbarContent {
+        // Android edit mode: New Group + New List share one capsule, Done is a separate blue ✓.
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            Button { newGroupMembers = []; showNewGroup = true } label: { Image(systemName: "rectangle.stack.badge.plus") }
+                .tint(.primary)
+                .accessibilityLabel("New Group")
+            Button { sheet = .newList } label: { NewListToolbarIcon() }
                 .tint(.primary)
                 .accessibilityLabel("Add List")
-                Menu {
-                    // Android order: Edit Lists, Templates, Join Shared List | Sync, Settings.
-                    Button { withAnimation { isEditingLists = true } } label: {
-                        Label("Edit Lists", systemImage: "pencil")
-                    }
-                    Button { sheet = .templates } label: {
-                        Label("Templates", systemImage: "doc.on.doc")
-                    }
-                    Button { openUtility(.shared) } label: {
-                        Label("Join Shared List", systemImage: "square.and.arrow.up")
-                    }
-                    Divider()
-                    Button { openUtility(.sync) } label: {
-                        Label("Sync", systemImage: "arrow.triangle.2.circlepath")
-                    }
-                    Button { openUtility(.settings) } label: {
-                        Label("Settings", systemImage: "gearshape")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
-                }
-                .tint(.primary)
-                .accessibilityLabel("More")
-                Button { searchPresented = true } label: {
-                    Image(systemName: "magnifyingglass")
-                }
-                .tint(.primary)
-                .accessibilityLabel("Search")
+        }
+        ToolbarItem(placement: .confirmationAction) {
+            Button { withAnimation { isEditingLists = false } } label: {
+                Image(systemName: "checkmark")
             }
+            .tint(Color(argb: 0xFF0A84FF))
+            .accessibilityLabel("Done")
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var homeToolbar: some ToolbarContent {
+        // Android home pill: New List · More · Search. Hidden while the search bar is open.
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            Button { sheet = .newList } label: {
+                NewListToolbarIcon()
+            }
+            .tint(.primary)
+            .accessibilityLabel("Add List")
+            Menu {
+                // Android order: Edit Lists, Templates, Join Shared List | Sync, Settings.
+                Button { withAnimation { isEditingLists = true } } label: {
+                    Label("Edit Lists", systemImage: "pencil")
+                }
+                Button { sheet = .templates } label: {
+                    Label("Templates", systemImage: "doc.on.doc")
+                }
+                Button { openUtility(.shared) } label: {
+                    Label("Join Shared List", systemImage: "square.and.arrow.up")
+                }
+                Divider()
+                Button { openUtility(.sync) } label: {
+                    Label("Sync", systemImage: "arrow.triangle.2.circlepath")
+                }
+                Button { openUtility(.settings) } label: {
+                    Label("Settings", systemImage: "gearshape")
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+            }
+            .tint(.primary)
+            .accessibilityLabel("More")
+            Button { searchPresented = true } label: {
+                Image(systemName: "magnifyingglass")
+            }
+            .tint(.primary)
+            .accessibilityLabel("Search")
         }
     }
 
