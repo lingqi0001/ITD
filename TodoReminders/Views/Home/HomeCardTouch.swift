@@ -1,0 +1,91 @@
+import SwiftUI
+import UIKit
+
+/// Touch handling of one home card, ported from Android's `HomeCardsArea` pointer loop and built on UIKit
+/// recognizers so it cooperates with the page's scroll view the way native iOS does:
+///
+/// - Tap (finger lifts before the hold time, without moving) opens the card. Any movement first goes to the
+///   scroll view, so slow scrolling never opens a card.
+/// - Hold still for `holdDuration` (0.45 s normal / 0.28 s adjust, like Android) → `onHold` (haptic, enter adjust).
+///   From then on the scroll view can no longer take the touch, and finger movement is reported to `onDrag` as
+///   the translation since the hold began (window coordinates, so the moving card does not skew it).
+/// - Lifting or cancelling always ends with exactly one `onEnd(moved:)`, so drag state can never get stuck.
+/// - While adjusting, presses in the resize-handle corner and the top-left button corner are ignored entirely
+///   (Android parity): those controls own their touches and can never long-press or drag the card.
+struct HomeCardTouchSurface: UIViewRepresentable {
+    var holdDuration: TimeInterval
+    /// Ignore touches in the corner-control zones (adjust mode).
+    var excludesCorners: Bool
+    var onTap: () -> Void
+    var onHold: () -> Void
+    var onDrag: (CGSize) -> Void
+    var onEnd: (_ moved: Bool) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .clear
+        let press = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.press(_:)))
+        press.minimumPressDuration = holdDuration
+        // Movement beyond this before the hold fires hands the touch to the scroll view.
+        press.allowableMovement = 10
+        press.delegate = context.coordinator
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tap(_:)))
+        tap.delegate = context.coordinator
+        view.addGestureRecognizer(press)
+        view.addGestureRecognizer(tap)
+        context.coordinator.press = press
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        context.coordinator.parent = self
+        // Only between touches: the hold that enters adjust mode also changes the duration mid-gesture.
+        if let press = context.coordinator.press, press.state == .possible, press.minimumPressDuration != holdDuration {
+            press.minimumPressDuration = holdDuration
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var parent: HomeCardTouchSurface
+        weak var press: UILongPressGestureRecognizer?
+        private var start: CGPoint = .zero
+        private var moved = false
+
+        init(_ parent: HomeCardTouchSurface) { self.parent = parent }
+
+        @objc func tap(_ g: UITapGestureRecognizer) {
+            if g.state == .ended { parent.onTap() }
+        }
+
+        @objc func press(_ g: UILongPressGestureRecognizer) {
+            let p = g.location(in: g.view?.window)
+            switch g.state {
+            case .began:
+                start = p
+                moved = false
+                parent.onHold()
+            case .changed:
+                let t = CGSize(width: p.x - start.x, height: p.y - start.y)
+                if hypot(t.width, t.height) > 0 { moved = true }
+                parent.onDrag(t)
+            case .ended, .cancelled, .failed:
+                parent.onEnd(moved)
+                moved = false
+            default:
+                break
+            }
+        }
+
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard parent.excludesCorners, let view = g.view else { return true }
+            let p = touch.location(in: view)
+            let size = view.bounds.size
+            // Resize handle: 40pt touch target in the bottom-right corner. Top-left: up to two 24pt buttons.
+            let inResize = p.x > size.width - 44 && p.y > size.height - 44
+            let inTop = p.x < 4 + 28 * 2 && p.y < 32
+            return !(inResize || inTop)
+        }
+    }
+}

@@ -45,8 +45,9 @@ struct HomeView: View {
     @State private var pressedCardId: String?
     /// True while a card's long-press has fired and the finger is still down; resets itself even when the
     /// gesture is cancelled, so it can safely lock page scrolling.
-    @GestureState private var cardHeld = false
-    /// True while the resize handle is being dragged; resets itself on cancel like `cardHeld`.
+    /// True from a card's hold until its touch ends (the UIKit surface always reports the end, even on cancel).
+    @State private var cardHeld = false
+    /// True while the resize handle is being dragged; @GestureState resets itself even when the drag is cancelled.
     @GestureState private var resizing = false
     @State private var pressStartedInAdjust = false
     @State private var resizeStart: HomeCardSize?
@@ -408,11 +409,6 @@ struct HomeView: View {
             .coordinateSpace(name: "homeGrid")
             // A cancelled gesture never calls onEnded: clean up from the self-resetting gesture states instead,
             // so a card can never stay stuck "dragging" with page scrolling locked.
-            .onChange(of: cardHeld) { _, held in
-                guard !held else { return }
-                pressedCardId = nil
-                if adjust.dragId != nil { withAnimation(Self.cardSpring) { adjust.endDrag() } }
-            }
             .onChange(of: resizing) { _, active in
                 if !active { resizeStart = nil }
             }
@@ -477,11 +473,21 @@ struct HomeView: View {
             .clipShape(shape)
             .modifier(HomeWidgetZoomSource(key: homeWidgetZoomKey(id), namespace: widgetZoom))
             .contentShape(shape)
-            .onTapGesture { if !adjust.active { openCard(id) } }
-            // Simultaneous, so a swipe that starts on a card still scrolls the page; once the long-press fires
-            // (finger held still) `cardHeld` locks scrolling and the drag moves the card instead. Attached before
-            // the corner controls, so pressing the resize handle can never long-press (and drag) the card.
-            .simultaneousGesture(cardGesture(id, frame: frame, unit: unit, rowH: rowH, spacing: spacing, rows: rows))
+            // UIKit touch surface (port of Android's per-card pointer loop): tap opens, any early movement is a
+            // scroll, holding still lifts the card for dragging. Below the corner controls, and it ignores their
+            // corners while adjusting, so the resize handle never long-presses or drags the card.
+            .overlay {
+                HomeCardTouchSurface(
+                    holdDuration: adjust.active ? 0.28 : 0.45,
+                    excludesCorners: adjust.active,
+                    onTap: { if !adjust.active { openCard(id) } },
+                    onHold: { cardHold(id) },
+                    onDrag: { cardDrag(id, translation: $0, frame: frame, unit: unit, rowH: rowH, spacing: spacing, rows: rows) },
+                    onEnd: { _ in cardRelease(id) }
+                )
+            }
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { if !adjust.active { openCard(id) } }
             .overlay {
                 if adjust.active && !dragging {
                     cornerControls(id, unit: unit, rowH: rowH, spacing: spacing)
@@ -501,45 +507,43 @@ struct HomeView: View {
             .accessibilityAction(named: Text("Edit Home Cards")) { withAnimation(Self.cardSpring) { beginAdjust() } }
     }
 
-    /// Normal: long-press enters adjust mode and, if the finger moves on, keeps dragging. Adjust: a shorter
-    /// long-press then drag moves the card; releasing without moving opens the card menu.
-    private func cardGesture(_ id: String, frame: CGRect, unit: CGFloat, rowH: CGFloat, spacing: CGFloat, rows: Int) -> some Gesture {
-        LongPressGesture(minimumDuration: adjust.active ? 0.28 : 0.45)
-            .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named("homeGrid")))
-            .updating($cardHeld) { value, held, _ in
-                if case .second(true, _) = value { held = true }
-            }
-            .onChanged { value in
-                guard case .second(true, let drag) = value else { return }
-                if pressedCardId != id {
-                    pressedCardId = id
-                    pressStartedInAdjust = adjust.active
-                    HomeHaptics.lift()
-                    if !adjust.active { withAnimation(Self.cardSpring) { beginAdjust() } }
-                }
-                guard let drag else { return }
-                let t = drag.translation
-                if adjust.dragId != id {
-                    guard hypot(t.width, t.height) > 6 else { return }
-                    adjust.startDrag(id, origin: frame.origin)
-                }
-                adjust.dragTranslation = t
-                let s = adjust.size(id)
-                let x = adjust.dragOrigin.x + t.width, y = adjust.dragOrigin.y + t.height
-                let col = min(max(Int((x / (unit + spacing)).rounded()), 0), 4 - s.w)
-                let row = min(max(Int((y / (rowH + spacing)).rounded()), 0), rows)
-                if withAnimation(Self.cardSpring, { adjust.dragTo(id, cell: HomeGridCell(col: col, row: row)) }) {
-                    HomeHaptics.tick()
-                }
-            }
-            .onEnded { value in
-                defer { pressedCardId = nil }
-                if adjust.dragId == id {
-                    withAnimation(Self.cardSpring) { adjust.endDrag() }
-                } else if case .second(true, _) = value, pressStartedInAdjust, pressedCardId == id {
-                    adjust.menuId = id
-                }
-            }
+    /// Hold fired (finger still for the hold time): lift the card; from normal mode this enters adjust mode and
+    /// the same touch can go on to drag (Android parity).
+    private func cardHold(_ id: String) {
+        pressedCardId = id
+        cardHeld = true
+        pressStartedInAdjust = adjust.active
+        HomeHaptics.lift()
+        if !adjust.active { withAnimation(Self.cardSpring) { beginAdjust() } }
+    }
+
+    /// Finger moved while held: past a 6pt slop the card follows the finger and the grid reflows around it.
+    private func cardDrag(_ id: String, translation t: CGSize, frame: CGRect, unit: CGFloat, rowH: CGFloat, spacing: CGFloat, rows: Int) {
+        guard pressedCardId == id, adjust.active else { return }
+        if adjust.dragId != id {
+            guard hypot(t.width, t.height) > 6 else { return }
+            adjust.startDrag(id, origin: frame.origin)
+        }
+        adjust.dragTranslation = t
+        let s = adjust.size(id)
+        let x = adjust.dragOrigin.x + t.width, y = adjust.dragOrigin.y + t.height
+        let col = min(max(Int((x / (unit + spacing)).rounded()), 0), 4 - s.w)
+        let row = min(max(Int((y / (rowH + spacing)).rounded()), 0), rows)
+        if withAnimation(Self.cardSpring, { adjust.dragTo(id, cell: HomeGridCell(col: col, row: row)) }) {
+            HomeHaptics.tick()
+        }
+    }
+
+    /// Finger lifted or the touch was cancelled (always called once after a hold): drop the card into its cell;
+    /// a hold in adjust mode without dragging opens the card menu.
+    private func cardRelease(_ id: String) {
+        defer { pressedCardId = nil; cardHeld = false }
+        guard pressedCardId == id else { return }
+        if adjust.dragId == id {
+            withAnimation(Self.cardSpring) { adjust.endDrag() }
+        } else if pressStartedInAdjust && adjust.active {
+            adjust.menuId = id
+        }
     }
 
     /// Corner controls sit inside the card, concentric with its 16pt corners: 4pt inset + 12pt radius.
