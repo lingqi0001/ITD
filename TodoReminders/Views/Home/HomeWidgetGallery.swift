@@ -57,9 +57,17 @@ private func galleryEvents(_ data: HomeWidgetData, now: Date) -> [GalleryEvent] 
     return Array(out.sorted { $0.target < $1.target }.prefix(GalleryMetrics.eventLimit))
 }
 
-/// Sheet listing every widget that can be added: overview widgets, 倒数日 / 日程 / 快捷计时 / 间歇计时.
-/// `onAdd(id)` adds a widget id; `onAddEvent(eventId)` is called only after the user confirms importing
-/// a calendar event into Countdowns.
+/// One live preview in the gallery: a widget id, its name and an optional source hint (Event / Reminder).
+private struct GalleryEntry: Identifiable {
+    let id: String
+    let name: String
+    var hint: String? = nil
+}
+
+/// Sheet listing every widget that can be added, as live, scaled-down previews in horizontal rows per section
+/// (Countdowns, Schedule, Timer Shortcuts, Interval Timers), same as Android. Upcoming calendar events are compact
+/// rows under Schedule. `onAdd(id)` adds a widget id; `onAddEvent(eventId)` is called only after the user confirms
+/// importing a calendar event into Countdowns.
 struct HomeWidgetGallerySheet: View {
     let onAdd: (String) -> Void
     let onAddEvent: (String) -> Void
@@ -67,56 +75,28 @@ struct HomeWidgetGallerySheet: View {
     @Environment(\.homeWidgetData) private var data
     @State private var query = ""
     @State private var confirmEvent: CalendarEvent?
+    /// Computed once when the sheet opens: every event's next occurrence is too costly to redo on each redraw.
+    @State private var upcoming: [GalleryEvent] = []
+    @State private var width: CGFloat = 390
 
     var body: some View {
-        let overview = overviewIds
-        let countdowns = countdownRows
-        let events = eventRows
-        let presets = presetRows
-        let sequences = sequenceRows
-        let isEmpty = overview.isEmpty && countdowns.isEmpty && events.isEmpty && presets.isEmpty && sequences.isEmpty
+        // Grid cell width the home screen uses at this width (16pt margins, 4 columns, 8pt gaps).
+        let cellW = max(40, (width - 32 - GalleryMetrics.gap * 3) / 4)
+        let countdowns = countdownEntries
+        let schedule = scheduleEntries
+        let events = upcoming.filter { matches($0.event.title) }
+        let timers = timerEntries
+        let intervals = intervalEntries
+        let isEmpty = countdowns.isEmpty && schedule.isEmpty && events.isEmpty && timers.isEmpty && intervals.isEmpty
 
         NavigationStack {
             List {
-                if !overview.isEmpty {
-                    Section("Overview") {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(alignment: .bottom, spacing: 14) {
-                                ForEach(overview, id: \.self) { id in
-                                    GalleryPreviewCard(
-                                        id: id,
-                                        title: overviewTitle(id),
-                                        added: isAdded(id),
-                                        onTap: { add(id) }
-                                    )
-                                }
-                            }
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 12)
-                        }
-                        .listRowInsets(EdgeInsets())
-                    }
-                }
-
                 if !countdowns.isEmpty {
-                    Section("Countdowns") {
-                        ForEach(countdowns, id: \.id) { item in
-                            let id = HomeWidgetKind.countdown.id(item.id)
-                            GalleryRow(
-                                symbol: item.icon,
-                                color: item.badgeColor,
-                                title: item.title,
-                                subtitle: CountdownFormat.rowDate(for: item),
-                                placeholder: "Countdown",
-                                added: isAdded(id),
-                                onTap: { add(id) }
-                            )
-                        }
-                    }
+                    Section("Countdowns") { previewRow(countdowns, cellW: cellW) }
                 }
-
-                if !events.isEmpty {
+                if !schedule.isEmpty || !events.isEmpty {
                     Section("Schedule") {
+                        if !schedule.isEmpty { previewRow(schedule, cellW: cellW) }
                         ForEach(events) { entry in
                             GalleryRow(
                                 symbol: "calendar",
@@ -132,40 +112,15 @@ struct HomeWidgetGallerySheet: View {
                         }
                     }
                 }
-
-                if !presets.isEmpty {
-                    Section("Timer Shortcuts") {
-                        ForEach(presets) { preset in
-                            let id = HomeWidgetKind.timerShortcut.id(preset.id)
-                            GalleryRow(
-                                symbol: preset.icon,
-                                color: .orange,
-                                title: preset.displayTitle(String(localized: "Timer")),
-                                subtitle: TimerFormat.words(preset.seconds),
-                                added: isAdded(id),
-                                onTap: { add(id) }
-                            )
-                        }
-                    }
+                if !timers.isEmpty {
+                    Section("Timer Shortcuts") { previewRow(timers, cellW: cellW) }
                 }
-
-                if !sequences.isEmpty {
-                    Section("Interval Timers") {
-                        ForEach(sequences) { seq in
-                            let id = HomeWidgetKind.interval.id(seq.id)
-                            GalleryRow(
-                                symbol: seq.icon,
-                                color: seq.badgeColor,
-                                title: sequenceTitle(seq),
-                                subtitle: "\(TimerFormat.clock(seq.totalSeconds)) · \(seq.summary)",
-                                added: isAdded(id),
-                                onTap: { add(id) }
-                            )
-                        }
-                    }
+                if !intervals.isEmpty {
+                    Section("Interval Timers") { previewRow(intervals, cellW: cellW) }
                 }
             }
             .listStyle(.insetGrouped)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .overlay {
                 if isEmpty && !trimmedQuery.isEmpty {
                     ContentUnavailableView.search(text: trimmedQuery)
@@ -185,6 +140,7 @@ struct HomeWidgetGallerySheet: View {
             }
         }
         .presentationDetents([.large])
+        .onAppear { upcoming = galleryEvents(data, now: Date()) }
         .alert(
             "Import to Countdowns?",
             isPresented: Binding(
@@ -204,6 +160,27 @@ struct HomeWidgetGallerySheet: View {
         }
     }
 
+    /// Horizontal row of live previews, edge to edge in its list row.
+    private func previewRow(_ entries: [GalleryEntry], cellW: CGFloat) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(alignment: .bottom, spacing: 14) {
+                ForEach(entries) { entry in
+                    GalleryPreviewCard(
+                        id: entry.id,
+                        name: entry.name,
+                        hint: entry.hint,
+                        cellW: cellW,
+                        added: isAdded(entry.id),
+                        onTap: { add(entry.id) }
+                    )
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+        }
+        .listRowInsets(EdgeInsets())
+    }
+
     // MARK: - Content
 
     private var trimmedQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -213,40 +190,49 @@ struct HomeWidgetGallerySheet: View {
         return q.isEmpty || text.localizedCaseInsensitiveContains(q)
     }
 
-    private var overviewIds: [String] {
-        [HomeWidgetKind.countdownList.id(), HomeWidgetKind.agenda.id(), HomeWidgetKind.course.id()]
-            .filter { matches(String(localized: overviewTitle($0))) }
+    private func filtered(_ entries: [GalleryEntry]) -> [GalleryEntry] {
+        entries.filter { matches($0.name) || ($0.hint.map(matches) ?? false) }
     }
 
-    private func overviewTitle(_ id: String) -> String.LocalizationValue {
-        switch HomeWidgetKind.of(id) {
-        case .countdownList: "Countdown List"
-        case .agenda: "Today's Agenda"
-        case .course: "Course Table"
-        default: "Widget"
+    private static func titled(_ title: String, _ fallback: String.LocalizationValue) -> String {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty ? String(localized: fallback) : t
+    }
+
+    /// The countdown list, own countdowns, then ones imported from events / reminders (with a source hint).
+    private var countdownEntries: [GalleryEntry] {
+        var out = [GalleryEntry(id: HomeWidgetKind.countdownList.id(), name: String(localized: "Countdown List"))]
+        out += data.countdowns.map {
+            GalleryEntry(id: HomeWidgetKind.countdown.id($0.id), name: Self.titled($0.title, "Countdown"))
         }
+        out += data.imported.map { imported in
+            let hint: String
+            switch imported.source {
+            case .event: hint = String(localized: "Event")
+            case .reminder: hint = String(localized: "Reminder")
+            }
+            return GalleryEntry(id: HomeWidgetKind.countdown.id(imported.item.id), name: Self.titled(imported.item.title, "Countdown"), hint: hint)
+        }
+        return filtered(out)
     }
 
-    /// Own countdowns, then ones already imported from reminders / events.
-    private var countdownRows: [CountdownItem] {
-        (data.countdowns + data.imported.map(\.item)).filter { matches($0.title) }
+    private var scheduleEntries: [GalleryEntry] {
+        filtered([
+            GalleryEntry(id: HomeWidgetKind.agenda.id(), name: String(localized: "Today's Agenda")),
+            GalleryEntry(id: HomeWidgetKind.course.id(), name: String(localized: "Course Table")),
+        ])
     }
 
-    private var eventRows: [GalleryEvent] {
-        galleryEvents(data, now: Date()).filter { matches($0.event.title) }
+    private var timerEntries: [GalleryEntry] {
+        filtered(data.presets.map {
+            GalleryEntry(id: HomeWidgetKind.timerShortcut.id($0.id), name: $0.displayTitle(String(localized: "Timer")))
+        })
     }
 
-    private var presetRows: [TimerPreset] {
-        data.presets.filter { matches($0.displayTitle(String(localized: "Timer"))) }
-    }
-
-    private var sequenceRows: [IntervalSequence] {
-        data.sequences.filter { matches(sequenceTitle($0)) }
-    }
-
-    private func sequenceTitle(_ seq: IntervalSequence) -> String {
-        let t = seq.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        return t.isEmpty ? String(localized: "Interval Timer") : t
+    private var intervalEntries: [GalleryEntry] {
+        filtered(data.sequences.map {
+            GalleryEntry(id: HomeWidgetKind.interval.id($0.id), name: Self.titled($0.title, "Interval Timer"))
+        })
     }
 
     private func isAdded(_ id: String) -> Bool { data.addedIds.contains(id) }
@@ -260,16 +246,21 @@ struct HomeWidgetGallerySheet: View {
 
 // MARK: - Rows
 
-/// Live preview of an overview widget at its default size, scaled down, with its name underneath.
+/// Live preview of a widget at its default size (drawn at real grid size, then scaled down), name underneath.
 private struct GalleryPreviewCard: View {
     let id: String
-    let title: String.LocalizationValue
+    let name: String
+    let hint: String?
+    let cellW: CGFloat
     let added: Bool
     let onTap: () -> Void
 
     var body: some View {
         let size = HomeWidgetKind.of(id)?.defaultSize ?? .default
-        let full = GalleryMetrics.fullSize(size)
+        let full = CGSize(
+            width: cellW * CGFloat(size.w) + GalleryMetrics.gap * CGFloat(size.w - 1),
+            height: GalleryMetrics.cell * CGFloat(size.h) + GalleryMetrics.gap * CGFloat(size.h - 1)
+        )
         let scale = GalleryMetrics.scale
         Button(action: onTap) {
             VStack(spacing: 6) {
@@ -289,14 +280,15 @@ private struct GalleryPreviewCard: View {
                                 .padding(6)
                         }
                     }
-                Text(String(localized: title))
+                Text(verbatim: name)
                     .font(.footnote)
                     .foregroundStyle(added ? Color.secondary : Color.primary)
                     .lineLimit(1)
-                if added {
-                    Text("Added")
+                if let hint {
+                    Text(verbatim: hint)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
             }
             .frame(width: max(full.width * scale, 72))

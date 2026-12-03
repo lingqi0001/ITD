@@ -206,7 +206,8 @@ struct HomeCardBody<Icon: View>: View {
             }
         }
         .padding(12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        // min 0: the card is always exactly its grid cell; taller content is clipped, never grows the card.
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
         .foregroundStyle(.white)
     }
 

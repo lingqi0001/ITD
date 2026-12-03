@@ -316,7 +316,8 @@ struct HomeWidgetSurface<Content: View>: View {
     var body: some View {
         let palette = HomeCardPalette.forList(argb)
         content()
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            // min 0: exactly the grid cell even when the content's natural height is larger (1×1 grew tall).
+            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
             .foregroundStyle(.white)
             .background {
                 if let cover {

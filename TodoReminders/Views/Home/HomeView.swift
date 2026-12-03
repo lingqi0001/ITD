@@ -43,6 +43,9 @@ struct HomeView: View {
     @State private var showDiscardAdjust = false
     @State private var gridWidth: CGFloat = 358
     @State private var pressedCardId: String?
+    /// True while a card's long-press has fired and the finger is still down; resets itself even when the
+    /// gesture is cancelled, so it can safely lock page scrolling.
+    @GestureState private var cardHeld = false
     @State private var pressStartedInAdjust = false
     @State private var resizeStart: HomeCardSize?
     @AppStorage("home.sidebarMode") private var sidebarMode = false
@@ -454,8 +457,13 @@ struct HomeView: View {
             ? CGPoint(x: adjust.dragOrigin.x + adjust.dragTranslation.width, y: adjust.dragOrigin.y + adjust.dragTranslation.height)
             : frame.origin
         let shape = RoundedRectangle(cornerRadius: isPixel ? 0 : 16, style: .continuous)
+        // A new footprint swaps the face (cross-fade) instead of morphing one layout through every frame of the
+        // resize spring; the card is clipped to its cell so a taller layout can never stick out.
         return homeCardFace(id, size: size)
+            .id(size)
+            .transition(.opacity)
             .frame(width: frame.width, height: frame.height)
+            .clipShape(shape)
             .modifier(HomeWidgetZoomSource(key: homeWidgetZoomKey(id), namespace: widgetZoom))
             .contentShape(shape)
             .overlay {
@@ -467,7 +475,9 @@ struct HomeView: View {
             .scaleEffect(dragging ? 1.04 : 1)
             .shadow(color: .black.opacity(dragging ? 0.22 : 0), radius: dragging ? 14 : 0, y: dragging ? 6 : 0)
             .onTapGesture { if !adjust.active { openCard(id) } }
-            .gesture(cardGesture(id, frame: frame, unit: unit, rowH: rowH, spacing: spacing, rows: rows))
+            // Simultaneous, so a swipe that starts on a card still scrolls the page; once the long-press fires
+            // (finger held still) pressedCardId locks scrolling and the drag moves the card instead.
+            .simultaneousGesture(cardGesture(id, frame: frame, unit: unit, rowH: rowH, spacing: spacing, rows: rows))
             .popover(isPresented: Binding(get: { adjust.menuId == id }, set: { if !$0 && adjust.menuId == id { adjust.menuId = nil } }),
                      attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
                 cardMenu(id).presentationCompactAdaptation(.popover)
@@ -484,6 +494,9 @@ struct HomeView: View {
     private func cardGesture(_ id: String, frame: CGRect, unit: CGFloat, rowH: CGFloat, spacing: CGFloat, rows: Int) -> some Gesture {
         LongPressGesture(minimumDuration: adjust.active ? 0.28 : 0.45)
             .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named("homeGrid")))
+            .updating($cardHeld) { value, held, _ in
+                if case .second(true, _) = value { held = true }
+            }
             .onChanged { value in
                 guard case .second(true, let drag) = value else { return }
                 if pressedCardId != id {
@@ -819,7 +832,7 @@ struct HomeView: View {
             .padding(.bottom, searchPresented ? 88 : 28)
         }
         .scrollBounceBehavior(.always, axes: .vertical)
-        .scrollDisabled(adjust.dragId != nil || resizeStart != nil)
+        .scrollDisabled(adjust.dragId != nil || resizeStart != nil || cardHeld)
         .scrollIndicators(.hidden)
         .scrollContentBackground(.hidden)
         .background {
