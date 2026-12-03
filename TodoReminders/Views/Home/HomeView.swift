@@ -52,7 +52,6 @@ struct HomeView: View {
     @State private var cardHeld = false
     /// True while the resize handle is pressed (the UIKit handle always reports the end, even on cancel).
     @State private var resizing = false
-    @State private var pressStartedInAdjust = false
     @State private var resizeStart: HomeCardSize?
     @AppStorage("home.sidebarMode") private var sidebarMode = false
     @Environment(\.appUtilityDestination) private var utilityDestination
@@ -467,6 +466,10 @@ struct HomeView: View {
         // The face always fills exactly the rect the layout gives it (min 0), clipped so a taller layout never
         // sticks out; it re-lays out continuously while the rect animates.
         return homeCardFace(id, size: size)
+            // A size change can switch the face to another layout branch; by default SwiftUI cross-fades the two
+            // inside the animation (the "fade" instead of growing). Replace it outright so only the rect animates.
+            .id(size)
+            .transition(.identity)
             .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
             .clipShape(shape)
             .modifier(HomeWidgetZoomSource(key: homeWidgetZoomKey(id), namespace: widgetZoom))
@@ -478,6 +481,8 @@ struct HomeView: View {
                 HomeCardTouchSurface(
                     holdDuration: adjust.active ? 0.28 : 0.4,  // Android: 280 ms adjusting, long-press timeout otherwise
                     excludesCorners: adjust.active,
+                    cornerRadius: isPixel ? 0 : 16,
+                    menu: adjust.active ? { cardUIMenu(id) } : nil,
                     onTap: { if !adjust.active { openCard(id) } },
                     onHold: { cardHold(id) },
                     onDrag: { cardDrag(id, translation: $0, frame: frame, unit: unit, rowH: rowH, spacing: spacing, rows: rows) },
@@ -494,10 +499,6 @@ struct HomeView: View {
             }
             .scaleEffect(dragging ? 1.04 : 1)
             .shadow(color: .black.opacity(dragging ? 0.22 : 0), radius: dragging ? 14 : 0, y: dragging ? 6 : 0)
-            .popover(isPresented: Binding(get: { adjust.menuId == id }, set: { if !$0 && adjust.menuId == id { adjust.menuId = nil } }),
-                     attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
-                cardMenu(id).presentationCompactAdaptation(.popover)
-            }
             .layoutValue(key: HomeCardRectKey.self, value: CGRect(origin: origin, size: frame.size))
             // Above the other cards while held or dragged, so nothing clips it; all cards above the lists while adjusting.
             .zIndex(dragging || pressedCardId == id ? 2 : (adjust.active ? 1 : 0))
@@ -510,7 +511,6 @@ struct HomeView: View {
     private func cardHold(_ id: String) {
         pressedCardId = id
         cardHeld = true
-        pressStartedInAdjust = adjust.active
         HomeHaptics.lift()
         if !adjust.active { withAnimation(Self.cardSpring) { beginAdjust() } }
     }
@@ -532,16 +532,57 @@ struct HomeView: View {
         }
     }
 
-    /// Finger lifted or the touch was cancelled (always called once after a hold): drop the card into its cell;
-    /// a hold in adjust mode without dragging opens the card menu.
+    /// Finger lifted or the touch was cancelled (always called once after a hold): drop the card into its cell.
+    /// Unconditional, so the page scroll lock always clears; holding still in adjust mode opens the native menu
+    /// (UIContextMenuInteraction on the touch surface).
     private func cardRelease(_ id: String) {
-        defer { pressedCardId = nil; cardHeld = false }
-        guard pressedCardId == id else { return }
         if adjust.dragId == id {
             withAnimation(Self.cardSpring) { adjust.endDrag() }
-        } else if pressStartedInAdjust && adjust.active {
-            adjust.menuId = id
         }
+        if pressedCardId == id || pressedCardId == nil {
+            pressedCardId = nil
+            cardHeld = false
+        }
+    }
+
+    /// Native long-press menu while adjusting (Apple's rounded menu with a Card Size submenu, like Android's
+    /// size menu): size, remove / move to My Lists, hide (smart lists) or info / delete (pinned lists).
+    private func cardUIMenu(_ id: String) -> UIMenu {
+        let current = adjust.size(id)
+        let sizes = homeCardSupportedSizes(id).map { size in
+            UIAction(title: size.localizedName, subtitle: size.label, state: size == current ? .on : .off) { _ in
+                withAnimation(Self.cardSpring) { adjust.resize(id, to: size) }
+            }
+        }
+        let sizeMenu = UIMenu(title: String(localized: "Card Size"), subtitle: current.label,
+                              image: UIImage(systemName: "square.grid.2x2"), children: sizes)
+        var main: [UIMenuElement] = []
+        if isHomeWidgetId(id) {
+            main.append(UIAction(title: String(localized: "Remove Widget"), image: UIImage(systemName: "minus.circle"), attributes: .destructive) { _ in
+                withAnimation(Self.cardSpring) { adjust.moveToMyLists(id) }
+            })
+        } else {
+            main.append(UIAction(title: String(localized: "Move to My Lists"), image: UIImage(systemName: "pin.slash")) { _ in
+                withAnimation(Self.cardSpring) { adjust.moveToMyLists(id) }
+            })
+        }
+        var extra: [UIMenuElement] = []
+        if SmartListKind(rawValue: id) != nil {
+            extra.append(UIAction(title: String(localized: "Hide"), image: UIImage(systemName: "eye.slash")) { _ in
+                withAnimation(Self.cardSpring) { adjust.hide(id) }
+            })
+        } else if id.hasPrefix("pinned:"), let list = store.list(id: String(id.dropFirst(7))) {
+            extra.append(UIAction(title: String(localized: "Show List Info"), image: UIImage(systemName: "info.circle")) { _ in
+                sheet = list.isSmartList ? .smartListEditor(list.id) : .listInfo(list.id)
+            })
+            extra.append(UIAction(title: String(localized: "Delete List"), image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
+                pendingDelete = list
+            })
+        }
+        var children: [UIMenuElement] = [UIMenu(options: .displayInline, children: [sizeMenu])]
+        children.append(UIMenu(options: .displayInline, children: main))
+        if !extra.isEmpty { children.append(UIMenu(options: .displayInline, children: extra)) }
+        return UIMenu(children: children)
     }
 
     /// Corner controls sit inside the card, concentric with its 16pt corners: 4pt inset + 12pt radius.
@@ -619,68 +660,6 @@ struct HomeView: View {
                 )
             }
             .accessibilityLabel(Text("Resize"))
-    }
-
-    /// Long-press menu while adjusting: size, move to My Lists, hide (smart lists) or info / delete (pinned lists).
-    @ViewBuilder
-    private func cardMenu(_ id: String) -> some View {
-        VStack(spacing: 0) {
-            Picker(selection: Binding(get: { adjust.size(id) }, set: { size in
-                withAnimation(Self.cardSpring) { adjust.resize(id, to: size) }
-            })) {
-                ForEach(homeCardSupportedSizes(id)) { size in
-                    (Text(verbatim: "\(size.label)  ") + Text(size.name)).tag(size)
-                }
-            } label: {
-                Label("Card Size", systemImage: "square.grid.2x2")
-            }
-            .pickerStyle(.menu)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            Divider()
-            if isHomeWidgetId(id) {
-                cardMenuRow("Remove Widget", "minus.circle", role: .destructive) {
-                    withAnimation(Self.cardSpring) { adjust.moveToMyLists(id) }
-                }
-            } else {
-                cardMenuRow("Move to My Lists", "pin.slash") {
-                    withAnimation(Self.cardSpring) { adjust.moveToMyLists(id) }
-                }
-            }
-            if SmartListKind(rawValue: id) != nil {
-                Divider()
-                cardMenuRow("Hide", "eye.slash") {
-                    withAnimation(Self.cardSpring) { adjust.hide(id) }
-                }
-            } else if let list = store.list(id: String(id.dropFirst(7))) {
-                Divider()
-                cardMenuRow("Show List Info", "info.circle") {
-                    sheet = list.isSmartList ? .smartListEditor(list.id) : .listInfo(list.id)
-                }
-                Divider()
-                cardMenuRow("Delete List", "trash", role: .destructive) { pendingDelete = list }
-            }
-        }
-        .frame(width: 250)
-    }
-
-    private func cardMenuRow(_ title: LocalizedStringKey, _ symbol: String, role: ButtonRole? = nil, action: @escaping () -> Void) -> some View {
-        Button(role: role) {
-            adjust.menuId = nil
-            action()
-        } label: {
-            HStack {
-                Text(title)
-                Spacer()
-                Image(systemName: symbol)
-            }
-            .foregroundStyle(role == .destructive ? Color.red : Color.primary)
-            .padding(.horizontal, 16)
-            .frame(height: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 
     // MARK: Widgets
@@ -857,6 +836,13 @@ struct HomeView: View {
         }
         .scrollBounceBehavior(.always, axes: .vertical)
         .scrollDisabled(adjust.dragId != nil || resizing || cardHeld)
+        .onChange(of: adjust.active) { _, active in
+            guard !active else { return }
+            cardHeld = false
+            resizing = false
+            resizeStart = nil
+            pressedCardId = nil
+        }
         .scrollIndicators(.hidden)
         .scrollContentBackground(.hidden)
         .background {

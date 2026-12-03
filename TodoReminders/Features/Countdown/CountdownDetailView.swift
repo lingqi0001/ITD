@@ -675,9 +675,24 @@ private struct CountdownInfoTextRow: View {
         .environmentObject(TimerStore())
 }
 
+private final class DominantColorBox {
+    let color: Color?
+    init(_ color: Color?) { self.color = color }
+}
+
+private let dominantColorCache = NSCache<UIImage, DominantColorBox>()
+
 extension UIImage {
-    /// Derives the card accent from the average cover color.
+    /// Derives the card accent from the average cover color. Cached per image: detail pages showing a running
+    /// timer re-render every frame, and re-sampling the photo each time froze them.
     var dominantCoverColor: Color? {
+        if let hit = dominantColorCache.object(forKey: self) { return hit.color }
+        let color = computeDominantCoverColor()
+        dominantColorCache.setObject(DominantColorBox(color), forKey: self)
+        return color
+    }
+
+    private func computeDominantCoverColor() -> Color? {
         guard let image = cgImage else { return nil }
         let side = 12
         var pixels = [UInt8](repeating: 0, count: side * side * 4)

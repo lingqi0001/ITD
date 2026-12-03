@@ -256,22 +256,37 @@ private struct IntervalWidgetLive: Equatable {
 struct IntervalHomeWidget: View {
     let sequence: IntervalSequence
     let size: HomeCardSize
-    @EnvironmentObject private var timerStore: TimerStore
+    /// Not `@EnvironmentObject`: TimerStore publishes every frame while any timer runs, which re-rendered this
+    /// card (and froze the home page). Only changes of this activity's run state reach the view.
+    @Environment(\.timerStoreRef) private var timerStore
+    @State private var live: IntervalWidgetLive?
 
     var body: some View {
-        let run = timerStore.interval
-        let isLive = run.active && run.sequence?.id == sequence.id
-        let live: IntervalWidgetLive? = isLive
-            ? IntervalWidgetLive(
-                status: run.status,
-                segments: run.segments,
-                index: run.index,
-                endAt: run.status == .running ? run.endAt : 0,
-                remainingMs: run.status == .running ? 0 : run.remainingMs
-            )
-            : nil
         IntervalWidgetBody(sequence: sequence, size: size, live: live)
             .equatable()
+            .task(id: TaskKey(store: timerStore.map(ObjectIdentifier.init), sequenceId: sequence.id)) {
+                guard let timerStore else { live = nil; return }
+                for await run in timerStore.$interval.values {
+                    let next = Self.live(run, sequenceId: sequence.id)
+                    if next != live { live = next }
+                }
+            }
+    }
+
+    private struct TaskKey: Equatable {
+        let store: ObjectIdentifier?
+        let sequenceId: String
+    }
+
+    private static func live(_ run: IntervalRunState, sequenceId: String) -> IntervalWidgetLive? {
+        guard run.active && run.sequence?.id == sequenceId else { return nil }
+        return IntervalWidgetLive(
+            status: run.status,
+            segments: run.segments,
+            index: run.index,
+            endAt: run.status == .running ? run.endAt : 0,
+            remainingMs: run.status == .running ? 0 : run.remainingMs
+        )
     }
 }
 

@@ -428,7 +428,8 @@ struct HomeWidgetZoomSource: ViewModifier {
 /// The page a widget opens, pushed on the Reminders stack (or the sidebar's content column).
 struct HomeWidgetDestination: View {
     let route: HomeWidgetRoute
-    @EnvironmentObject private var timerStore: TimerStore
+    // Actions only: observing TimerStore re-rendered this page every frame while a timer ran.
+    @Environment(\.timerStoreRef) private var timerStore
     @State private var intervalEdit: IntervalEditorRequest?
     @Environment(\.dismiss) private var dismiss
 
@@ -445,9 +446,9 @@ struct HomeWidgetDestination: View {
                 .sheet(item: $intervalEdit) { req in
                     IntervalEditorView(
                         original: req.sequence, isNew: req.isNew,
-                        onSave: { timerStore.saveSequence($0) },
+                        onSave: { timerStore?.saveSequence($0) },
                         onDelete: {
-                            timerStore.deleteSequence(req.sequence)
+                            timerStore?.deleteSequence(req.sequence)
                             dismiss()
                         }
                     )

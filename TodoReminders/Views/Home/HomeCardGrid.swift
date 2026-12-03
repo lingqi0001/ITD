@@ -35,6 +35,20 @@ struct HomeCardSize: Hashable, Identifiable {
         default: "Extra Large"
         }
     }
+
+    /// `name` as a plain string (UIKit menus).
+    var localizedName: String {
+        switch key {
+        case "1x1": String(localized: "Small")
+        case "2x1": String(localized: "Medium")
+        case "3x1": String(localized: "Wide")
+        case "4x1": String(localized: "Banner")
+        case "1x2": String(localized: "Tall")
+        case "2x2": String(localized: "Large")
+        case "3x2": String(localized: "Wide Large")
+        default: String(localized: "Extra Large")
+        }
+    }
 }
 
 /// Card sizes are a per-device layout choice, stored outside the synced smart list preferences.
