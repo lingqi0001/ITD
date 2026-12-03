@@ -1144,28 +1144,38 @@ struct HomeView: View {
         return regular && !inSidebar
     }
 
-    private var showsHomeToolbar: Bool { !searchPresented && !isSearching }
+    /// Exactly one of these is true at a time (or none while searching). Flat, mutually exclusive `if`s
+    /// instead of an else-if chain keep the toolbar builder's generic type shallow.
+    private var showsAdjustToolbar: Bool { adjust.active }
+    private var showsEditListsToolbar: Bool { !adjust.active && isEditingLists }
+    private var showsHomeToolbar: Bool { !adjust.active && !isEditingLists && !searchPresented && !isSearching }
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
+        leadingToolbar
+        trailingToolbar
+    }
+
+    @ToolbarContentBuilder
+    private var leadingToolbar: some ToolbarContent {
         // The sidebar toggle lives on the detail/content toolbar; the sidebar itself has no leading button.
         if showsSidebarButton {
             ToolbarItem(placement: .topBarLeading) {
-                Button { sheet = .navigation } label: { Image(systemName: "sidebar.left") }
-                    .accessibilityLabel("Show Sidebar")
+                Button { sheet = HomeSheet.navigation } label: { Image(systemName: "sidebar.left") }
+                    .accessibilityLabel(Text("Show Sidebar"))
             }
         }
         ToolbarItem(placement: .principal) {
             // Apple Reminders shows no title on the home screen; "Lists" is kept for the back button.
             Text(verbatim: "")
         }
-        if adjust.active {
-            adjustToolbar
-        } else if isEditingLists {
-            editListsToolbar
-        } else if showsHomeToolbar {
-            homeToolbar
-        }
+    }
+
+    @ToolbarContentBuilder
+    private var trailingToolbar: some ToolbarContent {
+        if showsAdjustToolbar { adjustToolbar }
+        if showsEditListsToolbar { editListsToolbar }
+        if showsHomeToolbar { homeToolbar }
     }
 
     // Split out so each builder type-checks quickly.
