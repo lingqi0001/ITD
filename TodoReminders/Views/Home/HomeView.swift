@@ -56,7 +56,6 @@ struct HomeView: View {
         case editReminder(String)
         case newList
         case listInfo(String)
-        case recentlyDeleted
         case templates
         case tags
         case smartListEditor(String?)
@@ -70,7 +69,6 @@ struct HomeView: View {
             case .editReminder(let id): "edit-reminder-\(id)"
             case .newList: "new-list"
             case .listInfo(let id): "list-info-\(id)"
-            case .recentlyDeleted: "recently-deleted"
             case .templates: "templates"
             case .tags: "tags"
             case .smartListEditor(let id): "smart-editor-\(id ?? "new")"
@@ -82,6 +80,9 @@ struct HomeView: View {
     }
 
     private var gridColumns: [GridItem] {
+        if inSidebar {
+            return Array(repeating: GridItem(.flexible(), spacing: 8), count: 2)
+        }
         let count = homeWidth < 320 ? 1 : (homeWidth < 540 ? 2 : 3)
         return Array(repeating: GridItem(.flexible(), spacing: 8), count: count)
     }
@@ -153,7 +154,7 @@ struct HomeView: View {
                 HomePixelTrack()
             } else {
                 (colorScheme == .dark ? Color.black : Color(argb: 0xFFF2F1F6))
-                    .ignoresSafeArea(.container, edges: .top)
+                    .ignoresSafeArea()
             }
         }
         .background {
@@ -209,6 +210,7 @@ struct HomeView: View {
                     }
                 case .smart(let kind): SmartListDetailView(kind: kind)
                 case .group(let id): SidebarGroupView(groupId: id) { path.append(.list($0)) }
+                case .recentlyDeleted: RecentlyDeletedView()
                 }
             }
         }
@@ -311,7 +313,12 @@ struct HomeView: View {
         .scrollIndicators(.hidden)
         .scrollContentBackground(.hidden)
         .background {
-            if isPixel { HomePixelTrack() } else { colorScheme == .dark ? Color.black : Color(argb: 0xFFF2F1F6) }
+            if isPixel {
+                HomePixelTrack()
+            } else {
+                (colorScheme == .dark ? Color.black : Color(argb: 0xFFF2F1F6))
+                    .ignoresSafeArea()
+            }
         }
         .modifier(HomeScrollChrome())
         .confirmationDialog("Delete group?", isPresented: Binding(
@@ -644,7 +651,7 @@ struct HomeView: View {
                 Button { newGroupMembers = []; showNewGroup = true } label: { Image(systemName: "rectangle.stack.badge.plus") }
                     .tint(.primary)
                     .accessibilityLabel("New Group")
-                Button { sheet = .newList } label: { Image(systemName: "list.bullet.rectangle.portrait") }
+                Button { sheet = .newList } label: { NewListToolbarIcon() }
                     .tint(.primary)
                     .accessibilityLabel("Add List")
             }
@@ -659,7 +666,7 @@ struct HomeView: View {
             // Android home pill: New List · More · Search. Hidden while the search bar is open.
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button { sheet = .newList } label: {
-                    Image(systemName: "list.bullet.rectangle.portrait")
+                    NewListToolbarIcon()
                 }
                 .tint(.primary)
                 .accessibilityLabel("Add List")
@@ -708,8 +715,6 @@ struct HomeView: View {
             ListEditorView(listId: nil)
         case .listInfo(let id):
             ListEditorView(listId: id)
-        case .recentlyDeleted:
-            RecentlyDeletedView()
         case .templates:
             ListTemplatesView()
         case .tags:
@@ -993,7 +998,7 @@ struct HomeView: View {
 
     @ViewBuilder
     private func recentlyDeletedRow(first: Bool, last: Bool) -> some View {
-        Button { sheet = .recentlyDeleted } label: {
+        routeLink(.recentlyDeleted) {
             HStack(spacing: 12) {
                 ListIconCircle(color: .gray, systemImage: "trash.fill", size: 32)
                 Text("Recently Deleted").foregroundStyle(.primary)
@@ -1278,5 +1283,97 @@ private struct SidebarListDropTarget: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// Custom "New List" toolbar icon matching Android's `NewListToolbarIcon`:
+/// rounded square list card (solid dot + line, hollow dot + short line) with a cut-out "+" badge at the bottom-right.
+private struct NewListToolbarIcon: View {
+    var body: some View {
+        Canvas { context, size in
+            let w = size.width
+            let h = size.height
+            let stroke = w * 0.088
+            let fg: GraphicsContext.Shading = .foreground
+
+            // Outer rounded rectangle
+            let boxLeft = w * 0.08
+            let boxTop = h * 0.10
+            let boxSize = w * 0.72
+            let corner = w * 0.16
+            let boxRect = CGRect(x: boxLeft, y: boxTop, width: boxSize, height: boxSize)
+            context.stroke(
+                Path(roundedRect: boxRect, cornerRadius: corner),
+                with: fg,
+                lineWidth: stroke
+            )
+
+            // Row 1: solid dot + horizontal line
+            let dotX = boxLeft + boxSize * 0.28
+            let row1Y = boxTop + boxSize * 0.34
+            let dotR = w * 0.068
+            context.fill(
+                Path(ellipseIn: CGRect(x: dotX - dotR, y: row1Y - dotR, width: dotR * 2, height: dotR * 2)),
+                with: fg
+            )
+            var row1Line = Path()
+            row1Line.move(to: CGPoint(x: boxLeft + boxSize * 0.48, y: row1Y))
+            row1Line.addLine(to: CGPoint(x: boxLeft + boxSize * 0.76, y: row1Y))
+            context.stroke(
+                row1Line,
+                with: fg,
+                style: StrokeStyle(lineWidth: stroke * 0.85, lineCap: .round)
+            )
+
+            // Row 2: hollow circle + short horizontal line
+            let row2Y = boxTop + boxSize * 0.66
+            let ringR = dotR * 0.92
+            context.stroke(
+                Path(ellipseIn: CGRect(x: dotX - ringR, y: row2Y - ringR, width: ringR * 2, height: ringR * 2)),
+                with: fg,
+                lineWidth: stroke * 0.78
+            )
+            var row2Line = Path()
+            row2Line.move(to: CGPoint(x: boxLeft + boxSize * 0.48, y: row2Y))
+            row2Line.addLine(to: CGPoint(x: boxLeft + boxSize * 0.64, y: row2Y))
+            context.stroke(
+                row2Line,
+                with: fg,
+                style: StrokeStyle(lineWidth: stroke * 0.85, lineCap: .round)
+            )
+
+            // Bottom-right "+" badge: clear halo, solid circle, clear plus
+            let badgeCx = w * 0.73
+            let badgeCy = h * 0.73
+            let badgeR = w * 0.23
+            let haloR = badgeR + stroke * 0.75
+
+            var clearCtx = context
+            clearCtx.blendMode = .clear
+            clearCtx.fill(
+                Path(ellipseIn: CGRect(x: badgeCx - haloR, y: badgeCy - haloR, width: haloR * 2, height: haloR * 2)),
+                with: .color(.white)
+            )
+
+            context.fill(
+                Path(ellipseIn: CGRect(x: badgeCx - badgeR, y: badgeCy - badgeR, width: badgeR * 2, height: badgeR * 2)),
+                with: fg
+            )
+
+            let plusHalf = badgeR * 0.52
+            let plusStroke = stroke * 0.82
+            var plusPath = Path()
+            plusPath.move(to: CGPoint(x: badgeCx - plusHalf, y: badgeCy))
+            plusPath.addLine(to: CGPoint(x: badgeCx + plusHalf, y: badgeCy))
+            plusPath.move(to: CGPoint(x: badgeCx, y: badgeCy - plusHalf))
+            plusPath.addLine(to: CGPoint(x: badgeCx, y: badgeCy + plusHalf))
+            clearCtx.stroke(
+                plusPath,
+                with: .color(.white),
+                style: StrokeStyle(lineWidth: plusStroke, lineCap: .round)
+            )
+        }
+        .frame(width: 22, height: 22)
+        .compositingGroup()
     }
 }

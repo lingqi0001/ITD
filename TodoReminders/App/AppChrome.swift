@@ -254,6 +254,134 @@ private struct ChromePopModifier: ViewModifier {
     }
 }
 
+private struct ChromeInteractivePopModifier: ViewModifier {
+    @Environment(\.appChrome) private var chrome
+    let tab: AppTab?
+    let clearingReason: String?
+
+    func body(content: Content) -> some View {
+        content.background {
+            InteractivePopObserver(chrome: chrome, tab: tab, clearingReason: clearingReason)
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
+        }
+    }
+}
+
+private struct InteractivePopObserver: UIViewControllerRepresentable {
+    let chrome: AppChrome?
+    let tab: AppTab?
+    let clearingReason: String?
+
+    func makeUIViewController(context: Context) -> Controller {
+        let controller = Controller()
+        update(controller)
+        return controller
+    }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        update(controller)
+    }
+
+    private func update(_ controller: Controller) {
+        controller.chrome = chrome
+        controller.tab = tab
+        controller.clearingReason = clearingReason
+    }
+
+    final class Controller: UIViewController {
+        weak var chrome: AppChrome?
+        var tab: AppTab?
+        var clearingReason: String?
+
+        private var didCommitPop = false
+        private var savedDepth: Int?
+        private var savedSuppressed: Bool?
+        private var poppedTab: AppTab?
+
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            cancelPop()
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            guard let coordinator = transitionCoordinator,
+                  isPoppingFromNavigationStack(via: coordinator) else { return }
+            if coordinator.isInteractive {
+                coordinator.notifyWhenInteractionChanges { [weak self] context in
+                    guard let self, !context.isCancelled else { return }
+                    self.commitPop()
+                }
+                coordinator.animate(alongsideTransition: nil) { [weak self] context in
+                    guard let self, context.isCancelled else { return }
+                    self.cancelPop()
+                }
+            } else {
+                commitPop()
+            }
+        }
+
+        private func isPoppingFromNavigationStack(via coordinator: UIViewControllerTransitionCoordinator) -> Bool {
+            guard let fromVC = coordinator.viewController(forKey: .from) else { return false }
+            var current: UIViewController? = self
+            var isInsideFromVC = false
+            while let vc = current {
+                if vc === fromVC {
+                    isInsideFromVC = true
+                    break
+                }
+                current = vc.parent
+            }
+            guard isInsideFromVC else { return false }
+            let removedFromStack = navigationController.map { nav in
+                !nav.viewControllers.contains { $0 === fromVC }
+            } ?? false
+            return (fromVC.isMovingFromParent || removedFromStack) && !fromVC.isBeingDismissed
+        }
+
+        private func commitPop() {
+            guard !didCommitPop, let chrome else { return }
+            didCommitPop = true
+            let targetTab = tab ?? chrome.tab
+            let currentDepth = chrome.depth[targetTab] ?? 0
+            savedDepth = currentDepth
+            savedSuppressed = clearingReason.map { chrome.suppressed[targetTab]?.contains($0) ?? false }
+            poppedTab = targetTab
+            withAnimation(AppChromeMetrics.appear) {
+                if currentDepth > 0 {
+                    chrome.setDepth(currentDepth - 1, for: targetTab)
+                }
+                if let clearingReason {
+                    chrome.setSuppressed(clearingReason, false, for: targetTab)
+                }
+            }
+        }
+
+        private func cancelPop() {
+            guard didCommitPop else { return }
+            didCommitPop = false
+            guard let chrome, let targetTab = poppedTab else {
+                savedDepth = nil
+                savedSuppressed = nil
+                poppedTab = nil
+                return
+            }
+            withAnimation(AppChromeMetrics.appear) {
+                if let savedDepth {
+                    chrome.setDepth(savedDepth, for: targetTab)
+                }
+                if let clearingReason, let savedSuppressed {
+                    chrome.setSuppressed(clearingReason, savedSuppressed, for: targetTab)
+                }
+            }
+            savedDepth = nil
+            savedSuppressed = nil
+            poppedTab = nil
+        }
+    }
+}
+
 extension View {
     /// Registers what the floating "+" does while this view is on screen.
     func chromeAddAction(
@@ -283,6 +411,12 @@ extension View {
     /// Runs `action` when the user taps the already-selected tab.
     func onChromePopToRoot(_ tab: AppTab, perform action: @escaping () -> Void) -> some View {
         modifier(ChromePopModifier(tab: tab, action: action))
+    }
+
+    /// Restores the bottom bar as soon as an interactive swipe/zoom pop commits, instead of waiting
+    /// for SwiftUI's `NavigationStack` path binding to update after the transition finishes.
+    func restoreTabBarOnInteractivePop(_ tab: AppTab? = nil, clearing reason: String? = nil) -> some View {
+        modifier(ChromeInteractivePopModifier(tab: tab, clearingReason: reason))
     }
 
     /// Floating "+" for `tab`, above the system tab bar. Applied once per tab by RootTabView.

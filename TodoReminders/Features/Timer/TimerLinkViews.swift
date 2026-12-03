@@ -162,7 +162,11 @@ private struct TimerLinkHeaderContent: View {
             ?? (dropTargeted ? String(localized: "Drop to Link") : String(localized: "Link Item"))
         return HStack(spacing: 8) {
             PixelSymbol(link?.kind.icon ?? "link", color: link?.color ?? px.inkDim, rows: 8)
-            PixelChromeText(title, color: link == nil ? px.inkDim : px.ink, rows: 10, cell: 2, fit: true)
+            ViewThatFits(in: .horizontal) {
+                PixelChromeText(title, color: link == nil ? px.inkDim : px.ink, rows: 10, cell: 2)
+                PixelChromeText(title, color: link == nil ? px.inkDim : px.ink, rows: 10, cell: 2, fit: true)
+            }
+            .layoutPriority(-1)
             if let link { pixelDetail(link) }
             if links.count > 1 {
                 PixelChromeText("+\(links.count - 1)", rows: 8, cell: 1.5)
@@ -238,13 +242,15 @@ private struct TimerLinkHeaderContent: View {
     private func chipLabel(_ link: TimerLink?) -> some View {
         HStack(spacing: 7) {
             Image(systemName: link?.kind.icon ?? "link")
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: 14))
                 .foregroundStyle(link?.color ?? Color.secondary)
             Text(link.map { $0.titleSnapshot.isEmpty ? String(localized: "Untitled") : $0.titleSnapshot }
                  ?? (dropTargeted ? String(localized: "Drop to Link") : String(localized: "Link Item")))
                 .font(.system(size: 15))
                 .foregroundStyle(link == nil ? Color.secondary : Color.primary)
                 .lineLimit(1)
+                .truncationMode(.tail)
+                .layoutPriority(-1)
             if let link { detailText(link) }
             if links.count > 1 {
                 Text("+\(links.count - 1)")
@@ -320,7 +326,7 @@ private struct TimerLinkHeaderContent: View {
             }
             if links.count > 1 {
                 Button(role: .destructive) { store.unlinkAll(mode) } label: {
-                    Label("Unlink All", systemImage: "xmark.circle")
+                    Label("Unlink All", systemImage: "link.slash")
                 }
             }
         }
@@ -338,7 +344,7 @@ private struct TimerLinkHeaderContent: View {
             Label("Logged Time", systemImage: "clock.arrow.circlepath")
         }
         Button(role: .destructive) { store.removeLink(mode, target: item) } label: {
-            Label("Unlink", systemImage: "xmark.circle")
+            Label("Unlink", systemImage: "link.slash")
         }
     }
 

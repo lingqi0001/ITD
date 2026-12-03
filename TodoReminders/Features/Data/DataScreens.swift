@@ -151,10 +151,10 @@ struct AppSyncSheet: View {
             }
             LabeledContent("Last Synced", value: cloud.lastSyncedAt?.formatted(date: .abbreviated, time: .shortened) ?? String(localized: "Never"))
             switch cloud.status {
-            case .idle: EmptyView()
+            case .idle: LabeledContent("Status", value: String(localized: "Synced"))
             case .pending: LabeledContent("Status", value: String(localized: "Pending"))
             case .syncing: LabeledContent("Status", value: String(localized: "Syncing…"))
-            case .error(let text): Text(text).font(.footnote).foregroundStyle(.red)
+            case .error: LabeledContent("Status") { Text(String(localized: "Failed")).foregroundStyle(.red) }
             }
             Button("Sync Now") { Task { await cloud.syncNow() } }
                 .disabled(!cloud.enabled || cloud.status == .syncing)

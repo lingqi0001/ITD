@@ -232,7 +232,7 @@ enum TodoBackupCodec {
     static func encode(_ data: TodoBackupData, sourceId: String, includeMedia: Bool = false) throws -> Data {
         let clean = includeMedia ? data : withoutMedia(data)
         let envelope = TodoBackupEnvelope(sourceId: sourceId, data: clean, mediaIncluded: includeMedia)
-        let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .millisecondsSince1970; encoder.outputFormatting = [.sortedKeys]
+        let encoder = JSONEncoder(); encoder.dateEncodingStrategy = BackupJSONCodec.milliseconds; encoder.outputFormatting = [.sortedKeys]
         let data = try encoder.encode(envelope)
         guard data.count <= maxBytes else { throw BackupError("Backup exceeds the 10 MB limit") }
         return data

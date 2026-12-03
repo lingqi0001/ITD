@@ -21,6 +21,7 @@ struct CustomSmartListView: View {
                     }
                 }
                 .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
                 ForEach(refs) { ref in
                     ReminderRow(ref: ref, showListName: true) { editorMode = .edit(reminderId: ref.id) }
                         .reminderRowActions(ref) { editorMode = .edit(reminderId: ref.id) }

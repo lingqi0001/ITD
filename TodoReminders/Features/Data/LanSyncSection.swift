@@ -9,7 +9,7 @@ struct LanSyncSection: View {
     var body: some View {
         Section {
             if lan.peers.isEmpty {
-                Text("Device not found. Please make sure all devices have been updated and are opened on the screen.")
+                Text("Device not found. Please make sure all devices have been updated and the sync page is opened.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)

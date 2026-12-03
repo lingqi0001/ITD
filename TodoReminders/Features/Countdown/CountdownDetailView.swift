@@ -82,6 +82,7 @@ struct CountdownItemDetailView: View {
         }
         .calendarSheets($sourceSheet)
         .linkedTimerScreen(isPresented: $showingTimer)
+        .restoreTabBarOnInteractivePop(clearing: "countdown-preview")
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(30))

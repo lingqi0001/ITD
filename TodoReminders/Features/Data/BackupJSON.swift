@@ -80,7 +80,12 @@ indirect enum BackupJSON: Codable, Equatable {
 }
 
 enum BackupJSONCodec {
-    static let milliseconds: JSONEncoder.DateEncodingStrategy = .millisecondsSince1970
+    static let milliseconds: JSONEncoder.DateEncodingStrategy = .custom { date, encoder in
+        var container = encoder.singleValueContainer()
+        let raw = (date.timeIntervalSince1970 * 1000.0).rounded()
+        let clamped = raw.isFinite ? min(max(raw, -9_000_000_000_000_000_000.0), 9_000_000_000_000_000_000.0) : 0.0
+        try container.encode(Int64(clamped))
+    }
     static let dateDecoder: JSONDecoder.DateDecodingStrategy = .millisecondsSince1970
 
     static func object<T: Encodable>(_ value: T, stripMedia: Bool = false) throws -> BackupJSON {

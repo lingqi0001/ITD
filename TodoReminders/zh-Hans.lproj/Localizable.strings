@@ -186,6 +186,8 @@
 "Status" = "状态";
 "Pending" = "等待中";
 "Syncing…" = "正在同步…";
+"Synced" = "已同步";
+"Failed" = "失败";
 "Sync Now" = "立即同步";
 "Auto-sync every 10s after edits." = "编辑后每 10 秒自动双向同步。";
 "Only downloads updates from the cloud. Local edits are not uploaded." = "仅从云端下载更新，本地修改不会上传。";
@@ -667,7 +669,7 @@
 "Created by" = "开发者";
 "Contact" = "联系方式";
 "Sign In and Sync" = "登录与同步";
-"Sidebar Home" = "侧边栏首页模式";
+"List as Home" = "列表作为主页";
 "Default List" = "默认列表";
 "Open Reminders with a sidebar and a default list." = "打开提醒事项时显示侧边栏和默认列表。";
 "Choose up to six items. At least one item must remain visible." = "最多选择六个项目，至少保留一个项目。";
@@ -707,8 +709,6 @@
 "Remove Synced Data & Sign Out" = "清除同步数据并退出";
 "Choose whether to keep your reminders and events on this device or remove local synced data." = "选择保留设备上的提醒事项与日程，或清除本地已同步数据。";
 "Sign in or register on your PocketBase server to sync and share lists." = "登录或注册你的 PocketBase 服务器账号以同步和共享列表。";
-"Include Photo & Cover References" = "包含照片与封面引用";
-"When enabled, local photo and cover references stay in the JSON file. Cloud sync never embeds photos." = "开启后，本地照片和封面引用会保留在 JSON 文件中。云同步不会内嵌照片。";
 "Create an Android-compatible todo-backup JSON file containing reminders, lists, templates, calendar events, countdowns, timer data and settings." = "创建兼容 Android 端的 todo-backup JSON 文件，包含提醒事项、列表、模板、日历日程、倒数日、计时器数据和偏好设置。";
 "Replace removes current reminder, calendar, countdown and timer data. A rollback snapshot is retained if the write fails." = "替换操作会移除当前的提醒事项、日历、倒数日和计时器数据。若写入失败会保留回滚快照。";
 "Calendar & Countdowns" = "日程与倒数日";
@@ -761,9 +761,19 @@
 "The other device uses an incompatible version. Update the app on both devices." = "对方的版本不兼容，请把两台设备上的 App 都更新到最新版。";
 "Data on this device changed during sync. Try again." = "同步过程中本机数据有改动，请重试。";
 "Unexpected response from the other device" = "对方返回了无法识别的数据";
-"Device not found. Please make sure all devices have been updated and are opened on the screen." = "未找到设备。请确保所有设备都已更新，并已打开此页面。";
+"Device not found. Please make sure all devices have been updated and the sync page is opened." = "未找到设备。请确保所有设备都已更新，并已打开同步页面。";
 
 "%@ Spring" = "%@ 春季";
 "%@ Summer" = "%@ 夏季";
 "%@ Fall" = "%@ 秋季";
 "%@ Winter" = "%@ 冬季";
+"Move" = "移动";
+"%lld Selected" = "已选择 %lld 项";
+"Recently Deleted Reminder" = "最近删除的提醒事项";
+"To edit a recently deleted reminder, you'll need to recover it. Recovering this reminder will move it to the default list." = "若要编辑最近删除的提醒事项，需要先将其恢复。恢复此提醒事项会将其移至默认列表。";
+"This reminder will be deleted. This action can't be undone." = "此提醒事项将被删除。此操作不可撤销。";
+"These %lld reminders will be deleted. This action can't be undone." = "这 %lld 项提醒事项将被删除。此操作不可撤销。";
+"Delete All?" = "全部删除？";
+"These items and their time records will be permanently deleted." = "这些项目及其计时记录将被彻底删除。";
+"Recover Event?" = "恢复日历事件？";
+"Recover Countdown?" = "恢复倒数日？";

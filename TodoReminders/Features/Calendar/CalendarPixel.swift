@@ -408,7 +408,9 @@ struct CalendarPixelToolbarCell: View {
     let symbol: String
 
     var body: some View {
-        PixelSymbol(symbol, color: .primary, rows: 10, cell: 1.75)
+        Image(systemName: symbol)
+            .font(.system(size: 16, weight: .medium))
+            .foregroundStyle(.primary)
             .frame(width: 36, height: 36)
             .contentShape(Rectangle())
     }

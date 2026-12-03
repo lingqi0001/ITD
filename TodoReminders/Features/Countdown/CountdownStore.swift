@@ -37,7 +37,7 @@ struct DeletedCountdown: Codable, Identifiable, Equatable {
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         let e = JSONEncoder()
-        e.dateEncodingStrategy = .millisecondsSince1970
+        e.dateEncodingStrategy = BackupJSONCodec.milliseconds
         let payloadData = try e.encode(CountdownPayload(items: [item]))
         let payloadString = String(decoding: payloadData, as: UTF8.self)
         try c.encode(payloadString, forKey: .payload)

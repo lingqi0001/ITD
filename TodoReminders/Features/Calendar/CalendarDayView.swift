@@ -207,7 +207,11 @@ struct CalendarAllDayRow: View {
                     .padding(.vertical, 5)
                     ForEach(countdowns) { item in
                         NavigationLink(value: CalendarRoute.countdown(id: item.id)) {
-                            CalendarCountdownCardContent(item: item, elevatedOnPlain: true)
+                            if isPixel {
+                                DayAllDayCountdownChip(item: item)
+                            } else {
+                                CalendarCountdownCardContent(item: item, elevatedOnPlain: true)
+                            }
                         }
                         .buttonStyle(.plain)
                         .zoomSourceIfAvailable(id: CalendarRoute.countdown(id: item.id), in: zoom)
@@ -239,9 +243,33 @@ struct CalendarAllDayRow: View {
                 .padding(.vertical, 4)
                 .padding(.trailing, 8)
             }
-            .frame(height: min(CGFloat(countdowns.count) * 76 + CGFloat(occurrences.count + reminders.count) * 32 + 36,
+            .frame(height: min(CGFloat(countdowns.count) * (isPixel ? 32 : 76) + CGFloat(occurrences.count + reminders.count) * 32 + 36,
                                UIScreen.main.bounds.height * 0.3))
         }
+    }
+}
+
+/// Compact pixel chip for an all-day countdown inside the narrow Day/Multi-Day header strip.
+private struct DayAllDayCountdownChip: View {
+    let item: CountdownItem
+
+    var body: some View {
+        let now = Date()
+        let phrase = CountdownFormat.rowPhrase(for: item, now: now)
+        let badge = item.badgeColor
+        HStack(spacing: 6) {
+            PixelSymbol(item.icon, color: badge, rows: 7, cell: 1.5)
+                .frame(width: 14, height: 14)
+            CalendarPixelLabel(item.title, color: .primary, fontSize: 15, fit: true)
+            Spacer(minLength: 4)
+            CalendarPixelLabel(phrase.unit.isEmpty ? phrase.value : "\(phrase.value)\(phrase.unit)",
+                               color: .secondary, fontSize: 12)
+                .fixedSize()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .calendarChipBackground(color: badge, opacity: 0.2)
     }
 }
 

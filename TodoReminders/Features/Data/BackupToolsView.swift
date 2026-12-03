@@ -11,20 +11,17 @@ struct BackupToolsView: View {
     @State private var expectedRevision: UInt64 = 0
     @State private var errorText: String?
     @State private var exporting = false
-    @State private var includeMedia = false
     @State private var showImporter = false
     @State private var shareEnvelope: ShareEnvelope?
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Export") {
-                    Text("Create an Android-compatible todo-backup JSON file containing reminders, lists, templates, calendar events, countdowns, timer data and settings.")
-                    Toggle("Include Photo & Cover References", isOn: $includeMedia)
+                Section {
                     Button {
                         exporting = true
                         do {
-                            let data = try service.export(includeMedia: includeMedia)
+                            let data = try service.export(includeMedia: true)
                             let url = FileManager.default.temporaryDirectory.appendingPathComponent("Todo-\(Int(Date().timeIntervalSince1970)).json")
                             try data.write(to: url, options: .atomic)
                             shareEnvelope = ShareEnvelope(url: url)
@@ -32,8 +29,10 @@ struct BackupToolsView: View {
                         exporting = false
                     } label: { Label("Export Backup", systemImage: "square.and.arrow.up") }
                     .disabled(exporting)
-                    Text("When enabled, local photo and cover references stay in the JSON file. Cloud sync never embeds photos.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                } header: {
+                    Text("Export")
+                } footer: {
+                    Text("Create an Android-compatible todo-backup JSON file containing reminders, lists, templates, calendar events, countdowns, timer data and settings.")
                 }
                 Section("Restore") {
                     Button {

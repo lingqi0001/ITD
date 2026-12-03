@@ -183,6 +183,7 @@ struct PixelCountdownList: View {
                     if !section.entries.isEmpty {
                         PixelSectionHeader(section.title)
                         card(section.entries)
+                            .padding(.horizontal, 16)
                     }
                 }
             }

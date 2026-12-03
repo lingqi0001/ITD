@@ -36,6 +36,7 @@ struct GroceryListView: View {
                 }
             }
             .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
 
             ForEach(categories) { group in
                 let reminders = list.reminders.filter { !$0.completed && category(for: $0, in: list) == group }

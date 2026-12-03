@@ -62,6 +62,7 @@ struct SmartListDetailView: View {
                 }
             }
             .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 4, trailing: 20))
 
             ForEach(groups) { group in
@@ -84,6 +85,7 @@ struct SmartListDetailView: View {
                         }
                         .id(ref.id)
                         .contentShape(Rectangle())
+                        .listRowSeparator(isPixel ? .hidden : .automatic)
                         .listRowBackground(Color.clear)
                         .onTapGesture { if selecting { if !selectedIds.insert(ref.id).inserted { selectedIds.remove(ref.id) } } }
                     }

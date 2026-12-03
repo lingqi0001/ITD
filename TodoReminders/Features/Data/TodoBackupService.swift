@@ -195,7 +195,7 @@ final class TodoBackupService: ObservableObject {
         UserDefaults.standard.set(try JSONEncoder().encode(sections), forKey: "backup.opaqueSections")
     }
 
-    func export(includeMedia: Bool = false) throws -> Data {
+    func export(includeMedia: Bool = true) throws -> Data {
         try TodoBackupCodec.encode(capture().data, sourceId: sourceId, includeMedia: includeMedia)
     }
 
@@ -278,7 +278,7 @@ private extension TodoDataSnapshot {
 extension BackupJSONCodec {
     static func encodeData<T: Encodable>(_ value: T, dates: Bool) throws -> Data {
         let encoder = JSONEncoder()
-        if dates { encoder.dateEncodingStrategy = .millisecondsSince1970 }
+        if dates { encoder.dateEncodingStrategy = milliseconds }
         return try encoder.encode(value)
     }
 }

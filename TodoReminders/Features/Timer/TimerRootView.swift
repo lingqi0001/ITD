@@ -12,6 +12,7 @@ struct TimerRootView: View {
     @EnvironmentObject private var calendarStore: CalendarStore
     @EnvironmentObject private var countdownStore: CountdownStore
     @Environment(\.appChrome) private var chrome
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openAppUtility) private var openUtility
@@ -100,6 +101,57 @@ struct TimerRootView: View {
         presetRequest = TimerPresetRequest(preset: preset, isNew: true)
     }
 
+    private func performAddAction() {
+        if store.mode == .interval {
+            sequenceRequest = IntervalEditorRequest(sequence: .makeDefault(), isNew: true)
+        } else {
+            addPreset()
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var legacyTrailingToolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            Button {
+                openUtility(.timerSkin)
+            } label: {
+                TimerPixelToolbarIcon(systemName: "paintpalette", grid: PixelIconGrids.palette)
+            }
+            .tint(.primary)
+            .accessibilityLabel("Skin")
+            Menu {
+                Button { openUtility(.sync) } label: { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
+                Button { openUtility(.settings) } label: { Label("Settings", systemImage: "gearshape") }
+            } label: { Image(systemName: "ellipsis") }
+                .tint(.primary)
+                .accessibilityLabel("More")
+            Button {
+                searchPresented = true
+            } label: {
+                Image(systemName: "magnifyingglass")
+            }
+            .tint(.primary)
+            .accessibilityLabel(Text("Search"))
+            if addEnabled {
+                Button(action: performAddAction) {
+                    Image(systemName: "plus")
+                }
+                .tint(.primary)
+                .accessibilityLabel(Text(store.mode == .interval ? "New Interval Timer" : "New Timer Shortcut"))
+            }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Button {
+                isFullscreen = true
+            } label: {
+                TimerPixelToolbarIcon(systemName: "arrow.up.left.and.arrow.down.right", grid: PixelIconGrids.enterFullscreen)
+            }
+            .tint(.primary)
+            .accessibilityLabel("Enter Full Screen")
+            .disabled(store.mode == .interval && !store.interval.active)
+        }
+    }
+
     private var forcedScheme: ColorScheme? {
         guard store.mode == .countdown, let theme = store.activePreset?.theme else { return nil }
         switch theme { case .system: return nil; case .light: return .light; case .dark: return .dark }
@@ -129,7 +181,10 @@ struct TimerRootView: View {
         NavigationStack(path: pathBinding) {
             ZStack {
             GeometryReader { geo in
-                let wide = geo.size.width >= 700
+                let sidebarOpen = sizeClass == .regular && (chrome?.sidebarExpanded == true)
+                // Only keep the side mode rail when enough width remains for both the rail and the two-pane stage.
+                let wide = sidebarOpen ? geo.size.width >= 890 : geo.size.width >= 700
+                let windowLandscape = (geo.size.width + (sidebarOpen ? 321 : 0)) > geo.size.height
                 ZStack {
                     TimerPageBackground(palette: palette, dark: dark)
                     if wide {
@@ -159,6 +214,7 @@ struct TimerRootView: View {
                         .chromeBottomClearance()
                     }
                 }
+                .environment(\.timerWindowLandscape, windowLandscape)
                 .animation(.easeOut(duration: 0.24), value: store.mode)
             }
                 if searchPresented && !searchText.isEmpty {
@@ -173,68 +229,33 @@ struct TimerRootView: View {
             .chromeSuppressed(.timer, "timer-search", searchPresented)
             .navigationTitle(screenTitle)
             .appUtilityNavigation()
-            .navigationBarTitleDisplayMode(pixelOn ? .inline : .large)
+            .navigationBarTitleDisplayMode(.large)
             .toolbar {
-                if pixelOn {
-                    ToolbarItem(placement: .principal) {
-                        PixelChromeText(screenTitle, rows: 13, cell: 2.75, fit: true)
-                            .frame(maxWidth: 240)
-                    }
-                }
-                // Keep "+" in its own item on the leading side of the stable group so adding/removing
-                // it grows the left capsule outward without rebuilding the group or bridging across the spacer.
-                if addEnabled {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            if store.mode == .interval {
-                                sequenceRequest = IntervalEditorRequest(sequence: .makeDefault(), isNew: true)
-                            } else {
-                                addPreset()
-                            }
-                        } label: {
-                            Image(systemName: "plus")
-                        }
-                        .tint(.primary)
-                        .accessibilityLabel(Text(store.mode == .interval ? "New Interval Timer" : "New Timer Shortcut"))
-                    }
-                }
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button {
-                        openUtility(.timerSkin)
-                    } label: {
-                        TimerPixelToolbarIcon(systemName: "paintpalette", grid: PixelIconGrids.palette)
-                    }
-                    .tint(.primary)
-                    .accessibilityLabel("Skin")
-                    Menu {
-                        Button { openUtility(.sync) } label: { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
-                        Button { openUtility(.settings) } label: { Label("Settings", systemImage: "gearshape") }
-                    } label: { Image(systemName: "ellipsis") }
-                        .tint(.primary)
-                        .accessibilityLabel("More")
-                    Button {
-                        searchPresented = true
-                    } label: {
-                        Image(systemName: "magnifyingglass")
-                    }
-                    .tint(.primary)
-                    .accessibilityLabel(Text("Search"))
-                }
                 #if compiler(>=6.2)
                 if #available(iOS 26.0, *) {
-                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
-                }
-                #endif
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        isFullscreen = true
-                    } label: {
-                        TimerPixelToolbarIcon(systemName: "arrow.up.left.and.arrow.down.right", grid: PixelIconGrids.enterFullscreen)
+                    // Keep the trailing bar as one stable ToolbarItem with shared background hidden so
+                    // UINavigationBar never runs Liquid Glass platter morphing across the left pill and
+                    // the fullscreen button; the left pill expands/collapses "+" itself.
+                    ToolbarItem(placement: .topBarTrailing) {
+                        TimerTrailingGlassBar(
+                            addEnabled: addEnabled,
+                            addLabel: store.mode == .interval ? "New Interval Timer" : "New Timer Shortcut",
+                            fullscreenDisabled: store.mode == .interval && !store.interval.active,
+                            onSkin: { openUtility(.timerSkin) },
+                            onSync: { openUtility(.sync) },
+                            onSettings: { openUtility(.settings) },
+                            onSearch: { searchPresented = true },
+                            onAdd: performAddAction,
+                            onFullscreen: { isFullscreen = true }
+                        )
                     }
-                    .tint(.primary)
-                    .accessibilityLabel("Enter Full Screen")
-                    .disabled(store.mode == .interval && !store.interval.active)
+                    .sharedBackgroundVisibility(.hidden)
+                } else {
+                    legacyTrailingToolbar
                 }
+                #else
+                legacyTrailingToolbar
+                #endif
             }
             .navigationDestination(for: String.self) { id in
                 IntervalDetailView(sequenceId: id, onEdit: { sequenceRequest = IntervalEditorRequest(sequence: $0, isNew: false) })
@@ -386,6 +407,137 @@ struct TimerModeSwitch: View {
     }
 }
 
+#if compiler(>=6.2)
+/// Self-contained iOS 26 trailing toolbar: keeps the left action pill and the fullscreen button in
+/// separate glass layers so adding/removing "+" smoothly expands the left pill without merging across the gap.
+@available(iOS 26.0, *)
+private struct TimerTrailingGlassBar: View {
+    let addEnabled: Bool
+    let addLabel: LocalizedStringKey
+    let fullscreenDisabled: Bool
+    let onSkin: () -> Void
+    let onSync: () -> Void
+    let onSettings: () -> Void
+    let onSearch: () -> Void
+    let onAdd: () -> Void
+    let onFullscreen: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var showPlus = false
+    @State private var reservePlusSlot = false
+
+    private let slotWidth: CGFloat = 38
+    private let pillPadding: CGFloat = 4
+    private let barHeight: CGFloat = 44
+    private var expandedPillWidth: CGFloat { slotWidth * 4 + pillPadding * 2 }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            leftPill
+            Button(action: onFullscreen) {
+                TimerPixelToolbarIcon(systemName: "arrow.up.left.and.arrow.down.right", grid: PixelIconGrids.enterFullscreen)
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .frame(width: barHeight, height: barHeight)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .opacity(fullscreenDisabled ? 0.38 : 1)
+            .disabled(fullscreenDisabled)
+            .glassEffect(.regular.interactive(!fullscreenDisabled), in: Circle())
+            .accessibilityLabel("Enter Full Screen")
+        }
+        .onAppear {
+            showPlus = addEnabled
+            reservePlusSlot = addEnabled
+        }
+        .onChange(of: addEnabled) { _, on in
+            if reduceMotion {
+                showPlus = on
+                reservePlusSlot = on
+                return
+            }
+            if on {
+                reservePlusSlot = true
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+                    showPlus = true
+                }
+            } else {
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+                    showPlus = false
+                }
+            }
+        }
+        .task(id: addEnabled) {
+            guard !addEnabled, reservePlusSlot, !reduceMotion else { return }
+            try? await Task.sleep(for: .milliseconds(380))
+            guard !Task.isCancelled, !addEnabled else { return }
+            reservePlusSlot = false
+        }
+    }
+
+    private var leftPill: some View {
+        HStack(spacing: 0) {
+            Button(action: onSkin) {
+                TimerPixelToolbarIcon(systemName: "paintpalette", grid: PixelIconGrids.palette)
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .frame(width: slotWidth, height: barHeight)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Skin")
+
+            Menu {
+                Button(action: onSync) { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
+                Button(action: onSettings) { Label("Settings", systemImage: "gearshape") }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .frame(width: slotWidth, height: barHeight)
+                    .contentShape(Rectangle())
+            }
+            .tint(.primary)
+            .accessibilityLabel("More")
+
+            Button(action: onSearch) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .frame(width: slotWidth, height: barHeight)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Search"))
+
+            Button(action: onAdd) {
+                Image(systemName: "plus")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .frame(width: slotWidth, height: barHeight)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .scaleEffect(showPlus ? 1 : 0.35)
+            .opacity(showPlus ? 1 : 0)
+            .frame(width: showPlus ? slotWidth : 0, height: barHeight)
+            .clipped()
+            .disabled(!showPlus)
+            .accessibilityHidden(!showPlus)
+            .accessibilityLabel(Text(addLabel))
+        }
+        .padding(.horizontal, pillPadding)
+        .frame(height: barHeight)
+        .clipShape(Capsule())
+        .glassEffect(.regular.interactive(), in: Capsule())
+        // Hold the expanded slot width while shrinking so UIKit doesn't clip the left edge mid-animation.
+        .frame(minWidth: reservePlusSlot ? expandedPillWidth : nil, alignment: .trailing)
+        .animation(nil, value: reservePlusSlot)
+    }
+}
+#endif
+
 /// A native full-screen presentation that keeps the same state and controls while
 /// removing navigation chrome; the Close button deliberately remains discoverable.
 @MainActor
@@ -445,6 +597,17 @@ private struct TimerFullscreenView: View {
 
 // MARK: - Timer stage
 
+private struct TimerWindowLandscapeKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var timerWindowLandscape: Bool {
+        get { self[TimerWindowLandscapeKey.self] }
+        set { self[TimerWindowLandscapeKey.self] = newValue }
+    }
+}
+
 /// Keeps the action row visible while the dial and shortcuts share the remaining space.
 @MainActor
 private struct TimerStage<Dial: View, Shortcuts: View, Controls: View>: View {
@@ -453,6 +616,7 @@ private struct TimerStage<Dial: View, Shortcuts: View, Controls: View>: View {
     let dial: (CGFloat, CGFloat) -> Dial
     @ViewBuilder let shortcuts: () -> Shortcuts
     @ViewBuilder let controls: () -> Controls
+    @Environment(\.timerWindowLandscape) private var windowLandscape
 
     private var linkHeader: some View {
         TimerLinkHeader(mode: mode, fullscreen: fullscreen)
@@ -462,28 +626,43 @@ private struct TimerStage<Dial: View, Shortcuts: View, Controls: View>: View {
         GeometryReader { area in
             let width = area.size.width
             let height = area.size.height
-            if width >= 700 || (width >= 540 && width > height) {
-                HStack(spacing: 32) {
-                    dial(min((width - 56) * 0.55, 720), height)
-                    ScrollView { linkHeader }
-                        .scrollBounceBehavior(.basedOnSize)
-                        .safeAreaInset(edge: .bottom, spacing: 10) { footer }
-                        .frame(maxWidth: 420)
-                        .padding(.trailing, 24)
+            if width >= 700 || (width >= 480 && (width > height || windowLandscape)) {
+                let compactTwoPane = width < 700
+                let gap: CGFloat = compactTwoPane ? 16 : 32
+                let trailingPad: CGFloat = compactTwoPane ? 12 : 24
+                let dialWidth = min((width - (compactTwoPane ? 28 : 56)) * (compactTwoPane ? 0.50 : 0.55), 720)
+                HStack(spacing: gap) {
+                    dial(dialWidth, height)
+                    ScrollView {
+                        VStack(spacing: 10) {
+                            linkHeader
+                            footer
+                        }
+                        .frame(minHeight: height, alignment: .center)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(maxWidth: 420)
+                    .padding(.trailing, trailingPad)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 GeometryReader { viewport in
-                    ScrollView {
-                        VStack(spacing: 10) {
-                            linkHeader
-                            GeometryReader { dialArea in
-                                dial(dialArea.size.width, dialArea.size.height)
-                            }
+                    let minHeight: CGFloat = fullscreen ? 160 : 220
+                    let content = VStack(spacing: 10) {
+                        linkHeader
+                        GeometryReader { dialArea in
+                            dial(dialArea.size.width, dialArea.size.height)
                         }
-                        .frame(height: max(viewport.size.height, fullscreen ? 160 : 220))
                     }
-                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(height: max(viewport.size.height, minHeight))
+                    if viewport.size.height < minHeight {
+                        ScrollView {
+                            content
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
+                    } else {
+                        content
+                    }
                 }
                 .safeAreaInset(edge: .bottom, spacing: 10) { footer }
             }
@@ -606,30 +785,14 @@ private struct StopwatchPage: View {
     }
 
     @ViewBuilder private var lapsList: some View {
-        let splits = store.stopwatch.lapSplits
-        if !store.stopwatch.laps.isEmpty && !splits.isEmpty {
-            ScrollView {
-                LazyVStack(spacing: 6) {
-                    ForEach(Array(splits.enumerated()), id: \.offset) { idx, split in
-                        HStack {
-                            Text("Lap \(splits.count - idx)")
-                                .font(.subheadline.weight(idx == 0 ? .semibold : .regular))
-                                .foregroundStyle(idx == 0 ? palette.accent : .primary)
-                            Spacer()
-                            Text(TimerFormat.stopwatchMain(split) + TimerFormat.stopwatchFraction(split))
-                                .font(.subheadline.monospacedDigit())
-                                .foregroundStyle(idx == 0 ? palette.accent : .secondary)
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 4)
-                    }
-                }
-                .padding(.vertical, 6)
-            }
-            .frame(maxHeight: 112)
-            .background(Color.primary.opacity(dark ? 0.08 : 0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .padding(.horizontal, 24)
-        }
+        let sw = store.stopwatch
+        StopwatchLapsList(
+            laps: sw.laps,
+            hasActivity: sw.running || sw.elapsedMs > 0,
+            accent: palette.accent,
+            dark: dark
+        )
+        .equatable()
     }
 
     @ViewBuilder private func dial(width: CGFloat, height: CGFloat) -> some View {
@@ -653,6 +816,48 @@ private struct StopwatchPage: View {
                 store.stopwatchLapOrReset(); TimerHaptics.tap()
             }
         })
+    }
+}
+
+/// Equatable lap list so 60 fps stopwatch ticks never re-render the ScrollView or completed rows.
+@MainActor
+private struct StopwatchLapsList: View, Equatable {
+    let laps: [Int64]
+    let hasActivity: Bool
+    let accent: Color
+    let dark: Bool
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.laps == rhs.laps && lhs.hasActivity == rhs.hasActivity && lhs.accent == rhs.accent && lhs.dark == rhs.dark
+    }
+
+    var body: some View {
+        if !laps.isEmpty && hasActivity {
+            ScrollView {
+                LazyVStack(spacing: 6) {
+                    ForEach(laps.indices.reversed(), id: \.self) { index in
+                        let prev = index > 0 ? laps[index - 1] : 0
+                        let split = max(laps[index] - prev, 0)
+                        let latest = index == laps.count - 1
+                        HStack {
+                            Text("Lap \(index + 1)")
+                                .font(.subheadline.weight(latest ? .semibold : .regular))
+                                .foregroundStyle(latest ? accent : .primary)
+                            Spacer()
+                            Text(TimerFormat.stopwatchMain(split) + TimerFormat.stopwatchFraction(split))
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(latest ? accent : .secondary)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 4)
+                    }
+                }
+                .padding(.vertical, 6)
+            }
+            .frame(maxHeight: 112)
+            .background(Color.primary.opacity(dark ? 0.08 : 0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .padding(.horizontal, 24)
+        }
     }
 }
 

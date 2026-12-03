@@ -148,20 +148,7 @@ struct ListPixelSwipeLabel: View {
     @Environment(\.isPixel) private var isPixel
 
     var body: some View {
-        if isPixel, let image = PixelRaster.symbolImage(systemImage, rows: 11) {
-            Label {
-                Text(title)
-            } icon: {
-                Image(uiImage: image)
-                    .renderingMode(.template)
-                    .resizable()
-                    .interpolation(.none)
-                    .antialiased(false)
-                    .frame(width: 22, height: 22)
-            }
-        } else {
-            Label(title, systemImage: systemImage)
-        }
+        Label(title, systemImage: systemImage)
     }
 }
 

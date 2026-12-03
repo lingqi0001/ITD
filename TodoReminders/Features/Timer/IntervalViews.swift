@@ -261,11 +261,14 @@ struct IntervalDetailView: View {
     let onEdit: (IntervalSequence) -> Void
 
     var body: some View {
-        if let seq = store.sequences.first(where: { $0.id == sequenceId }) {
-            content(seq)
-        } else {
-            ContentUnavailableView("Activity Deleted", systemImage: "trash")
+        Group {
+            if let seq = store.sequences.first(where: { $0.id == sequenceId }) {
+                content(seq)
+            } else {
+                ContentUnavailableView("Activity Deleted", systemImage: "trash")
+            }
         }
+        .restoreTabBarOnInteractivePop(.timer)
     }
 
     /// Android IntervalDetailScreen: the same lifted portrait card as a countdown, with the cover photo

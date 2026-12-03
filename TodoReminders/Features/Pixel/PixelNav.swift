@@ -48,7 +48,11 @@ struct PixelNavBar<ID: Hashable>: View {
                         onSelect(item.id)
                     } label: {
                         VStack(spacing: 3) {
-                            PixelSymbol(item.symbol, color: ink, rows: 9, cell: 2)
+                            Image(systemName: item.symbol)
+                                .symbolVariant(.fill)
+                                .font(.system(size: 18, weight: .medium))
+                                .foregroundStyle(ink)
+                                .frame(height: 22)
                             Text(item.title)
                                 .font(.system(size: 10, weight: .medium))
                                 .foregroundStyle(ink)
@@ -88,6 +92,10 @@ struct PixelTabNavigation: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     private static let moreID = "more"
+
+    static func height(expanded: Bool) -> CGFloat {
+        expanded ? (60 + 8 + 60 + 8 + 18) : 60
+    }
 
     var body: some View {
         let primary = Array(tabs.prefix(4))

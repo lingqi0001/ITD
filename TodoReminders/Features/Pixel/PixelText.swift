@@ -279,23 +279,10 @@ struct PixelSymbol: View {
     var body: some View {
         let ink = color ?? foreground ?? px.ink
         let u = PixelMetrics.cell(cell, scale: scale)
-        if systemName == "square.grid.2x2" {
-            PixelGridGlyph(color: ink, rows: rows, cell: cell)
-        } else if let image = PixelRaster.symbolImage(systemName, rows: rows) {
-            Image(uiImage: image)
-                .renderingMode(.template)
-                .resizable()
-                .interpolation(.none)
-                .antialiased(false)
-                .frame(width: CGFloat(rows) * u, height: CGFloat(rows) * u)
-                .foregroundStyle(ink)
-                .accessibilityHidden(true)
-        } else {
-            Image(systemName: systemName)
-                .font(.system(size: CGFloat(rows) * u, weight: .semibold))
-                .foregroundStyle(ink)
-                .accessibilityHidden(true)
-        }
+        Image(systemName: systemName)
+            .font(.system(size: CGFloat(rows) * u, weight: .semibold))
+            .foregroundStyle(ink)
+            .accessibilityHidden(true)
     }
 }
 

@@ -49,7 +49,14 @@ private struct QuadrantOverview: View {
             }
             .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 28)
         }
-        .background { if isPixel { ListPixelPageBackground() } else { Color(.systemGroupedBackground) } }
+        .background {
+            if isPixel {
+                ListPixelPageBackground()
+            } else {
+                Color(.systemGroupedBackground)
+                    .ignoresSafeArea(.container, edges: [.top, .bottom])
+            }
+        }
         .navigationTitle("Matrix")
         // Same title placement as the Lists home page: on the toolbar row, beside the trailing button.
         .navigationBarTitleDisplayMode(.inline)

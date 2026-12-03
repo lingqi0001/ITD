@@ -536,12 +536,11 @@ struct StopwatchState: Codable, Equatable {
         laps.append(elapsedMs)
     }
 
-    /// Split durations, newest first, as Apple Clock lists them. The first entry is the lap in progress.
+    /// Split durations for recorded laps, newest first.
     var lapSplits: [Int64] {
         var out: [Int64] = []
         var prev: Int64 = 0
         for t in laps { out.append(t - prev); prev = t }
-        if !laps.isEmpty || running || elapsedMs > 0 { out.append(max(elapsedMs - prev, 0)) }
         return out.reversed()
     }
 }

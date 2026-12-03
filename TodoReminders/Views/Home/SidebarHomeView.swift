@@ -98,6 +98,7 @@ struct SidebarHomeView: View {
             if store.list(id: id)?.isSmartList == true { CustomSmartListView(listId: id) }
             else { ListDetailView(listId: id) }
         case .group(let id): SidebarGroupView(groupId: id) { detailPath.append(.list($0)) }
+        case .recentlyDeleted: RecentlyDeletedView()
         }
     }
 }

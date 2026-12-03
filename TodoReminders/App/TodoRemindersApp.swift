@@ -157,6 +157,7 @@ enum HomeRoute: Hashable {
     case list(String)
     case smart(SmartListKind)
     case group(String)
+    case recentlyDeleted
 }
 
 /// The TabView retains the section stacks while compact glass and Pixel skins supply the bar.
@@ -309,11 +310,11 @@ struct RootTabView: View {
                 get: { chrome.tab == tab ? utility : nil },
                 set: { if chrome.tab == tab { utility = $0 } }
             ))
-            .environment(\.chromeBottomReserve, glassTabBarReserve(for: tab)
+            .environment(\.chromeBottomReserve, tabBarReserve(for: tab)
                          + (chrome.addAction(for: tab) != nil ? AppChromeMetrics.reserve : 0))
             .environment(\.chromeAddHidden, moreExpanded)
             .chromeAddButton(for: tab)
-            .safeAreaPadding(.bottom, glassTabBarReserve(for: tab))
+            .safeAreaPadding(.bottom, tabBarReserve(for: tab))
     }
 
     @ViewBuilder
@@ -432,15 +433,6 @@ struct RootTabView: View {
 
     private var tabView: some View {
         pages
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if skin == .pixel && !bottomBarHidden {
-                PixelTabNavigation(tabs: tabs, selected: chrome.tab, moreExpanded: $moreExpanded,
-                                   onSelect: { chrome.select($0) }, onEdit: { utility = .settings })
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 6)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
         .overlay {
             GeometryReader { geometry in
                 // Read the device inset after excluding the keyboard from this overlay.
@@ -448,7 +440,13 @@ struct RootTabView: View {
                 Color.clear
                     .allowsHitTesting(false)
                     .overlay(alignment: .bottom) {
-                        if showsGlassTabBar {
+                        if showsPixelTabBar {
+                            PixelTabNavigation(tabs: tabs, selected: chrome.tab, moreExpanded: $moreExpanded,
+                                               onSelect: { chrome.select($0) }, onEdit: { utility = .settings })
+                                .padding(.horizontal, 16)
+                                .padding(.bottom, bottomGap)
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                        } else if showsGlassTabBar {
                             GlassTabNavigation(tabs: tabs, selected: chrome.tab, tint: chrome.navTint,
                                                moreExpanded: $moreExpanded, headerHeight: moreHeaderHeight,
                                                onSelect: { chrome.select($0) },
@@ -461,7 +459,7 @@ struct RootTabView: View {
                     .ignoresSafeArea(.container, edges: .bottom)
             }
             .ignoresSafeArea(.keyboard, edges: .bottom)
-            .allowsHitTesting(showsGlassTabBar)
+            .allowsHitTesting(showsGlassTabBar || showsPixelTabBar)
         }
         .animation(.easeInOut(duration: 0.22), value: bottomBarHidden)
     }
@@ -474,7 +472,14 @@ struct RootTabView: View {
         (usesCustomTabBar || (usesSystemTabBar && moreOverlay)) && skin != .pixel && !bottomBarHidden
     }
 
-    private func glassTabBarReserve(for tab: AppTab) -> CGFloat {
+    private var showsPixelTabBar: Bool {
+        skin == .pixel && !bottomBarHidden
+    }
+
+    private func tabBarReserve(for tab: AppTab) -> CGFloat {
+        if showsPixelTabBar {
+            return PixelTabNavigation.height(expanded: tab == .timer && moreExpanded && tabs.count > 4) + 8
+        }
         // In system-bar mode the (faded) system bar keeps reserving its own space.
         guard showsGlassTabBar, usesCustomTabBar else { return 0 }
         return GlassTabNavigation.height(expanded: tab == .timer && moreExpanded && tabs.count > 4,
@@ -572,33 +577,79 @@ private struct SystemTabBarFade: UIViewControllerRepresentable {
             let hasMore = parent.hasMore
             let moreIndex = parent.primaryTabs.count
             let onMore = parent.onMore
-            let handler: @MainActor (Int) -> Bool = { index in
+            let handler: @MainActor (Int) -> Bool = { [weak controller] index in
                 guard hasMore, index == moreIndex else { return false }
+                controller?.tabBar.alpha = 0
                 onMore()
                 return true
             }
             MoreTabDelegateProxy.install(on: controller, handleMore: handler)
         }
 
-        /// Clears any press/highlight state an item was left in while the bar was hidden, the
-        /// same reset a tap on the item performs.
+        /// Clears any press/highlight/magnification state an item was left in while the bar was
+        /// hidden, the same reset a tap on the item performs.
         func resetItemStates(in tabBar: UITabBar) {
+            func resetControlTree(_ view: UIView) {
+                view.layer.removeAllAnimations()
+                if view.transform != .identity { view.transform = .identity }
+                view.subviews.forEach(resetControlTree)
+            }
             func clear(_ view: UIView) {
-                if let control = view as? UIControl, control.isHighlighted { control.isHighlighted = false }
+                view.layer.removeAllAnimations()
+                if let control = view as? UIControl {
+                    if control.isHighlighted { control.isHighlighted = false }
+                    resetControlTree(control)
+                    return
+                }
                 view.subviews.forEach(clear)
             }
-            clear(tabBar)
-            tabBar.setNeedsLayout()
-            tabBar.layoutIfNeeded()
+            UIView.performWithoutAnimation {
+                clear(tabBar)
+                tabBar.setNeedsLayout()
+                tabBar.layoutIfNeeded()
+            }
         }
 
         func attach(to tabBar: UITabBar) {
-            guard attachedTabBar !== tabBar else { return }
-            if let old = attachedTabBar, let interaction { old.removeInteraction(interaction) }
-            let drop = UIDropInteraction(delegate: self)
-            tabBar.addInteraction(drop)
-            attachedTabBar = tabBar
-            interaction = drop
+            if attachedTabBar !== tabBar {
+                if let old = attachedTabBar, let interaction { old.removeInteraction(interaction) }
+                let drop = UIDropInteraction(delegate: self)
+                tabBar.addInteraction(drop)
+                attachedTabBar = tabBar
+                interaction = drop
+            }
+            syncMoreInterceptor(in: tabBar)
+        }
+
+        /// Covers the system "…" slot with a transparent control so tapping it never triggers
+        /// UITabBar's touch-down lens slide to "…"; only the custom bar's lens animates once.
+        private func syncMoreInterceptor(in tabBar: UITabBar) {
+            let existing = tabBar.subviews.first { $0 is MoreTapInterceptor } as? MoreTapInterceptor
+            guard parent.hasMore, tabBar.bounds.width > 0 else {
+                existing?.isHidden = true
+                return
+            }
+            let interceptor = existing ?? {
+                let control = MoreTapInterceptor()
+                tabBar.addSubview(control)
+                return control
+            }()
+            let totalSlots = parent.primaryTabs.count + 1
+            let slotWidth = tabBar.bounds.width / CGFloat(totalSlots)
+            let isRTL = tabBar.effectiveUserInterfaceLayoutDirection == .rightToLeft
+            interceptor.frame = CGRect(
+                x: isRTL ? 0 : tabBar.bounds.width - slotWidth,
+                y: 0,
+                width: slotWidth,
+                height: tabBar.bounds.height
+            )
+            interceptor.isHidden = false
+            let onMore = parent.onMore
+            interceptor.onTap = { [weak tabBar] in
+                tabBar?.alpha = 0
+                onMore()
+            }
+            tabBar.bringSubviewToFront(interceptor)
         }
 
         func dropInteraction(_ interaction: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
@@ -696,5 +747,28 @@ private final class MoreTabDelegateProxy: NSObject, UITabBarControllerDelegate {
             return false
         }
         return original?.tabBarController?(tabBarController, shouldSelectTab: tab) ?? true
+    }
+}
+
+private final class MoreTapInterceptor: UIControl {
+    var onTap: (() -> Void)?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isAccessibilityElement = false
+        backgroundColor = .clear
+        addTarget(self, action: #selector(handleTap), for: .touchUpInside)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard CrossScreenDrag.shared.active == nil else { return nil }
+        return super.hitTest(point, with: event)
+    }
+
+    @objc private func handleTap() {
+        onTap?()
     }
 }

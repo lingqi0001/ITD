@@ -427,12 +427,44 @@ struct CalendarRootView: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         if isPixel {
-            ToolbarItemGroup(placement: .topBarTrailing) {
+            #if compiler(>=6.2)
+            if #available(iOS 26.0, *) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    pixelToolbarGroup
+                }
+                .sharedBackgroundVisibility(.hidden)
+                ToolbarItem(placement: .topBarLeading) {
+                    CalendarPixelTodayButton(
+                        title: mode == .year ? String(localized: "This Year") : String(localized: "Today"),
+                        action: goToToday
+                    )
+                }
+                .sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(placement: .topBarTrailing) {
+                    pixelToolbarGroup
+                }
+                ToolbarItem(placement: .topBarLeading) {
+                    CalendarPixelTodayButton(
+                        title: mode == .year ? String(localized: "This Year") : String(localized: "Today"),
+                        action: goToToday
+                    )
+                }
+            }
+            #else
+            ToolbarItem(placement: .topBarTrailing) {
                 pixelToolbarGroup
             }
+            ToolbarItem(placement: .topBarLeading) {
+                CalendarPixelTodayButton(
+                    title: mode == .year ? String(localized: "This Year") : String(localized: "Today"),
+                    action: goToToday
+                )
+            }
+            #endif
         } else {
-            if mode == .day {
-                ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if mode == .day {
                     Menu {
                         Picker("Display", selection: dayDisplayBinding) {
                             ForEach(DayDisplay.allCases, id: \.rawValue) { display in
@@ -445,14 +477,8 @@ struct CalendarRootView: View {
                     }
                     .tint(.primary)
                     .accessibilityLabel(Text("Display"))
+                    .transition(.opacity.combined(with: .scale(scale: 0.85)))
                 }
-                #if compiler(>=6.2)
-                if #available(iOS 26.0, *) {
-                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
-                }
-                #endif
-            }
-            ToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
                     sheet = .calendars
                 } label: {
@@ -482,14 +508,7 @@ struct CalendarRootView: View {
                 .tint(.primary)
                 .accessibilityLabel(Text("Search"))
             }
-        }
-        ToolbarItem(placement: .topBarLeading) {
-            if isPixel {
-                CalendarPixelTodayButton(
-                    title: mode == .year ? String(localized: "This Year") : String(localized: "Today"),
-                    action: goToToday
-                )
-            } else {
+            ToolbarItem(placement: .topBarLeading) {
                 Button(action: goToToday) {
                     Text(mode == .year ? LocalizedStringKey("This Year") : LocalizedStringKey("Today"))
                         .fontWeight(.semibold)

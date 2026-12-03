@@ -81,7 +81,8 @@ private struct RingStopwatch: View {
         ZStack {
             Canvas { gc, sz in
                 let stroke = Double(diameter) * 0.045
-                let r = (Double(min(sz.width, sz.height)) - stroke) / 2
+                // Inset by a full stroke so the leading dot (radius 0.9 * stroke) stays inside the Canvas bounds.
+                let r = (Double(min(sz.width, sz.height)) - stroke * 2.0) / 2
                 let c = CGPoint(x: sz.width / 2, y: sz.height / 2)
                 func circle(_ p: CGPoint, _ rad: Double) -> Path {
                     Path(ellipseIn: CGRect(x: Double(p.x) - rad, y: Double(p.y) - rad, width: rad * 2, height: rad * 2))

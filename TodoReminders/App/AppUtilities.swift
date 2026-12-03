@@ -109,7 +109,7 @@ struct AppSettingsSheet: View {
                     Text("Choose up to six items. At least one item must remain visible.")
                 }
                 Section {
-                    Toggle("Sidebar Home", isOn: $sidebarMode)
+                    Toggle("List as Home", isOn: $sidebarMode)
                     if sidebarMode || sizeClass == .regular {
                         Picker("Default List", selection: $sidebarRoute) {
                             ForEach(SmartListKind.defaultOrder) { kind in
