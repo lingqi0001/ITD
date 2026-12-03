@@ -110,6 +110,15 @@ private func nextClassDay(after day: Int64, events: [CalendarEvent], book: Cours
     return nil
 }
 
+/// Class blocks / next class day, memoized per widget data revision (a 60-day scan of every course event).
+private func memoBlocks(_ day: Int64, _ data: HomeWidgetData) -> [ClassBlock] {
+    data.memo.value("course.blocks.\(day)") { classBlocks(on: day, events: data.events, book: data.courseBook) }
+}
+
+private func memoNextDay(_ day: Int64, _ data: HomeWidgetData) -> (day: Int64, blocks: [ClassBlock])? {
+    data.memo.value("course.next.\(day)") { nextClassDay(after: day, events: data.events, book: data.courseBook) }
+}
+
 private func minutesCeil(_ interval: TimeInterval) -> Int {
     max(Int((interval / 60).rounded(.up)), 0)
 }
@@ -195,8 +204,8 @@ struct CourseHomeWidget: View {
     var body: some View {
         let book = data.courseBook
         let today = CourseDay.epochDay(now)
-        let todayBlocks = classBlocks(on: today, events: data.events, book: book)
-        let state = Self.state(book: book, today: today, todayBlocks: todayBlocks, now: now, events: data.events)
+        let todayBlocks = memoBlocks(today, data)
+        let state = Self.state(book: book, today: today, todayBlocks: todayBlocks, now: now, data: data)
         let tx = CourseTexts(today: today)
         let focus: ClassBlock? = {
             switch state {
@@ -222,14 +231,14 @@ struct CourseHomeWidget: View {
             } else {
                 Course4x2(
                     state: state, tx: tx, todayBlocks: todayBlocks, now: now, book: book,
-                    nextDay: nextClassDay(after: today, events: data.events, book: book)
+                    nextDay: memoNextDay(today, data)
                 )
             }
         }
     }
 
     private static func state(book: CourseBook, today: Int64, todayBlocks: [ClassBlock], now: Date,
-                              events: [CalendarEvent]) -> CourseWidgetState {
+                              data: HomeWidgetData) -> CourseWidgetState {
         guard !book.courses.isEmpty else { return .empty }
         if let current = todayBlocks.first(where: { now >= $0.startAt && now < $0.endAt }) {
             let total = max(current.endAt.timeIntervalSince(current.startAt), 1)
@@ -239,7 +248,7 @@ struct CourseHomeWidget: View {
         if let next = todayBlocks.first(where: { $0.startAt > now }) {
             return .upcoming(block: next, minutesUntil: minutesCeil(next.startAt.timeIntervalSince(now)))
         }
-        let nextDay = nextClassDay(after: today, events: events, book: book)
+        let nextDay = memoNextDay(today, data)
         if !todayBlocks.isEmpty {
             return .done(day: nextDay?.day, dayBlocks: nextDay?.blocks ?? [])
         }

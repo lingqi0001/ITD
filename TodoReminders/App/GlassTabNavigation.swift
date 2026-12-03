@@ -113,6 +113,11 @@ struct GlassTabNavigation: View {
     static let restingSpring = Animation.spring(restingSpringModel)
     /// How long the resting spring takes to come fully to rest (not just "logically complete").
     static var restingSettleDuration: Duration { .seconds(restingSpringModel.settlingDuration) }
+    /// When the fold is visually over: the resting spring is 99.6% of the way at 0.3 s (under half
+    /// a point of a ~110 pt fold). A pick from the open panel switches the page only then.
+    /// `.logicallyComplete` fired with the fold ~85% done, so building the page froze its last
+    /// frames (the overflow row's labels hung above the bar) and the bar then jumped shut.
+    private static let foldVisuallyDone: Duration = .milliseconds(300)
     private static let liftSpring = Animation.spring(response: 0.25, dampingFraction: 1)
 
     private var motion: Animation? {
@@ -424,8 +429,13 @@ struct GlassTabNavigation: View {
     private func navigationGesture(in size: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
             .updating($touch) { value, point, _ in
-                // Only bottom-row touches lift the lens; the overflow row is plain taps.
-                if let start = slot(at: value.startLocation, in: size), bottomRow.contains(start) {
+                // Only bottom-row touches lift the lens; the overflow row is plain taps. A press on
+                // More lifts it only once it turns into a drag: a plain tap there opens or folds the
+                // panel, and dropping a lifted glass lens (materialize, outline warp, icon zoom) in
+                // the same frames as the fold made closing stutter while opening, which starts from
+                // the system bar with no lens, stayed smooth.
+                if let start = slot(at: value.startLocation, in: size), bottomRow.contains(start),
+                   start != .more || isDrag(value) {
                     point = value
                 }
             }
@@ -462,41 +472,37 @@ struct GlassTabNavigation: View {
                 setExpanded(false)
                 return
             }
-            let destination: Slot = overflow.contains(tab) ? .more : .tab(tab)
-            let width = slotMetrics(in: size.width).slotWidth
-            let left = min(Self.inset + width / 2, size.width / 2)
-            let origin = fingerX.map { min(max($0, left), size.width - left) }
-                ?? center(of: lensSlot, in: size)?.x
-
             guard expanded else {
-                // Plain bottom-row switch: nothing is folding, switch at once.
-                animateLens(from: origin) { onSelect(tab) }
+                // Plain bottom-row switch: nothing is folding, switch at once. A pick still
+                // waiting on a fold is overtaken, so its late commit cannot undo this one.
+                let width = slotMetrics(in: size.width).slotWidth
+                let left = min(Self.inset + width / 2, size.width / 2)
+                let origin = fingerX.map { min(max($0, left), size.width - left) }
+                    ?? center(of: lensSlot, in: size)?.x
+                animateLens(from: origin) {
+                    pendingTab = nil
+                    onSelect(tab)
+                }
                 return
             }
 
-            // Fold first; the page switch (which builds or refreshes the page on the main
-            // thread) runs once the fold is logically done, instead of stalling its first frames.
-            let commit = { commitPending(tab) }
-            if destination == lensSlot {
-                // The lens already rests here (an overflow pick, lens on More): no lift, so the
-                // glass outline is not warped and re-pathed on every frame of the fold.
-                guard let motion else {
-                    pendingTab = tab
-                    moreExpanded = false
-                    commit()
-                    return
-                }
-                withAnimation(motion, completionCriteria: .logicallyComplete) {
-                    pendingTab = tab
-                    moreExpanded = false
-                } completion: {
-                    commit()
-                }
-            } else {
-                animateLens(from: origin, then: commit) {
-                    pendingTab = tab
-                    moreExpanded = false
-                }
+            // Fold first, with the lens resting (no lift, so the glass outline is not warped and
+            // re-pathed on every frame of the fold); the gray lens slides on the same spring. The
+            // page switch (which builds or refreshes the page on the main thread) waits until the
+            // fold is visually over, so it can no longer freeze the fold part-way.
+            guard let motion else {
+                pendingTab = tab
+                moreExpanded = false
+                commitPending(tab)
+                return
+            }
+            withAnimation(motion) {
+                pendingTab = tab
+                moreExpanded = false
+            }
+            Task { @MainActor in
+                try? await Task.sleep(for: Self.foldVisuallyDone)
+                commitPending(tab)
             }
         }
     }
@@ -513,13 +519,12 @@ struct GlassTabNavigation: View {
         }
     }
 
-    private func animateLens(from origin: CGFloat?, then: (() -> Void)? = nil, _ update: () -> Void) {
+    private func animateLens(from origin: CGFloat?, _ update: () -> Void) {
         guard let motion else {
             lensMotion = nil
             lensOrigin = nil
             settling = false
             update()
-            then?()
             return
         }
 
@@ -530,7 +535,6 @@ struct GlassTabNavigation: View {
             settling = false
             update()
         } completion: {
-            then?()
             settleLens(request)
         }
     }

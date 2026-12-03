@@ -476,7 +476,7 @@ struct HomeView: View {
             // corners while adjusting, so the resize handle never long-presses or drags the card.
             .overlay {
                 HomeCardTouchSurface(
-                    holdDuration: adjust.active ? 0.28 : 0.45,
+                    holdDuration: adjust.active ? 0.28 : 0.4,  // Android: 280 ms adjusting, long-press timeout otherwise
                     excludesCorners: adjust.active,
                     onTap: { if !adjust.active { openCard(id) } },
                     onHold: { cardHold(id) },
@@ -558,7 +558,7 @@ struct HomeView: View {
                     }
                 }
                 if SmartListKind(rawValue: id) != nil {
-                    cornerButton("eye.slash.fill", "Hide") {
+                    cornerButton("eye.slash", "Hide") {
                         withAnimation(Self.cardSpring) { adjust.hide(id) }
                     }
                 }
@@ -573,7 +573,7 @@ struct HomeView: View {
     private func cornerButton(_ symbol: String, _ label: LocalizedStringKey, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 11, weight: .bold))
+                .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.primary)
                 .frame(width: 24, height: 24)
                 .modifier(HomeCornerGlass())
@@ -747,7 +747,7 @@ struct HomeView: View {
                             HStack(spacing: 6) {
                                 SmartListGlyph(kind: kind)
                                     .foregroundStyle(kind.tint)
-                                    .frame(width: 16, height: 16)
+                                    .frame(width: 18, height: 18)
                                 Text(LocalizedStringKey(kind.englishTitle))
                                     .foregroundStyle(.primary)
                             }
@@ -1216,6 +1216,9 @@ struct HomeView: View {
     }
 
     // Split out so each builder type-checks quickly.
+    /// Android: the ✓ on the blue Done surface is white in light mode, black in dark mode.
+    private var doneCheckColor: Color { colorScheme == .dark ? .black : .white }
+
     @ToolbarContentBuilder
     private var adjustToolbar: some ToolbarContent {
         // Home card adjust mode: Cancel (asks before discarding) and Done, like Android.
@@ -1225,7 +1228,7 @@ struct HomeView: View {
                 .accessibilityLabel("Cancel")
         }
         ToolbarItem(placement: .confirmationAction) {
-            Button { commitAdjust() } label: { Image(systemName: "checkmark").foregroundStyle(.white) }
+            Button { commitAdjust() } label: { Image(systemName: "checkmark").foregroundStyle(doneCheckColor) }
                 .modifier(HomeDoneButtonStyle())
                 .accessibilityLabel("Done")
         }
@@ -1244,7 +1247,7 @@ struct HomeView: View {
         }
         ToolbarItem(placement: .confirmationAction) {
             Button { withAnimation { isEditingLists = false } } label: {
-                Image(systemName: "checkmark").foregroundStyle(.white)
+                Image(systemName: "checkmark").foregroundStyle(doneCheckColor)
             }
             .modifier(HomeDoneButtonStyle())
             .accessibilityLabel("Done")

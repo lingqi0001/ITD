@@ -478,7 +478,10 @@ private struct ChromeAddOverlay: View {
         .opacity(addHidden ? 0 : 1)
         .allowsHitTesting(!addHidden)
         .animation(AppChromeMetrics.appear, value: add?.id)
-        .animation(.easeInOut(duration: 0.18), value: addHidden)
+        // Hide at once when More opens; come back only once its fold is about over, so the glass
+        // "+" does not fade in (and redraw) through the closing panel during the fold's frames.
+        .animation(addHidden ? .easeInOut(duration: 0.18) : .easeInOut(duration: 0.18).delay(0.22),
+                   value: addHidden)
         .ignoresSafeArea(.keyboard)
     }
 }

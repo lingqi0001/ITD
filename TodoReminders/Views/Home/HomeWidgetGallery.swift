@@ -87,7 +87,6 @@ struct HomeWidgetGallerySheet: View {
         let events = upcoming.filter { matches($0.event.title) }
         let timers = timerEntries
         let intervals = intervalEntries
-        let isEmpty = countdowns.isEmpty && schedule.isEmpty && events.isEmpty && timers.isEmpty && intervals.isEmpty
 
         NavigationStack {
             List {
@@ -121,12 +120,6 @@ struct HomeWidgetGallerySheet: View {
             }
             .listStyle(.insetGrouped)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .overlay {
-                if isEmpty && !trimmedQuery.isEmpty {
-                    ContentUnavailableView.search(text: trimmedQuery)
-                }
-            }
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always))
             .navigationTitle("Add Widget")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -178,7 +171,9 @@ struct HomeWidgetGallerySheet: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
+        // On the grouped background like Android, not inside a white list cell.
         .listRowInsets(EdgeInsets())
+        .listRowBackground(Color.clear)
     }
 
     // MARK: - Content

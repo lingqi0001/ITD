@@ -155,9 +155,27 @@ enum HomeWidgetStrings {
 
 // MARK: - Shared data access
 
+/// Results computed from one data revision (today's agenda, class blocks, next class day…), shared by every
+/// widget and redraw that reads the same revision, so scrolling the gallery or dragging a card never recomputes
+/// event repeats. A new revision gets a new, empty memo. Only used on the main thread.
+final class HomeWidgetMemo: @unchecked Sendable {
+    private var values: [String: Any] = [:]
+
+    func value<T>(_ key: String, _ make: () -> T) -> T {
+        // Presence first: a stored nil (e.g. "no next class day") is a hit too.
+        if let stored = values[key], let hit = stored as? T { return hit }
+        let v = make()
+        values[key] = v
+        return v
+    }
+}
+
 /// What every widget reads, gathered once from the stores. Widgets get it from the environment, so a widget view
-/// is a pure function of (id, size, data, now). Equatable, so a home redraw that changes nothing (e.g. every
-/// frame of a card drag) does not redraw the widgets.
+/// is a pure function of (id, size, data, now).
+///
+/// Equality is the revision (plus addedIds), not the contents: the provider bumps the revision only when a store
+/// actually changed or a minute passed. Comparing the contents (every reminder of every list, every event) on
+/// each home redraw — every frame of a card drag — was itself what made dragging and the gallery stutter.
 struct HomeWidgetData: Equatable {
     var countdowns: [CountdownItem] = []
     var imported: [CountdownImportedItem] = []
@@ -169,11 +187,17 @@ struct HomeWidgetData: Equatable {
     var sequences: [IntervalSequence] = []
     /// Ids already on the home grid (the gallery marks these as added).
     var addedIds: Set<String> = []
+    var revision = 0
+    var memo = HomeWidgetMemo()
 
     /// Own countdown or imported one by id.
     func countdown(_ id: String?) -> CountdownItem? {
         guard let id else { return nil }
         return countdowns.first { $0.id == id } ?? imported.first { $0.id == id }?.item
+    }
+
+    static func == (a: HomeWidgetData, b: HomeWidgetData) -> Bool {
+        a.revision == b.revision && a.memo === b.memo && a.addedIds == b.addedIds
     }
 }
 
@@ -188,24 +212,43 @@ extension EnvironmentValues {
     }
 }
 
-/// Imported countdowns are the expensive part (every list, every event's next occurrence), and the home page
-/// redraws on every frame while a card is dragged, so they are cached until an input changes or a minute passes.
+/// Holds the current HomeWidgetData and rebuilds it only when an input store changed (`dirty`, set from the
+/// stores' objectWillChange), the minute changed, or the timer lists changed. Every other provider redraw
+/// (each frame of a card drag, gallery scrolling) reuses it as is.
 @MainActor
-private final class HomeWidgetImportedCache {
-    private var key: (minute: Int, lists: [ReminderList], events: [CalendarEvent], calendars: [EventCalendar])?
-    private var value: [CountdownImportedItem] = []
-    /// Set when CountdownStore changes (hidden / pinned / source filters).
-    var stale = true
+private final class HomeWidgetDataBuilder {
+    var dirty = true
+    private var minute = -1
+    private var current = HomeWidgetData()
+    private var revision = 0
 
-    func items(_ store: CountdownStore, lists: [ReminderList], events: [CalendarEvent], calendars: [EventCalendar], now: Date) -> [CountdownImportedItem] {
-        let minute = Int(now.timeIntervalSince1970 / 60)
-        if !stale, let key, key.minute == minute, key.lists == lists, key.events == events, key.calendars == calendars {
-            return value
+    func data(
+        reminders: ReminderStore, countdowns: CountdownStore, calendar: CalendarStore, courses: CourseStore,
+        presets: [TimerPreset], sequences: [IntervalSequence], addedIds: Set<String>, now: Date
+    ) -> HomeWidgetData {
+        let m = Int(now.timeIntervalSince1970 / 60)
+        if dirty || m != minute || presets != current.presets || sequences != current.sequences {
+            revision += 1
+            current = HomeWidgetData(
+                countdowns: countdowns.items,
+                imported: countdowns.importedItems(
+                    from: reminders.lists, events: calendar.events, calendars: calendar.calendars, now: now
+                ),
+                events: calendar.events,
+                calendars: calendar.calendars,
+                lists: reminders.lists,
+                courseBook: courses.book,
+                presets: presets,
+                sequences: sequences,
+                addedIds: addedIds,
+                revision: revision,
+                memo: HomeWidgetMemo()
+            )
+            minute = m
+            dirty = false
         }
-        value = store.importedItems(from: lists, events: events, calendars: calendars, now: now)
-        key = (minute, lists, events, calendars)
-        stale = false
-        return value
+        current.addedIds = addedIds
+        return current
     }
 }
 
@@ -215,39 +258,43 @@ struct HomeWidgetDataProvider<Content: View>: View {
     @EnvironmentObject private var countdownStore: CountdownStore
     @EnvironmentObject private var calendarStore: CalendarStore
     // Not observed: TimerStore republishes every frame while a timer runs, which redrew the whole home grid (and
-    // the gallery) 60 times a second. Only the shortcut / interval lists matter here, followed via onReceive.
+    // the gallery) 60 times a second. Only the shortcut / interval lists matter here.
     @Environment(\.timerStoreRef) private var timerStore
     @EnvironmentObject private var courseStore: CourseStore
     var addedIds: Set<String> = []
     @ViewBuilder let content: () -> Content
-    @State private var cache = HomeWidgetImportedCache()
+    @State private var builder = HomeWidgetDataBuilder()
     @State private var presets: [TimerPreset]?
     @State private var sequences: [IntervalSequence]?
 
     var body: some View {
         // Imported rows depend on "now" only for the 180-day horizon; a minute tick is plenty.
         TimelineView(.everyMinute) { timeline in
-            content().environment(\.homeWidgetData, HomeWidgetData(
-                countdowns: countdownStore.items,
-                imported: cache.items(
-                    countdownStore,
-                    lists: reminderStore.lists,
-                    events: calendarStore.events,
-                    calendars: calendarStore.calendars,
-                    now: timeline.date
-                ),
-                events: calendarStore.events,
-                calendars: calendarStore.calendars,
-                lists: reminderStore.lists,
-                courseBook: courseStore.book,
+            content().environment(\.homeWidgetData, builder.data(
+                reminders: reminderStore,
+                countdowns: countdownStore,
+                calendar: calendarStore,
+                courses: courseStore,
                 presets: presets ?? timerStore?.presets ?? [],
                 sequences: sequences ?? timerStore?.sequences ?? [],
-                addedIds: addedIds
+                addedIds: addedIds,
+                now: timeline.date
             ))
         }
-        .onReceive(countdownStore.objectWillChange) { _ in cache.stale = true }
-        .onReceive(timerStore?.$presets.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { presets = $0 }
-        .onReceive(timerStore?.$sequences.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { sequences = $0 }
+        // objectWillChange publishers are stable per store, so these subscribe once.
+        .onReceive(reminderStore.objectWillChange) { _ in builder.dirty = true }
+        .onReceive(countdownStore.objectWillChange) { _ in builder.dirty = true }
+        .onReceive(calendarStore.objectWillChange) { _ in builder.dirty = true }
+        .onReceive(courseStore.objectWillChange) { _ in builder.dirty = true }
+        // One subscription for the provider's lifetime (onReceive with a fresh publisher per redraw would
+        // resubscribe, re-emit and redraw again); equal values are not written back.
+        .task(id: timerStore.map(ObjectIdentifier.init)) {
+            guard let store = timerStore else { return }
+            for await (p, s) in Publishers.CombineLatest(store.$presets, store.$sequences).values {
+                if presets != p { presets = p }
+                if sequences != s { sequences = s }
+            }
+        }
     }
 }
 

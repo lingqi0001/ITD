@@ -155,7 +155,8 @@ struct AgendaHomeWidget: View {
     var body: some View {
         let cal = Calendar.current
         let today = cal.startOfDay(for: now)
-        let todayItems = AgendaBuilder.items(on: today, data: data, cal: cal)
+        // Memoized per data revision: every event's repeats are expanded once, not on each redraw.
+        let todayItems = data.memo.value("agenda.\(today.timeIntervalSince1970)") { AgendaBuilder.items(on: today, data: data, cal: cal) }
         HomeWidgetSurface(argb: agendaRedArgb) {
             if size.w == 1 {
                 AgendaSmallView(today: today, items: todayItems, now: now)
@@ -165,7 +166,7 @@ struct AgendaHomeWidget: View {
                 AgendaNextView(today: today, items: todayItems, now: now)
             } else if size.w >= 4 {
                 let tomorrow = cal.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86_400)
-                let tomorrowItems = AgendaBuilder.items(on: tomorrow, data: data, cal: cal)
+                let tomorrowItems = data.memo.value("agenda.\(tomorrow.timeIntervalSince1970)") { AgendaBuilder.items(on: tomorrow, data: data, cal: cal) }
                 HStack(spacing: 12) {
                     AgendaDayColumn(date: today, items: todayItems, now: now, isToday: true)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
