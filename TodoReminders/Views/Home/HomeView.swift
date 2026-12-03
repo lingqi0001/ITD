@@ -46,6 +46,10 @@ struct HomeView: View {
     @State private var showDiscardAdjust = false
     @State private var gridWidth: CGFloat = 358
     @State private var pressedCardId: String?
+    @State private var pressStartedInAdjust = false
+    @State private var settlingCardId: String?
+    @State private var settlingToken = 0
+    @State private var cardFrameCache = HomeCardFrameCache()
     /// True while a card's long-press has fired and the finger is still down; resets itself even when the
     /// gesture is cancelled, so it can safely lock page scrolling.
     /// True from a card's hold until its touch ends (the UIKit surface always reports the end, even on cancel).
@@ -181,7 +185,29 @@ struct HomeView: View {
             } else {
                 homeList
             }
+
+            if let menuId = adjust.menuId, let cardRect = cardFrameCache.frames[menuId] {
+                HomeWidgetDataProvider(addedIds: Set(gridIds)) {
+                    HomeCardMenuOverlay(
+                        id: menuId,
+                        titleView: { HomeCardMenuTitle(id: menuId, listName: store.list(id: String(menuId.dropFirst(7)))?.name) },
+                        cardRect: cardRect,
+                        size: adjust.size(menuId),
+                        cornerRadius: isPixel ? 0 : 16,
+                        list: menuId.hasPrefix("pinned:") ? store.list(id: String(menuId.dropFirst(7))) : nil,
+                        cardFace: { homeCardFace(menuId, size: adjust.size(menuId)) },
+                        onDismiss: { adjust.menuId = nil },
+                        onResize: { newSize in withAnimation(Self.cardSpring) { adjust.resize(menuId, to: newSize) } },
+                        onMoveToMyLists: { withAnimation(Self.cardSpring) { adjust.moveToMyLists(menuId) } },
+                        onHide: { withAnimation(Self.cardSpring) { adjust.hide(menuId) } },
+                        onShowInfo: { list in sheet = list.isSmartList ? .smartListEditor(list.id) : .listInfo(list.id) },
+                        onDeleteList: { list in pendingDelete = list }
+                    )
+                }
+                .zIndex(10)
+            }
         }
+        .coordinateSpace(name: "homeRoot")
         .scrollContentBackground(.hidden)
         .background {
             if isPixel {
@@ -269,6 +295,7 @@ struct HomeView: View {
         }
         .chromeSuppressed(.reminders, "home-search", searchPresented || isSearching)
         .chromeSuppressed(.reminders, "edit-lists", isEditingLists)
+        .chromeSuppressed(.reminders, "home-card-menu", adjust.menuId != nil)
         .sheet(item: $sheet) { sheet in
             sheetContent(sheet)
                 .environmentObject(store)
@@ -312,6 +339,7 @@ struct HomeView: View {
         .chromeDepth(.reminders, path.count)
         .chromeSuppressed(.reminders, "home-search", searchPresented || isSearching)
         .chromeSuppressed(.reminders, "edit-lists", isEditingLists)
+        .chromeSuppressed(.reminders, "home-card-menu", adjust.menuId != nil)
         .onChromePopToRoot(.reminders) { path.removeAll() }
         .sheet(item: $sheet) { sheet in
             sheetContent(sheet)
@@ -332,6 +360,8 @@ struct HomeView: View {
 
     /// Android CardSpring / card size spring: stiffness 380, damping ratio ~0.84 (response = 2π/√380 ≈ 0.32 s).
     static let cardSpring = Animation.spring(response: 0.32, dampingFraction: 0.84)
+    /// Android cardLift spring: stiffness Medium (1500), damping ratio 0.7 (response = 2π/√1500 ≈ 0.17 s).
+    static let liftSpring = Animation.spring(response: 0.17, dampingFraction: 0.7)
 
     /// Cards on the grid as saved: visible smart lists that are not hidden, then pinned lists, in stored order.
     private var committedGridIds: [String] {
@@ -481,27 +511,39 @@ struct HomeView: View {
                 HomeCardTouchSurface(
                     holdDuration: adjust.active ? 0.28 : 0.4,  // Android: 280 ms adjusting, long-press timeout otherwise
                     excludesCorners: adjust.active,
-                    cornerRadius: isPixel ? 0 : 16,
-                    menu: adjust.active ? { cardUIMenu(id) } : nil,
                     onTap: { if !adjust.active { openCard(id) } },
                     onHold: { cardHold(id) },
                     onDrag: { cardDrag(id, translation: $0, frame: frame, unit: unit, rowH: rowH, spacing: spacing, rows: rows) },
-                    onEnd: { _ in cardRelease(id) }
+                    onEnd: { moved, cancelled in cardRelease(id, moved: moved, cancelled: cancelled) }
                 )
             }
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { if !adjust.active { openCard(id) } }
             .overlay {
-                if adjust.active && !dragging {
-                    cornerControls(id, unit: unit, rowH: rowH, spacing: spacing)
-                        .transition(.scale(scale: 0.4).combined(with: .opacity))
+                ZStack {
+                    if adjust.active && !dragging {
+                        cornerControls(id, unit: unit, rowH: rowH, spacing: spacing)
+                            .transition(.scale(scale: 0.4).combined(with: .opacity))
+                    }
+                }
+                .animation(Self.liftSpring, value: dragging)
+            }
+            .opacity(adjust.menuId == id ? 0 : 1)
+            .allowsHitTesting(adjust.menuId == nil)
+            .background {
+                GeometryReader { geo in
+                    let rect = geo.frame(in: .named("homeRoot"))
+                    Color.clear
+                        .onAppear { cardFrameCache.frames[id] = rect }
+                        .onChange(of: rect) { _, newRect in cardFrameCache.frames[id] = newRect }
                 }
             }
             .scaleEffect(dragging ? 1.04 : 1)
             .shadow(color: .black.opacity(dragging ? 0.22 : 0), radius: dragging ? 14 : 0, y: dragging ? 6 : 0)
+            .animation(Self.liftSpring, value: dragging)
             .layoutValue(key: HomeCardRectKey.self, value: CGRect(origin: origin, size: frame.size))
-            // Above the other cards while held or dragged, so nothing clips it; all cards above the lists while adjusting.
-            .zIndex(dragging || pressedCardId == id ? 2 : (adjust.active ? 1 : 0))
+            // Above the other cards while held or dragged, and keep settling cards above resting ones during drop.
+            .zIndex(dragging || pressedCardId == id ? 3 : (settlingCardId == id ? 2 : (adjust.active ? 1 : 0)))
             .accessibilityElement(children: .contain)
             .accessibilityAction(named: Text("Edit Home Cards")) { withAnimation(Self.cardSpring) { beginAdjust() } }
     }
@@ -509,6 +551,11 @@ struct HomeView: View {
     /// Hold fired (finger still for the hold time): lift the card; from normal mode this enters adjust mode and
     /// the same touch can go on to drag (Android parity).
     private func cardHold(_ id: String) {
+        if settlingCardId == id {
+            settlingToken += 1
+            settlingCardId = nil
+        }
+        pressStartedInAdjust = adjust.active
         pressedCardId = id
         cardHeld = true
         HomeHaptics.lift()
@@ -520,11 +567,15 @@ struct HomeView: View {
         guard pressedCardId == id, adjust.active else { return }
         if adjust.dragId != id {
             guard hypot(t.width, t.height) > 6 else { return }
-            adjust.startDrag(id, origin: frame.origin)
+            settlingToken += 1
+            settlingCardId = nil
+            adjust.startDrag(id, origin: frame.origin, baseline: t)
+            return
         }
-        adjust.dragTranslation = t
+        adjust.updateDragTranslation(t)
         let s = adjust.size(id)
-        let x = adjust.dragOrigin.x + t.width, y = adjust.dragOrigin.y + t.height
+        let x = adjust.dragOrigin.x + adjust.dragTranslation.width
+        let y = adjust.dragOrigin.y + adjust.dragTranslation.height
         let col = min(max(Int((x / (unit + spacing)).rounded()), 0), 4 - s.w)
         let row = min(max(Int((y / (rowH + spacing)).rounded()), 0), rows)
         if withAnimation(Self.cardSpring, { adjust.dragTo(id, cell: HomeGridCell(col: col, row: row)) }) {
@@ -532,57 +583,28 @@ struct HomeView: View {
         }
     }
 
-    /// Finger lifted or the touch was cancelled (always called once after a hold): drop the card into its cell.
-    /// Unconditional, so the page scroll lock always clears; holding still in adjust mode opens the native menu
-    /// (UIContextMenuInteraction on the touch surface).
-    private func cardRelease(_ id: String) {
-        if adjust.dragId == id {
+    /// Finger lifted or the touch was cancelled (always called once after a hold): drop the card into its cell,
+    /// or open the floating card menu if held without dragging in adjust mode (Android parity).
+    private func cardRelease(_ id: String, moved: Bool, cancelled: Bool) {
+        let wasDragging = adjust.dragId == id
+        if wasDragging {
+            settlingCardId = id
+            settlingToken += 1
+            let token = settlingToken
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                if settlingToken == token { settlingCardId = nil }
+            }
             withAnimation(Self.cardSpring) { adjust.endDrag() }
         }
+        let shouldOpenMenu = !cancelled && !moved && !wasDragging && pressStartedInAdjust && adjust.active && pressedCardId == id
         if pressedCardId == id || pressedCardId == nil {
             pressedCardId = nil
             cardHeld = false
+            pressStartedInAdjust = false
         }
-    }
-
-    /// Native long-press menu while adjusting (Apple's rounded menu with a Card Size submenu, like Android's
-    /// size menu): size, remove / move to My Lists, hide (smart lists) or info / delete (pinned lists).
-    private func cardUIMenu(_ id: String) -> UIMenu {
-        let current = adjust.size(id)
-        let sizes = homeCardSupportedSizes(id).map { size in
-            UIAction(title: size.localizedName, subtitle: size.label, state: size == current ? .on : .off) { _ in
-                withAnimation(Self.cardSpring) { adjust.resize(id, to: size) }
-            }
+        if shouldOpenMenu {
+            adjust.menuId = id
         }
-        let sizeMenu = UIMenu(title: String(localized: "Card Size"), subtitle: current.label,
-                              image: UIImage(systemName: "square.grid.2x2"), children: sizes)
-        var main: [UIMenuElement] = []
-        if isHomeWidgetId(id) {
-            main.append(UIAction(title: String(localized: "Remove Widget"), image: UIImage(systemName: "minus.circle"), attributes: .destructive) { _ in
-                withAnimation(Self.cardSpring) { adjust.moveToMyLists(id) }
-            })
-        } else {
-            main.append(UIAction(title: String(localized: "Move to My Lists"), image: UIImage(systemName: "pin.slash")) { _ in
-                withAnimation(Self.cardSpring) { adjust.moveToMyLists(id) }
-            })
-        }
-        var extra: [UIMenuElement] = []
-        if SmartListKind(rawValue: id) != nil {
-            extra.append(UIAction(title: String(localized: "Hide"), image: UIImage(systemName: "eye.slash")) { _ in
-                withAnimation(Self.cardSpring) { adjust.hide(id) }
-            })
-        } else if id.hasPrefix("pinned:"), let list = store.list(id: String(id.dropFirst(7))) {
-            extra.append(UIAction(title: String(localized: "Show List Info"), image: UIImage(systemName: "info.circle")) { _ in
-                sheet = list.isSmartList ? .smartListEditor(list.id) : .listInfo(list.id)
-            })
-            extra.append(UIAction(title: String(localized: "Delete List"), image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
-                pendingDelete = list
-            })
-        }
-        var children: [UIMenuElement] = [UIMenu(options: .displayInline, children: [sizeMenu])]
-        children.append(UIMenu(options: .displayInline, children: main))
-        if !extra.isEmpty { children.append(UIMenu(options: .displayInline, children: extra)) }
-        return UIMenu(children: children)
     }
 
     /// Corner controls sit inside the card, concentric with its 16pt corners: 4pt inset + 12pt radius.
@@ -835,13 +857,16 @@ struct HomeView: View {
             .padding(.bottom, searchPresented ? 88 : 28)
         }
         .scrollBounceBehavior(.always, axes: .vertical)
-        .scrollDisabled(adjust.dragId != nil || resizing || cardHeld)
+        .scrollDisabled(adjust.dragId != nil || resizing || cardHeld || adjust.menuId != nil)
         .onChange(of: adjust.active) { _, active in
             guard !active else { return }
             cardHeld = false
             resizing = false
             resizeStart = nil
             pressedCardId = nil
+            pressStartedInAdjust = false
+            settlingToken += 1
+            settlingCardId = nil
         }
         .scrollIndicators(.hidden)
         .scrollContentBackground(.hidden)
@@ -1182,7 +1207,7 @@ struct HomeView: View {
     @ToolbarContentBuilder
     private var leadingToolbar: some ToolbarContent {
         // The sidebar toggle lives on the detail/content toolbar; the sidebar itself has no leading button.
-        if showsSidebarButton {
+        if showsSidebarButton && adjust.menuId == nil {
             ToolbarItem(placement: .topBarLeading) {
                 Button { sheet = HomeSheet.navigation } label: { Image(systemName: "sidebar.left") }
                     .accessibilityLabel(Text("Show Sidebar"))
@@ -1196,7 +1221,7 @@ struct HomeView: View {
 
     @ToolbarContentBuilder
     private var trailingToolbar: some ToolbarContent {
-        if showsAdjustToolbar { adjustToolbar }
+        if showsAdjustToolbar && adjust.menuId == nil { adjustToolbar }
         if showsEditListsToolbar { editListsToolbar }
         if showsHomeToolbar { homeToolbar }
     }
@@ -1955,5 +1980,252 @@ private struct NewListToolbarIcon: View {
         }
         .frame(width: 22, height: 22)
         .compositingGroup()
+    }
+}
+
+
+/// Non-observable frame cache for home cards so updating bounds during drag/scroll never triggers view redraws.
+private final class HomeCardFrameCache {
+    var frames: [String: CGRect] = [:]
+}
+
+private struct HomeCardMenuTitle: View {
+    let id: String
+    let listName: String?
+    @Environment(\.homeWidgetData) private var widgetData
+
+    var body: some View {
+        Group {
+            if isHomeWidgetId(id) {
+                Text(homeWidgetTitle(id, data: widgetData))
+            } else if let kind = SmartListKind(rawValue: id) {
+                Text(LocalizedStringKey(kind.englishTitle))
+            } else if let listName {
+                Text(listName)
+            }
+        }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+    }
+}
+
+/// Floating single-card context menu overlay (Android SmartCardContextMenuOverlay parity):
+/// hides the underlying card, lifts one copy, and presents a Liquid Glass menu without interfering with drag.
+private struct HomeCardMenuOverlay<CardFace: View, Title: View>: View {
+    let id: String
+    @ViewBuilder let titleView: () -> Title
+    let cardRect: CGRect
+    let size: HomeCardSize
+    let cornerRadius: CGFloat
+    let list: ReminderList?
+    @ViewBuilder let cardFace: () -> CardFace
+    let onDismiss: () -> Void
+    let onResize: (HomeCardSize) -> Void
+    let onMoveToMyLists: () -> Void
+    let onHide: () -> Void
+    let onShowInfo: (ReminderList) -> Void
+    let onDeleteList: (ReminderList) -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var appeared = false
+    @State private var closing = false
+    @State private var showSizes = false
+
+    private let menuWidth: CGFloat = 236
+    private let previewScale: CGFloat = 1.08
+    private let spacing: CGFloat = 14
+
+    private var supportedSizes: [HomeCardSize] { homeCardSupportedSizes(id) }
+    private var isSmartList: Bool { SmartListKind(rawValue: id) != nil }
+    private var isWidget: Bool { isHomeWidgetId(id) }
+
+    private var estimatedMenuHeight: CGFloat {
+        let rows: Int
+        if showSizes {
+            rows = 1 + supportedSizes.count
+        } else {
+            let extraRows = isSmartList ? 1 : (list != nil ? 2 : 0)
+            rows = 2 + extraRows
+        }
+        return 36 + CGFloat(rows) * 44 + 12
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let container = geo.size
+            let isRightColumn = cardRect.midX > container.width / 2
+            let anchor: UnitPoint = isRightColumn ? .topTrailing : .topLeading
+            let scaledBottom = cardRect.minY + cardRect.height * previewScale
+            let menuHeight = min(estimatedMenuHeight, max(120, container.height - 32))
+            let preferredTop = scaledBottom + spacing
+            let showAbove = preferredTop + menuHeight > container.height - 16
+                && cardRect.minY - spacing - menuHeight >= 16
+            let menuTop = showAbove
+                ? cardRect.minY - spacing - menuHeight
+                : min(preferredTop, max(16, container.height - menuHeight - 16))
+            let rawLeft = isRightColumn ? cardRect.maxX - menuWidth : cardRect.minX
+            let menuLeft = min(max(rawLeft, 16), max(16, container.width - menuWidth - 16))
+            let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+
+            ZStack(alignment: .topLeading) {
+                Color.black
+                    .opacity(appeared ? (colorScheme == .dark ? 0.55 : 0.25) : 0)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture { dismiss() }
+
+                cardFace()
+                    .frame(width: cardRect.width, height: cardRect.height, alignment: .topLeading)
+                    .clipShape(shape)
+                    .contentShape(shape)
+                    .scaleEffect(appeared ? previewScale : 1, anchor: anchor)
+                    .shadow(color: .black.opacity(appeared ? (colorScheme == .dark ? 0.5 : 0.24) : 0), radius: 22, y: 8)
+                    .position(x: cardRect.midX, y: cardRect.midY)
+                    .onTapGesture { dismiss() }
+
+                menuPanel(maxHeight: max(120, container.height - 32))
+                    .frame(width: menuWidth)
+                    .offset(x: menuLeft, y: menuTop)
+                    .scaleEffect(appeared ? 1 : 0.88, anchor: UnitPoint(x: isRightColumn ? 1 : 0, y: showAbove ? 1 : 0))
+                    .opacity(appeared ? 1 : 0)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .onAppear {
+            withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
+                appeared = true
+            }
+        }
+    }
+
+    private func menuPanel(maxHeight: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            titleView()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: 36)
+                .padding(.horizontal, 16)
+
+            Divider()
+
+            if showSizes {
+                menuRow(title: Text("Back"), symbol: "chevron.left") {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) { showSizes = false }
+                }
+                Divider()
+                let listContent = VStack(spacing: 0) {
+                    ForEach(Array(supportedSizes.enumerated()), id: \.element.id) { index, option in
+                        if index > 0 { Divider() }
+                        Button {
+                            dismiss { onResize(option) }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text(option.name)
+                                    .lineLimit(1)
+                                Text(option.label)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                Spacer(minLength: 8)
+                                if option == size {
+                                    Image(systemName: "checkmark")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                }
+                            }
+                            .foregroundStyle(.primary)
+                            .padding(.horizontal, 16)
+                            .frame(height: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                if estimatedMenuHeight > maxHeight {
+                    ScrollView(.vertical, showsIndicators: false) { listContent }
+                        .frame(maxHeight: max(80, maxHeight - 82))
+                } else {
+                    listContent
+                }
+            } else {
+                Button {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) { showSizes = true }
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "square.grid.2x2")
+                            .frame(width: 20)
+                        Text("Card Size")
+                        Spacer(minLength: 8)
+                        Text(size.label)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 16)
+                    .frame(height: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                Divider()
+
+                if isWidget {
+                    menuRow(title: Text("Remove Widget"), symbol: "minus.circle", destructive: true) {
+                        dismiss(after: onMoveToMyLists)
+                    }
+                } else {
+                    menuRow(title: Text("Move to My Lists"), symbol: "pin.slash") {
+                        dismiss(after: onMoveToMyLists)
+                    }
+                }
+
+                if isSmartList {
+                    Divider()
+                    menuRow(title: Text("Hide"), symbol: "eye.slash") {
+                        dismiss(after: onHide)
+                    }
+                } else if let list {
+                    Divider()
+                    menuRow(title: Text("Show List Info"), symbol: "info.circle") {
+                        dismiss { onShowInfo(list) }
+                    }
+                    Divider()
+                    menuRow(title: Text("Delete List"), symbol: "trash", destructive: true) {
+                        dismiss { onDeleteList(list) }
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 6)
+        .modifier(HomeCardMenuGlass(cornerRadius: 20))
+    }
+
+    private func menuRow(title: Text, symbol: String, destructive: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(role: destructive ? .destructive : nil, action: action) {
+            HStack(spacing: 10) {
+                title.lineLimit(1)
+                Spacer(minLength: 8)
+                Image(systemName: symbol)
+            }
+            .foregroundStyle(destructive ? Color.red : Color.primary)
+            .padding(.horizontal, 16)
+            .frame(height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func dismiss(after action: (() -> Void)? = nil) {
+        guard !closing else { return }
+        closing = true
+        withAnimation(.spring(response: 0.18, dampingFraction: 0.9)) {
+            appeared = false
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+            onDismiss()
+            action?()
+        }
     }
 }

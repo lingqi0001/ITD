@@ -117,6 +117,7 @@ final class HomeAdjustModel: ObservableObject {
     @Published var menuId: String?
 
     private var dragBase: [String: HomeGridCell] = [:]
+    private var dragTranslationBaseline: CGSize = .zero
     private var initialOrder: [String] = []
     private var initialSizes: [String: HomeCardSize] = [:]
     private var initialAnchors: [String: HomeGridCell] = [:]
@@ -138,11 +139,11 @@ final class HomeAdjustModel: ObservableObject {
         order = rowMajor(cells)
         hidden = hiddenIds
         initialOrder = order; initialSizes = cardSizes; initialAnchors = cells; initialHidden = hiddenIds
-        dragId = nil; menuId = nil
+        dragId = nil; menuId = nil; dragTranslationBaseline = .zero; dragTranslation = .zero
         active = true
     }
 
-    func end() { active = false; dragId = nil; menuId = nil }
+    func end() { active = false; dragId = nil; menuId = nil; dragTranslationBaseline = .zero; dragTranslation = .zero }
 
     private func resolve(_ base: [String: HomeGridCell], first: String?) {
         let cells = layoutHomeCards(order, size: size, anchors: base, first: first)
@@ -184,11 +185,20 @@ final class HomeAdjustModel: ObservableObject {
         resolve(anchors, first: nil)
     }
 
-    func startDrag(_ id: String, origin: CGPoint) {
+    func startDrag(_ id: String, origin: CGPoint, baseline: CGSize = .zero) {
         dragBase = anchors
         dragOrigin = origin
+        dragTranslationBaseline = baseline
         dragTranslation = .zero
         dragId = id
+    }
+
+    /// Updates drag travel relative to the slop-crossing baseline so starting a drag never jumps.
+    func updateDragTranslation(_ raw: CGSize) {
+        dragTranslation = CGSize(
+            width: raw.width - dragTranslationBaseline.width,
+            height: raw.height - dragTranslationBaseline.height
+        )
     }
 
     /// Puts the dragged card on `cell`; the others are laid out from where they were when the drag began.
@@ -202,7 +212,7 @@ final class HomeAdjustModel: ObservableObject {
         return anchors != before
     }
 
-    func endDrag() { dragId = nil; dragBase = [:]; dragTranslation = .zero }
+    func endDrag() { dragId = nil; dragBase = [:]; dragTranslationBaseline = .zero; dragTranslation = .zero }
 }
 
 /// Corner control on an adjusting card: native Liquid Glass on iOS 26, a material circle before.
@@ -217,6 +227,31 @@ struct HomeCornerGlass: ViewModifier {
         }
         #else
         content.background(.ultraThinMaterial, in: Circle())
+        #endif
+    }
+}
+
+/// Floating card menu panel: native Liquid Glass on iOS 26, regular material before.
+struct HomeCardMenuGlass: ViewModifier {
+    var cornerRadius: CGFloat = 20
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            content
+                .glassEffect(.regular, in: shape)
+                .shadow(color: .black.opacity(0.18), radius: 22, y: 10)
+        } else {
+            content
+                .background(.regularMaterial, in: shape)
+                .shadow(color: .black.opacity(0.18), radius: 22, y: 10)
+        }
+        #else
+        content
+            .background(.regularMaterial, in: shape)
+            .shadow(color: .black.opacity(0.18), radius: 22, y: 10)
         #endif
     }
 }
