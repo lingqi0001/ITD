@@ -1138,10 +1138,18 @@ struct HomeView: View {
         .padding(.horizontal, 20)
     }
 
+    /// Plain Bools so the toolbar builder below has no operator expressions to solve (it timed out type-checking).
+    private var showsSidebarButton: Bool {
+        let regular: Bool = horizontalSizeClass == UserInterfaceSizeClass.regular
+        return regular && !inSidebar
+    }
+
+    private var showsHomeToolbar: Bool { !searchPresented && !isSearching }
+
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         // The sidebar toggle lives on the detail/content toolbar; the sidebar itself has no leading button.
-        if horizontalSizeClass == .regular && !inSidebar {
+        if showsSidebarButton {
             ToolbarItem(placement: .topBarLeading) {
                 Button { sheet = .navigation } label: { Image(systemName: "sidebar.left") }
                     .accessibilityLabel("Show Sidebar")
@@ -1155,7 +1163,7 @@ struct HomeView: View {
             adjustToolbar
         } else if isEditingLists {
             editListsToolbar
-        } else if !searchPresented && !isSearching {
+        } else if showsHomeToolbar {
             homeToolbar
         }
     }
