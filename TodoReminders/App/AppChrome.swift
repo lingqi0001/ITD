@@ -285,13 +285,13 @@ private struct InteractivePopObserver: UIViewControllerRepresentable {
 
     private func update(_ controller: Controller) {
         controller.chrome = chrome
-        controller.tab = tab
+        controller.observedTab = tab
         controller.clearingReason = clearingReason
     }
 
     final class Controller: UIViewController {
         weak var chrome: AppChrome?
-        var tab: AppTab?
+        var observedTab: AppTab?
         var clearingReason: String?
 
         private var didCommitPop = false
@@ -343,7 +343,7 @@ private struct InteractivePopObserver: UIViewControllerRepresentable {
         private func commitPop() {
             guard !didCommitPop, let chrome else { return }
             didCommitPop = true
-            let targetTab = tab ?? chrome.tab
+            let targetTab = observedTab ?? chrome.tab
             let currentDepth = chrome.depth[targetTab] ?? 0
             savedDepth = currentDepth
             savedSuppressed = clearingReason.map { chrome.suppressed[targetTab]?.contains($0) ?? false }

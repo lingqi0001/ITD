@@ -669,7 +669,7 @@ struct RecentlyDeletedView: View {
                 }
             }
             .navigationTitle("Move to List")
-            .menusPixelPage(title: String(localized: "Move to List"))
+            .menusPixelPage(title: "Move to List")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
