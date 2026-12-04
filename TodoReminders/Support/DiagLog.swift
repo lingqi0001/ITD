@@ -146,8 +146,7 @@ final class DiagLog: @unchecked Sendable {
             let active = Date() < watchUntil
             if !active {
                 watcherRunning = false
-                writeLocked("—— watcher stopped (session ended) ——
-")
+                writeLocked("—— watcher stopped (session ended) ——\n")
             }
             lock.unlock()
             guard active else { return }
