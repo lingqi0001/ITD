@@ -33,11 +33,40 @@ struct ListIconCircle: View {
     var size: CGFloat = 30
 
     var body: some View {
-        Image(systemName: systemImage)
-            .font(.system(size: size * 0.45, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: size, height: size)
-            .background(color, in: Circle())
-            .accessibilityHidden(true)
+        Group {
+            if systemImage == "list.bullet" {
+                ChecklistBulletGlyph().frame(width: size * 0.5, height: size * 0.5)
+            } else {
+                Image(systemName: systemImage)
+                    .font(.system(size: size * 0.45, weight: .semibold))
+            }
+        }
+        .foregroundStyle(.white)
+        .frame(width: size, height: size)
+        .background(color, in: Circle())
+        .accessibilityHidden(true)
+    }
+}
+
+/// Default list glyph (matches Android ChecklistBulletIcon): a check on the first row,
+/// dots on the other two, each followed by a bar. Drawn on a 24-unit grid.
+struct ChecklistBulletGlyph: View {
+    var body: some View {
+        Canvas { ctx, canvasSize in
+            let s = min(canvasSize.width, canvasSize.height) / 24
+            func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * s, y: y * s) }
+            var strokes = Path()
+            strokes.move(to: p(2.6, 6.2)); strokes.addLine(to: p(4.6, 8.2)); strokes.addLine(to: p(8.6, 3.8))
+            for y in [6.2, 12.4, 18.6] as [CGFloat] {
+                strokes.move(to: p(11.8, y)); strokes.addLine(to: p(21.2, y))
+            }
+            ctx.stroke(strokes, with: .foreground,
+                       style: StrokeStyle(lineWidth: 2.6 * s, lineCap: .round, lineJoin: .round))
+            var dots = Path()
+            for y in [12.4, 18.6] as [CGFloat] {
+                dots.addEllipse(in: CGRect(x: 3.6 * s, y: (y - 2) * s, width: 4 * s, height: 4 * s))
+            }
+            ctx.fill(dots, with: .foreground)
+        }
     }
 }
