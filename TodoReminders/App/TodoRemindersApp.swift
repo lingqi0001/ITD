@@ -16,6 +16,7 @@ struct TodoRemindersApp: App {
     @State private var skinController = AppSkinController()
 
     init() {
+        DiagLog.shared.registerMainThread()
         // Attach the notification delegate before any notification can arrive.
         _ = NotificationScheduler.shared
         let reminders = ReminderStore()

@@ -190,6 +190,8 @@ struct HomeWidgetData: Equatable {
     var addedIds: Set<String> = []
     var revision = 0
     var memo = HomeWidgetMemo()
+    /// The provider's clock (its single minute TimelineView) when this data was built; widgets draw for it.
+    var now = Date()
 
     /// Own countdown or imported one by id.
     func countdown(_ id: String?) -> CountdownItem? {
@@ -237,12 +239,15 @@ final class HomeWidgetDataBuilder {
                                           revision, reason, (CFAbsoluteTimeGetCurrent() - started) * 1000,
                                           current.countdowns.count, current.imported.count, current.events.count, current.lists.count))
             }
+            let imported = DiagLog.shared.measure("HomeWidgetDataBuilder.importedItems", "lists=\(reminders.lists.count), events=\(calendar.events.count)", alwaysLog: true) {
+                countdowns.importedItems(
+                    from: reminders.lists, events: calendar.events, calendars: calendar.calendars, now: now
+                )
+            }
             revision += 1
             current = HomeWidgetData(
                 countdowns: countdowns.items,
-                imported: countdowns.importedItems(
-                    from: reminders.lists, events: calendar.events, calendars: calendar.calendars, now: now
-                ),
+                imported: imported,
                 events: calendar.events,
                 calendars: calendar.calendars,
                 lists: reminders.lists,
@@ -251,7 +256,8 @@ final class HomeWidgetDataBuilder {
                 sequences: sequences,
                 addedIds: addedIds,
                 revision: revision,
-                memo: HomeWidgetMemo()
+                memo: HomeWidgetMemo(),
+                now: now
             )
             minute = m
             dirty = false
@@ -274,26 +280,29 @@ struct HomeWidgetDataProvider<Content: View>: View {
     /// Shared with the home grid's provider, so opening the add-widget sheet reuses the data already built
     /// instead of rebuilding it (every calendar event's next occurrence) on the main thread.
     var shared: HomeWidgetDataBuilder? = nil
+    /// false (the add-widget sheet): no minute clock at all, the data is drawn for the time the view appeared.
+    /// Both add-widget freezes (watchdog kills) had the main thread looping in the sheet's layout while it was
+    /// presented, and one ended exactly at the next whole minute; a static preview needs no clock.
+    var ticks = true
     @ViewBuilder let content: () -> Content
     @State private var own = HomeWidgetDataBuilder()
     private var builder: HomeWidgetDataBuilder { shared ?? own }
     @State private var presets: [TimerPreset]?
     @State private var sequences: [IntervalSequence]?
+    @State private var openedAt = Date()
 
     var body: some View {
         let _ = DiagLog.shared.count("DataProvider.body")
-        // Imported rows depend on "now" only for the 180-day horizon; a minute tick is plenty.
-        TimelineView(.everyMinute) { timeline in
-            content().environment(\.homeWidgetData, builder.data(
-                reminders: reminderStore,
-                countdowns: countdownStore,
-                calendar: calendarStore,
-                courses: courseStore,
-                presets: presets ?? timerStore?.presets ?? [],
-                sequences: sequences ?? timerStore?.sequences ?? [],
-                addedIds: addedIds,
-                now: timeline.date
-            ))
+        Group {
+            if ticks {
+                // Imported rows depend on "now" only for the 180-day horizon; a minute tick is plenty.
+                TimelineView(.everyMinute) { timeline in
+                    let _ = DiagLog.shared.count("DataProvider.minuteTick")
+                    provided(now: timeline.date)
+                }
+            } else {
+                provided(now: openedAt)
+            }
         }
         // objectWillChange publishers are stable per store, so these subscribe once.
         .onReceive(reminderStore.objectWillChange) { _ in builder.dirty = true; DiagLog.shared.count("store.reminders changed") }
@@ -304,11 +313,34 @@ struct HomeWidgetDataProvider<Content: View>: View {
         // resubscribe, re-emit and redraw again); equal values are not written back.
         .task(id: timerStore.map(ObjectIdentifier.init)) {
             guard let store = timerStore else { return }
+            DiagLog.shared.log("DataProvider.timerTask started")
             for await (p, s) in Publishers.CombineLatest(store.$presets, store.$sequences).values {
-                if presets != p { presets = p }
-                if sequences != s { sequences = s }
+                if presets != p {
+                    DiagLog.shared.log("DataProvider.presets changed count=\(p.count)")
+                    presets = p
+                }
+                if sequences != s {
+                    DiagLog.shared.log("DataProvider.sequences changed count=\(s.count)")
+                    sequences = s
+                }
             }
         }
+    }
+
+    private func provided(now: Date) -> some View {
+        let built = DiagLog.shared.measure("HomeWidgetDataProvider.provided", "ticks=\(ticks) added=\(addedIds.count)") {
+            builder.data(
+                reminders: reminderStore,
+                countdowns: countdownStore,
+                calendar: calendarStore,
+                courses: courseStore,
+                presets: presets ?? timerStore?.presets ?? [],
+                sequences: sequences ?? timerStore?.sequences ?? [],
+                addedIds: addedIds,
+                now: now
+            )
+        }
+        return content().environment(\.homeWidgetData, built)
     }
 }
 
@@ -323,8 +355,13 @@ struct HomeWidgetContent: View {
 
     var body: some View {
         let _ = DiagLog.shared.count("widget." + (HomeWidgetKind.of(id).map { String(describing: $0) } ?? "unknown"))
-        TimelineView(.everyMinute) { timeline in
-            let now = timeline.date
+        let _ = DiagLog.shared.mark("HomeWidgetContent.body(\(id), \(size.key))")
+        // No TimelineView of its own: the main thread spun until the next whole minute (51 s, memory draining)
+        // when the add-widget sheet drew these previews, each with its own minute TimelineView nested inside the
+        // data provider's. The provider's single minute clock rebuilds the data every minute and `data.now`
+        // carries that time here, so the widgets still update every minute.
+        let now = data.now
+        Group {
             switch HomeWidgetKind.of(id) {
             case .countdown:
                 if let item = data.countdown(homeWidgetArg(id)) {

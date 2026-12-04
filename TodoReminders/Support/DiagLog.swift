@@ -1,5 +1,30 @@
+import Darwin
 import Foundation
 import os
+
+private let diagStackCapacity: Int32 = 64
+private let diagStackFrames = UnsafeMutablePointer<UnsafeMutableRawPointer?>.allocate(capacity: Int(diagStackCapacity))
+private var diagStackCount: Int32 = 0
+private var diagReadFd: Int32 = -1
+private var diagWriteFd: Int32 = -1
+
+private let diagSignalHandler: @convention(c) (Int32) -> Void = { _ in
+    // Async-signal-safe: backtrace walks frame pointers without malloc, then wakes the watcher via pipe write(2).
+    diagStackCount = backtrace(diagStackFrames, diagStackCapacity)
+    var byte: UInt8 = 1
+    if diagWriteFd >= 0 {
+        _ = Darwin.write(diagWriteFd, &byte, 1)
+    }
+}
+
+@_silgen_name("swift_demangle")
+private func diagSwiftDemangle(
+    _ mangledName: UnsafePointer<CChar>?,
+    _ mangledNameLength: Int,
+    _ outputBuffer: UnsafeMutablePointer<CChar>?,
+    _ outputBufferSize: UnsafeMutablePointer<Int>?,
+    _ flags: UInt32
+) -> UnsafeMutablePointer<CChar>?
 
 /// Crash-safe diagnostic log (Settings › Diagnostics › Add Widget Log).
 ///
@@ -18,11 +43,13 @@ final class DiagLog: @unchecked Sendable {
         return dir.appendingPathComponent("add-widget.log")
     }
 
-    private let lock = NSLock()
+    private var lock = NSLock()
     private var handle: FileHandle?
     private var sessionStart = Date()
     private var watchUntil = Date.distantPast
     private var watcherRunning = false
+    private var mainThread: pthread_t?
+    private var stackCaptureInstalled = false
     private var lastMark = "—"
     private var counters: [String: Int] = [:]
     private var reported: [String: Int] = [:]
@@ -40,9 +67,18 @@ final class DiagLog: @unchecked Sendable {
 
     // MARK: Session
 
+    /// Captures the main thread handle (call on main thread at app launch or before starting a session).
+    func registerMainThread() {
+        guard Thread.isMainThread else { return }
+        lock.lock(); defer { lock.unlock() }
+        mainThread = pthread_self()
+    }
+
     /// Starts a new session (Add Widget tapped) and watches the main thread for the next `seconds`.
     func begin(_ title: String, seconds: TimeInterval = 180) {
         lock.lock()
+        if Thread.isMainThread { mainThread = pthread_self() }
+        installStackCaptureLocked()
         openFileLocked()
         sessionStart = Date()
         watchUntil = Date().addingTimeInterval(seconds)
@@ -52,10 +88,11 @@ final class DiagLog: @unchecked Sendable {
         lastMark = title
         let header = "\n===== \(Self.stamp(Date())) · \(title) · build \(Self.build) · iOS \(ProcessInfo.processInfo.operatingSystemVersionString) =====\n"
         writeLocked(header)
+        let armed = mainThread != nil && diagWriteFd >= 0
         let start = !watcherRunning
         watcherRunning = true
         lock.unlock()
-        log("memory available: \(Self.availableMB()) MB")
+        log("memory available: \(Self.availableMB()) MB · mainStackCapture=\(armed ? "armed" : "unavailable")")
         if start { startWatcher() }
     }
 
@@ -99,9 +136,9 @@ final class DiagLog: @unchecked Sendable {
         if Thread.isMainThread { lastMark = key }
     }
 
-    /// Runs `body`, logging how long it took (always the first few times, afterwards only when slow).
+    /// Runs `body`, logging how long it took (always the first few times, or every time if `alwaysLog`, otherwise when slow).
     @discardableResult
-    func measure<T>(_ name: String, _ detail: @autoclosure () -> String = "", _ body: () -> T) -> T {
+    func measure<T>(_ name: String, _ detail: @autoclosure () -> String = "", alwaysLog: Bool = false, _ body: () -> T) -> T {
         guard isActive else { return body() }
         mark(name + " (running)")
         let start = CFAbsoluteTimeGetCurrent()
@@ -112,7 +149,7 @@ final class DiagLog: @unchecked Sendable {
         let n = counters[name] ?? 0
         if Thread.isMainThread { lastMark = name + " (done)" }
         lock.unlock()
-        if n <= 5 || ms >= 8 {
+        if alwaysLog || n <= 5 || ms >= 8 {
             let d = detail()
             log(String(format: "%@ #%d took %.1f ms", name, n, ms) + (d.isEmpty ? "" : " · " + d))
         }
@@ -161,10 +198,21 @@ final class DiagLog: @unchecked Sendable {
             if ping.wait(timeout: .now() + 0.5) == .timedOut {
                 log("⚠️ MAIN THREAD BLOCKED ≥0.5 s · last step: \(currentMark()) · \(rateLine(since: sent))")
                 var waited = 0.5
-                while ping.wait(timeout: .now() + 1) == .timedOut {
-                    waited += 1
-                    log(String(format: "⚠️ main still blocked %.1f s · last step: %@ · %@ · mem %d MB",
-                               waited, currentMark(), rateLine(since: Date().addingTimeInterval(-1)), Self.availableMB()))
+                var nextWait: TimeInterval = 0.5
+                var capturedAt1s = false
+                while ping.wait(timeout: .now() + nextWait) == .timedOut {
+                    waited += nextWait
+                    nextWait = 1.0
+                    let shouldCapture = !capturedAt1s || Int(waited.rounded()) % 3 == 0
+                    if shouldCapture {
+                        capturedAt1s = true
+                        let stack = captureMainThreadStack()
+                        log(String(format: "⚠️ main blocked %.1f s · last step: %@ · %@ · mem %d MB\n%@",
+                                   waited, currentMark(), rateLine(since: Date().addingTimeInterval(-1)), Self.availableMB(), stack))
+                    } else {
+                        log(String(format: "⚠️ main still blocked %.1f s · last step: %@ · %@ · mem %d MB",
+                                   waited, currentMark(), rateLine(since: Date().addingTimeInterval(-1)), Self.availableMB()))
+                    }
                 }
                 log(String(format: "main resumed after %.2f s · last step: %@", Date().timeIntervalSince(sent), currentMark()))
                 lastRates = Date()
@@ -180,6 +228,109 @@ final class DiagLog: @unchecked Sendable {
     private func currentMark() -> String {
         lock.lock(); defer { lock.unlock() }
         return lastMark
+    }
+
+    // MARK: Main-thread call stack capture
+
+    private func installStackCaptureLocked() {
+        guard !stackCaptureInstalled else { return }
+        stackCaptureInstalled = true
+        var fds = [Int32](repeating: -1, count: 2)
+        guard Darwin.pipe(&fds) == 0 else { return }
+        diagReadFd = fds[0]
+        diagWriteFd = fds[1]
+        var action = sigaction()
+        action.__sigaction_u.__sa_handler = diagSignalHandler
+        sigemptyset(&action.sa_mask)
+        action.sa_flags = SA_RESTART
+        sigaction(SIGUSR2, &action, nil)
+    }
+
+    private func captureMainThreadStack() -> String {
+        lock.lock()
+        let target = mainThread
+        let readFd = diagReadFd
+        let writeFd = diagWriteFd
+        lock.unlock()
+
+        guard let target, readFd >= 0, writeFd >= 0 else {
+            return "main thread call stack unavailable (not armed)"
+        }
+
+        // Drain any stale wakeup bytes without blocking before signaling.
+        var drain: UInt8 = 0
+        var drainPfd = pollfd(fd: readFd, events: Int16(POLLIN), revents: 0)
+        while Darwin.poll(&drainPfd, 1, 0) > 0, (drainPfd.revents & Int16(POLLIN)) != 0 {
+            if Darwin.read(readFd, &drain, 1) <= 0 { break }
+            drainPfd.revents = 0
+        }
+
+        diagStackCount = 0
+        guard pthread_kill(target, SIGUSR2) == 0 else {
+            return "main thread call stack unavailable (pthread_kill failed)"
+        }
+
+        var pfd = pollfd(fd: readFd, events: Int16(POLLIN), revents: 0)
+        let ready = Darwin.poll(&pfd, 1, 150)
+        guard ready > 0, (pfd.revents & Int16(POLLIN)) != 0 else {
+            return "main thread call stack unavailable (signal timed out)"
+        }
+        _ = Darwin.read(readFd, &drain, 1)
+
+        let count = Int(min(max(diagStackCount, 0), diagStackCapacity))
+        guard count > 0 else { return "main thread call stack empty" }
+
+        var rawFrames: [UnsafeMutableRawPointer?] = []
+        rawFrames.reserveCapacity(count)
+        for i in 0..<count { rawFrames.append(diagStackFrames[i]) }
+
+        // Skip the signal handler + _sigtramp wrapper frames when present so the top line is the interrupted code.
+        var startIndex = 0
+        for (i, addr) in rawFrames.enumerated() {
+            guard let addr else { continue }
+            var info = Dl_info()
+            if dladdr(addr, &info) != 0, let sname = info.dli_sname {
+                let sym = String(cString: sname)
+                if sym == "_sigtramp" || sym.contains("sigtramp") {
+                    startIndex = min(i + 1, count - 1)
+                    break
+                }
+            }
+        }
+
+        var lines = ["main thread call stack (\(count - startIndex) frames):"]
+        for (idx, addr) in rawFrames[startIndex..<count].enumerated() {
+            lines.append(Self.formatFrame(index: idx, addr: addr))
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private static func formatFrame(index: Int, addr: UnsafeMutableRawPointer?) -> String {
+        guard let addr else { return "  #\(index) <null>" }
+        let pc = UInt(bitPattern: addr)
+        var info = Dl_info()
+        guard dladdr(addr, &info) != 0 else {
+            return "  #\(index) 0x\(String(pc, radix: 16))"
+        }
+        let image = info.dli_fname.map { URL(fileURLWithPath: String(cString: $0)).lastPathComponent } ?? "?"
+        let baseAddr = UInt(bitPattern: info.dli_fbase)
+        let imgOffset = pc >= baseAddr ? pc - baseAddr : 0
+        let offsetHex = String(imgOffset, radix: 16)
+        if let sname = info.dli_sname {
+            let name = demangle(sname)
+            let symAddr = UInt(bitPattern: info.dli_saddr)
+            let symOffset = pc >= symAddr ? pc - symAddr : 0
+            return "  #\(index) \(image) \(name) + \(symOffset) (0x\(offsetHex))"
+        }
+        return "  #\(index) \(image) 0x\(offsetHex)"
+    }
+
+    private static func demangle(_ cname: UnsafePointer<CChar>) -> String {
+        let raw = String(cString: cname)
+        guard raw.hasPrefix("$s") || raw.hasPrefix("$S") || raw.hasPrefix("_T") else { return raw }
+        guard let demangled = diagSwiftDemangle(cname, Int(strlen(cname)), nil, nil, 0) else { return raw }
+        defer { free(demangled) }
+        return String(cString: demangled)
     }
 
     /// Counter increases since the last report, busiest first.

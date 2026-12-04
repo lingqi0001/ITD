@@ -84,12 +84,13 @@ struct HomeWidgetGallerySheet: View {
 
     var body: some View {
         let _ = DiagLog.shared.count("Gallery.body")
+        let _ = DiagLog.shared.mark("HomeWidgetGallerySheet.body")
         let cellW = cellWidth
-        let countdowns = countdownEntries
-        let schedule = scheduleEntries
+        let countdowns = DiagLog.shared.measure("Gallery.countdownEntries") { countdownEntries }
+        let schedule = DiagLog.shared.measure("Gallery.scheduleEntries") { scheduleEntries }
         let events = upcoming.filter { matches($0.event.title) }
-        let timers = timerEntries
-        let intervals = intervalEntries
+        let timers = DiagLog.shared.measure("Gallery.timerEntries") { timerEntries }
+        let intervals = DiagLog.shared.measure("Gallery.intervalEntries") { intervalEntries }
 
         NavigationStack {
             // A plain scroll view with lazy sections instead of a List: no self-sizing collection-view cells
@@ -138,12 +139,14 @@ struct HomeWidgetGallerySheet: View {
                 .padding(.bottom, 24)
             }
             .background(Color(uiColor: .systemGroupedBackground))
-            .onAppear { DiagLog.shared.log("gallery appeared · \(countdowns.count) countdowns, \(schedule.count) schedule, \(timers.count) timers, \(intervals.count) intervals · cell \(Int(cellW))") }
+            .onAppear { DiagLog.shared.log("HomeWidgetGallerySheet.onAppear · \(countdowns.count) countdowns, \(schedule.count) schedule, \(timers.count) timers, \(intervals.count) intervals · cell \(Int(cellW))") }
+            .onDisappear { DiagLog.shared.log("HomeWidgetGallerySheet.onDisappear") }
             .navigationTitle("Add Widget")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button {
+                        DiagLog.shared.log("HomeWidgetGallerySheet.closeTapped")
                         dismiss()
                     } label: {
                         Label("Close", systemImage: "xmark")
@@ -157,11 +160,13 @@ struct HomeWidgetGallerySheet: View {
         .task {
             let snapshot = data
             let now = Date()
-            DiagLog.shared.log("gallery events: computing in background from \(snapshot.events.count) events")
+            DiagLog.shared.log("HomeWidgetGallerySheet.task start · events=\(snapshot.events.count)")
             let result = await Task.detached(priority: .userInitiated) {
-                DiagLog.shared.measure("galleryEvents (background)") { galleryEvents(snapshot, now: now) }
+                DiagLog.shared.measure("galleryEvents (background)", "events=\(snapshot.events.count)", alwaysLog: true) {
+                    galleryEvents(snapshot, now: now)
+                }
             }.value
-            DiagLog.shared.log("gallery events: \(result.count) upcoming rows ready")
+            DiagLog.shared.log("HomeWidgetGallerySheet.task done · upcoming=\(result.count)")
             upcoming = result
         }
         .alert(
@@ -172,8 +177,12 @@ struct HomeWidgetGallerySheet: View {
             ),
             presenting: confirmEvent
         ) { event in
-            Button("Cancel", role: .cancel) { confirmEvent = nil }
+            Button("Cancel", role: .cancel) {
+                DiagLog.shared.log("HomeWidgetGallerySheet.importEvent.cancel eventId=\(event.id)")
+                confirmEvent = nil
+            }
             Button("Import and Add") {
+                DiagLog.shared.log("HomeWidgetGallerySheet.importEvent.confirm eventId=\(event.id)")
                 confirmEvent = nil
                 onAddEvent(event.id)
                 dismiss()
@@ -272,6 +281,7 @@ struct HomeWidgetGallerySheet: View {
 
     private func add(_ id: String) {
         guard !isAdded(id) else { return }
+        DiagLog.shared.log("HomeWidgetGallerySheet.add id=\(id)")
         onAdd(id)
         dismiss()
     }
@@ -290,6 +300,7 @@ private struct GalleryPreviewCard: View {
 
     var body: some View {
         let _ = DiagLog.shared.count("Gallery.previewCard")
+        let _ = DiagLog.shared.mark("GalleryPreviewCard.body(\(id))")
         let size = HomeWidgetKind.of(id)?.defaultSize ?? .default
         let full = CGSize(
             width: cellW * CGFloat(size.w) + GalleryMetrics.gap * CGFloat(size.w - 1),

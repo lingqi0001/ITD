@@ -134,19 +134,27 @@ final class HomeAdjustModel: ObservableObject {
 
     func begin(ids: [String], sizes cardSizes: [String: HomeCardSize], anchors cardAnchors: [String: HomeGridCell], hidden hiddenIds: [String]) {
         sizes = cardSizes
-        let cells = layoutHomeCards(ids, size: { cardSizes[$0] ?? homeCardDefaultSize($0) }, anchors: cardAnchors)
+        let cells = DiagLog.shared.measure("HomeAdjust.begin.layoutHomeCards", "ids=\(ids.count)", alwaysLog: true) {
+            layoutHomeCards(ids, size: { cardSizes[$0] ?? homeCardDefaultSize($0) }, anchors: cardAnchors)
+        }
         anchors = cells
         order = rowMajor(cells)
         hidden = hiddenIds
         initialOrder = order; initialSizes = cardSizes; initialAnchors = cells; initialHidden = hiddenIds
         dragId = nil; menuId = nil; dragTranslationBaseline = .zero; dragTranslation = .zero
         active = true
+        DiagLog.shared.log("HomeAdjust.begin order=\(order.count) hidden=\(hidden.count)")
     }
 
-    func end() { active = false; dragId = nil; menuId = nil; dragTranslationBaseline = .zero; dragTranslation = .zero }
+    func end() {
+        DiagLog.shared.log("HomeAdjust.end wasActive=\(active) dirty=\(dirty)")
+        active = false; dragId = nil; menuId = nil; dragTranslationBaseline = .zero; dragTranslation = .zero
+    }
 
     private func resolve(_ base: [String: HomeGridCell], first: String?) {
-        let cells = layoutHomeCards(order, size: size, anchors: base, first: first)
+        let cells = DiagLog.shared.measure("HomeAdjust.resolve.layoutHomeCards", "first=\(first ?? "nil")", alwaysLog: true) {
+            layoutHomeCards(order, size: size, anchors: base, first: first)
+        }
         anchors = cells
         let next = rowMajor(cells)
         if next != order { order = next }
@@ -154,23 +162,31 @@ final class HomeAdjustModel: ObservableObject {
 
     /// Resize in place: the card keeps its cell and pushes whatever it now overlaps.
     func resize(_ id: String, to newSize: HomeCardSize) {
-        guard size(id) != newSize else { return }
+        let oldSize = size(id)
+        guard oldSize != newSize else { return }
+        let oldOrder = order
+        let oldAnchors = anchors
         sizes[id] = newSize
         resolve(anchors, first: id)
+        let rows = order.map { (anchors[$0]?.row ?? 0) + size($0).h }.max() ?? 0
+        DiagLog.shared.log("HomeAdjust.resize id=\(id) \(oldSize.key)->\(newSize.key) rows=\(rows) orderChanged=\(order != oldOrder) anchorsChanged=\(anchors != oldAnchors)")
     }
 
     func moveToMyLists(_ id: String) {
+        DiagLog.shared.log("HomeAdjust.moveToMyLists id=\(id)")
         order.removeAll { $0 == id }
         anchors[id] = nil
         resolve(anchors, first: nil)
     }
 
     func hide(_ id: String) {
+        DiagLog.shared.log("HomeAdjust.hide id=\(id)")
         moveToMyLists(id)
         if !hidden.contains(id) { hidden.append(id) }
     }
 
     func restore(_ id: String) {
+        DiagLog.shared.log("HomeAdjust.restore id=\(id)")
         hidden.removeAll { $0 == id }
         guard !order.contains(id) else { return }
         order.append(id)
@@ -179,13 +195,18 @@ final class HomeAdjustModel: ObservableObject {
 
     /// Adds a widget at the end of the grid with its default size (no-op if it is already there).
     func addWidget(_ id: String) {
-        guard !order.contains(id) else { return }
+        guard !order.contains(id) else {
+            DiagLog.shared.log("HomeAdjust.addWidget skipped alreadyPresent id=\(id)")
+            return
+        }
         if sizes[id] == nil { sizes[id] = homeCardDefaultSize(id) }
         order.append(id)
         resolve(anchors, first: nil)
+        DiagLog.shared.log("HomeAdjust.addWidget id=\(id) size=\(size(id).key)")
     }
 
     func startDrag(_ id: String, origin: CGPoint, baseline: CGSize = .zero) {
+        DiagLog.shared.log("HomeAdjust.startDrag id=\(id) origin=(\(Int(origin.x)),\(Int(origin.y)))")
         dragBase = anchors
         dragOrigin = origin
         dragTranslationBaseline = baseline
@@ -209,10 +230,17 @@ final class HomeAdjustModel: ObservableObject {
         var base = dragBase
         base[id] = cell
         resolve(base, first: id)
-        return anchors != before
+        let moved = anchors != before
+        if moved {
+            DiagLog.shared.log("HomeAdjust.dragTo id=\(id) cell=(\(cell.col),\(cell.row))")
+        }
+        return moved
     }
 
-    func endDrag() { dragId = nil; dragBase = [:]; dragTranslationBaseline = .zero; dragTranslation = .zero }
+    func endDrag() {
+        DiagLog.shared.log("HomeAdjust.endDrag id=\(dragId ?? "nil")")
+        dragId = nil; dragBase = [:]; dragTranslationBaseline = .zero; dragTranslation = .zero
+    }
 }
 
 /// Corner control on an adjusting card: native Liquid Glass on iOS 26, a material circle before.

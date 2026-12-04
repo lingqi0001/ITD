@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Root screen: smart list grid, "My Lists", search, and the bottom New Reminder / Add List bar.
 struct HomeView: View {
@@ -233,6 +234,7 @@ struct HomeView: View {
                     cellWidth: max(40, (gridWidth - 24) / 4),
                     onAdd: { addWidget($0) },
                     onAddEvent: { eventId in
+                        DiagLog.shared.log("HomeView.sheet.onAddEvent eventId=\(eventId)")
                         countdownStore?.pinEvent(eventId)
                         addWidget(homeEventCountdownWidgetId(eventId))
                     }
@@ -369,10 +371,17 @@ struct HomeView: View {
     // MARK: Adjust mode (long-press a card): Cancel / Done, corner buttons, drag to move, handle to resize.
 
     private func beginAdjust() {
+        if !DiagLog.shared.isActive {
+            DiagLog.shared.begin("Adjust Home Cards", seconds: 180)
+        } else {
+            DiagLog.shared.extend(60)
+        }
         adjust.begin(ids: committedGridIds, sizes: cardSizes, anchors: cardAnchors, hidden: hiddenSmartIds)
+        DiagLog.shared.log("adjust.begin cards=\(adjust.order.count)")
     }
 
     private func commitAdjust() {
+        DiagLog.shared.log("HomeView.commitAdjust cards=\(adjust.order.count) dirty=\(adjust.dirty)")
         widgetsRaw = HomeWidgetStore.encode(adjust.order.filter(isHomeWidgetId))
         let order = adjust.order.filter { id in
             !isHomeWidgetId(id) && (SmartListKind(rawValue: id) != nil || store.list(id: String(id.dropFirst(7))) != nil)
@@ -395,6 +404,7 @@ struct HomeView: View {
     }
 
     private func cancelAdjust() {
+        DiagLog.shared.log("HomeView.cancelAdjust dirty=\(adjust.dirty)")
         if adjust.dirty { showDiscardAdjust = true } else { withAnimation(Self.cardSpring) { adjust.end() } }
     }
 
@@ -409,7 +419,9 @@ struct HomeView: View {
         let ids = gridIds
         let spacing: CGFloat = 8, rowH: CGFloat = 80
         let unit = max(0, (gridWidth - spacing * 3) / 4)
-        let cells = layoutHomeCards(ids, size: gridSize, anchors: adjust.active ? adjust.anchors : cardAnchors)
+        let cells = DiagLog.shared.measure("HomeView.layoutHomeCards", "ids=\(ids.count)") {
+            layoutHomeCards(ids, size: gridSize, anchors: adjust.active ? adjust.anchors : cardAnchors)
+        }
         let rows = ids.map { (cells[$0]?.row ?? 0) + gridSize($0).h }.max() ?? 0
         let height = rows == 0 ? 0 : CGFloat(rows) * rowH + CGFloat(rows - 1) * spacing
         return HomeWidgetDataProvider(addedIds: Set(ids), shared: widgetDataBuilder) { VStack(alignment: .leading, spacing: 14) {
@@ -488,33 +500,27 @@ struct HomeView: View {
         // face is laid out at the in-between size on every frame, growing from its top-left corner. The face's
         // own changes (a size switching it to another layout) apply at once, so nothing cross-fades.
         return homeCardFace(id, size: size)
-            .transaction { $0.animation = nil }
+            .transaction {
+                $0.animation = nil
+                $0.disablesAnimations = true
+            }
             .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
             .modifier(HomeCardAnimatedFrame(width: frame.width, height: frame.height))
             .clipShape(shape)
             .modifier(HomeWidgetZoomSource(key: homeWidgetZoomKey(id), namespace: widgetZoom))
             .contentShape(shape)
-            // UIKit touch surface (port of Android's per-card pointer loop): tap opens, any early movement is a
-            // scroll, holding still lifts the card for dragging. Below the corner controls, and it ignores their
-            // corners while adjusting, so the resize handle never long-presses or drags the card.
             .overlay {
                 HomeCardTouchSurface(
-                    holdDuration: adjust.active ? 0.28 : 0.4,  // Android: 280 ms adjusting, long-press timeout otherwise
-                    excludesCorners: adjust.active,
+                    cardId: id,
+                    isEditing: adjust.active,
+                    allowsEditingGestures: adjust.active && !holdEnteringAdjust && adjust.dragId == nil && !resizing,
+                    previewCornerRadius: isPixel ? 0 : 16,
+                    makeMenu: { cardNativeMenu(id) },
                     onTap: { if !adjust.active { openCard(id) } },
                     onHold: { cardHold(id) },
                     onDrag: { cardDrag(id, translation: $0, frame: frame, unit: unit, rowH: rowH, spacing: spacing, rows: rows) },
-                    onEnd: { _ in cardRelease(id) }
+                    onEnd: { cardRelease(id) }
                 )
-            }
-            // Apple's native context menu while adjusting: the system lifts the card itself (no second layer) and
-            // shows the menu outside it, with Card Size as a submenu. Empty (so no menu) outside adjust mode, for
-            // the hold that only entered adjust mode, and while a card is dragged.
-            .contentShape(.contextMenuPreview, shape)
-            .contextMenu {
-                if adjust.active && !holdEnteringAdjust && adjust.dragId == nil && !resizing {
-                    cardNativeMenuItems(id)
-                }
             }
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { if !adjust.active { openCard(id) } }
@@ -540,6 +546,7 @@ struct HomeView: View {
     /// Hold fired (finger still for the hold time): lift the card; from normal mode this enters adjust mode and
     /// the same touch can go on to drag (Android parity).
     private func cardHold(_ id: String) {
+        DiagLog.shared.log("HomeView.cardHold id=\(id) adjustActive=\(adjust.active)")
         if settlingCardId == id {
             settlingToken += 1
             settlingCardId = nil
@@ -558,6 +565,7 @@ struct HomeView: View {
         guard pressedCardId == id, adjust.active else { return }
         if adjust.dragId != id {
             guard hypot(t.width, t.height) > 6 else { return }
+            DiagLog.shared.log("HomeView.cardDrag.begin id=\(id) t=(\(Int(t.width)),\(Int(t.height)))")
             settlingToken += 1
             settlingCardId = nil
             adjust.startDrag(id, origin: frame.origin, baseline: t)
@@ -576,7 +584,9 @@ struct HomeView: View {
 
     /// Finger lifted or the touch was cancelled (always called once after a hold): drop the card into its cell.
     private func cardRelease(_ id: String) {
-        if adjust.dragId == id {
+        let wasDragging = adjust.dragId == id
+        DiagLog.shared.log("HomeView.cardRelease id=\(id) wasDragging=\(wasDragging)")
+        if wasDragging {
             settlingCardId = id
             settlingToken += 1
             let token = settlingToken
@@ -602,15 +612,18 @@ struct HomeView: View {
             HStack(spacing: btnGap) {
                 if isHomeWidgetId(id) {
                     cornerButton("minus", "Remove Widget", size: btnSize, fontSize: btnFont) {
+                        DiagLog.shared.log("HomeView.cornerButton.removeWidget id=\(id)")
                         withAnimation(Self.cardSpring) { adjust.moveToMyLists(id) }
                     }
                 } else {
                     cornerButton("pin.slash.fill", "Unpin", size: btnSize, fontSize: btnFont) {
+                        DiagLog.shared.log("HomeView.cornerButton.unpin id=\(id)")
                         withAnimation(Self.cardSpring) { adjust.moveToMyLists(id) }
                     }
                 }
                 if SmartListKind(rawValue: id) != nil {
                     cornerButton("eye.slash", "Hide", size: btnSize, fontSize: btnFont) {
+                        DiagLog.shared.log("HomeView.cornerButton.hide id=\(id)")
                         withAnimation(Self.cardSpring) { adjust.hide(id) }
                     }
                 }
@@ -623,53 +636,49 @@ struct HomeView: View {
         .padding(4)
     }
 
-    /// Items of the native card menu: Card Size (a submenu with the current size checked), then remove / move to
-    /// My Lists, hide (smart lists) or list info / delete (pinned lists).
-    @ViewBuilder
-    private func cardNativeMenuItems(_ id: String) -> some View {
-        Picker(selection: Binding(get: { adjust.size(id) }, set: { size in
-            withAnimation(Self.cardSpring) { adjust.resize(id, to: size) }
-        })) {
-            ForEach(homeCardSupportedSizes(id)) { option in
-                (Text(verbatim: "\(option.label)  ") + Text(option.name)).tag(option)
-            }
-        } label: {
-            Label("Card Size", systemImage: "square.grid.2x2")
+    private func cardNativeMenu(_ id: String) -> UIMenu {
+        DiagLog.shared.log("HomeView.cardNativeMenu id=\(id) size=\(adjust.size(id).key)")
+        func localized(_ resource: LocalizedStringResource) -> String {
+            var resource = resource
+            resource.locale = locale
+            return String(localized: resource)
         }
-        .pickerStyle(.menu)
 
-        if isHomeWidgetId(id) {
-            Button(role: .destructive) {
-                withAnimation(Self.cardSpring) { adjust.moveToMyLists(id) }
-            } label: {
-                Label("Remove Widget", systemImage: "minus.circle")
-            }
-        } else {
-            Button {
-                withAnimation(Self.cardSpring) { adjust.moveToMyLists(id) }
-            } label: {
-                Label("Move to My Lists", systemImage: "pin.slash")
+        let sizeActions = homeCardSupportedSizes(id).map { size in
+            UIAction(title: "\(size.label)  \(localized(size.name))", state: adjust.size(id) == size ? .on : .off) { _ in
+                DiagLog.shared.log("HomeView.menu.resize id=\(id) -> \(size.key)")
+                withAnimation(Self.cardSpring) { adjust.resize(id, to: size) }
             }
         }
+        let isWidget = isHomeWidgetId(id)
+        var items: [UIMenuElement] = [
+            UIMenu(title: localized("Card Size"), image: UIImage(systemName: "square.grid.2x2"), children: sizeActions),
+            UIAction(
+                title: isWidget ? localized("Remove Widget") : localized("Move to My Lists"),
+                image: UIImage(systemName: isWidget ? "minus.circle" : "pin.slash"),
+                attributes: isWidget ? .destructive : []
+            ) { _ in
+                DiagLog.shared.log("HomeView.menu.moveToMyLists id=\(id)")
+                withAnimation(Self.cardSpring) { adjust.moveToMyLists(id) }
+            }
+        ]
 
         if SmartListKind(rawValue: id) != nil {
-            Button {
+            items.append(UIAction(title: localized("Hide"), image: UIImage(systemName: "eye.slash")) { _ in
+                DiagLog.shared.log("HomeView.menu.hide id=\(id)")
                 withAnimation(Self.cardSpring) { adjust.hide(id) }
-            } label: {
-                Label("Hide", systemImage: "eye.slash")
-            }
+            })
         } else if id.hasPrefix("pinned:"), let list = store.list(id: String(id.dropFirst(7))) {
-            Button {
+            items.append(UIAction(title: localized("Show List Info"), image: UIImage(systemName: "info.circle")) { _ in
+                DiagLog.shared.log("HomeView.menu.showInfo id=\(id)")
                 sheet = list.isSmartList ? .smartListEditor(list.id) : .listInfo(list.id)
-            } label: {
-                Label("Show List Info", systemImage: "info.circle")
-            }
-            Button(role: .destructive) {
+            })
+            items.append(UIAction(title: localized("Delete List"), image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
+                DiagLog.shared.log("HomeView.menu.deleteList id=\(id)")
                 pendingDelete = list
-            } label: {
-                Label("Delete List", systemImage: "trash")
-            }
+            })
         }
+        return UIMenu(children: items)
     }
 
     private func cornerButton(_ symbol: String, _ label: LocalizedStringKey, size: CGFloat = 24, fontSize: CGFloat = 13, action: @escaping () -> Void) -> some View {
@@ -706,7 +715,14 @@ struct HomeView: View {
                         // Every new press starts from the card's current size (never a size left by an earlier,
                         // cancelled press), and locks the page scroll at touch-down.
                         if resizeStart == nil || resizeOrigin != value.startLocation {
-                            resizeStart = adjust.size(id)
+                            if !DiagLog.shared.isActive {
+                                DiagLog.shared.begin("Resize Home Card", seconds: 180)
+                            } else {
+                                DiagLog.shared.extend(60)
+                            }
+                            let cur = adjust.size(id)
+                            DiagLog.shared.log("resize.start id=\(id) size=\(cur.key) origin=(\(Int(value.startLocation.x)),\(Int(value.startLocation.y))) prevStart=\(resizeStart?.key ?? "nil")")
+                            resizeStart = cur
                             resizeOrigin = value.startLocation
                             resizing = true
                         }
@@ -717,16 +733,23 @@ struct HomeView: View {
                         func distance(_ s: HomeCardSize) -> CGFloat { abs(CGFloat(s.w) - fw) + abs(CGFloat(s.h) - fh) }
                         guard let best = homeCardSupportedSizes(id).min(by: { distance($0) < distance($1) }) else { return }
                         if best != adjust.size(id) {
+                            DiagLog.shared.log("resize.step id=\(id) \(adjust.size(id).key)->\(best.key) t=(\(Int(t.width)),\(Int(t.height)))")
                             withAnimation(Self.cardSpring) { adjust.resize(id, to: best) }
                             HomeHaptics.tick()
                         }
                     }
-                    .onEnded { _ in endResize() }
+                    .onEnded { _ in
+                        DiagLog.shared.log("resize.onEnded id=\(id) size=\(adjust.size(id).key)")
+                        endResize()
+                    }
             )
             .accessibilityLabel(Text("Resize"))
     }
 
     private func endResize() {
+        if resizing || resizeStart != nil {
+            DiagLog.shared.log("resize.endResize wasResizing=\(resizing) start=\(resizeStart?.key ?? "nil")")
+        }
         resizeStart = nil
         resizeOrigin = nil
         resizing = false
@@ -754,6 +777,7 @@ struct HomeView: View {
 
     /// Puts a widget on the grid: into the draft while adjusting, otherwise saved right away.
     private func addWidget(_ id: String) {
+        DiagLog.shared.log("HomeView.addWidget id=\(id) adjustActive=\(adjust.active)")
         guard HomeWidgetKind.of(id) != nil else { return }
         if adjust.active {
             withAnimation(Self.cardSpring) { adjust.addWidget(id) }
@@ -912,7 +936,10 @@ struct HomeView: View {
         .scrollBounceBehavior(.always, axes: .vertical)
         .scrollDisabled(adjust.dragId != nil || resizing || cardHeld)
         // A cancelled resize touch (no onEnded) still clears the resize state and the scroll lock.
-        .onChange(of: resizeTouching) { _, touching in if !touching { endResize() } }
+        .onChange(of: resizeTouching) { _, touching in
+            DiagLog.shared.log("resize.touching=\(touching) resizing=\(resizing) start=\(resizeStart?.key ?? "nil")")
+            if !touching { endResize() }
+        }
         .onChange(of: adjust.active) { _, active in
             guard !active else { return }
             cardHeld = false

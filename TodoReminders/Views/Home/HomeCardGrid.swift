@@ -23,7 +23,7 @@ struct HomeCardSize: Hashable, Identifiable {
         self.init(w: parts[0], h: parts[1])
     }
 
-    var name: LocalizedStringKey {
+    var name: LocalizedStringResource {
         switch key {
         case "1x1": "Small"
         case "2x1": "Medium"
@@ -33,20 +33,6 @@ struct HomeCardSize: Hashable, Identifiable {
         case "2x2": "Large"
         case "3x2": "Wide Large"
         default: "Extra Large"
-        }
-    }
-
-    /// `name` as a plain string (UIKit menus).
-    var localizedName: String {
-        switch key {
-        case "1x1": String(localized: "Small")
-        case "2x1": String(localized: "Medium")
-        case "3x1": String(localized: "Wide")
-        case "4x1": String(localized: "Banner")
-        case "1x2": String(localized: "Tall")
-        case "2x2": String(localized: "Large")
-        case "3x2": String(localized: "Wide Large")
-        default: String(localized: "Extra Large")
         }
     }
 }
@@ -64,6 +50,7 @@ struct HomeCardAnimatedFrame: ViewModifier, Animatable {
     }
 
     func body(content: Content) -> some View {
+        let _ = DiagLog.shared.count("HomeCardAnimatedFrame.body")
         content.frame(width: max(width, 0), height: max(height, 0), alignment: .topLeading)
     }
 }
@@ -195,6 +182,139 @@ struct HomeCardGridLayout: Layout {
     }
 }
 
+/// Single-tree layout for `HomeCardBody` so resizing across footprints repositions the icon, count, title and
+/// previews in place without switching `if / else` branches (which triggered SwiftUI cross-fades).
+private struct HomeCardBodyLayout: Layout {
+    var size: HomeCardSize
+    var hasCount: Bool
+    var hasPreviews: Bool
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: proposal.width ?? 160, height: proposal.height ?? 56)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let _ = DiagLog.shared.count("HomeCardBodyLayout.place")
+        guard subviews.count == 5 else { return }
+        let icon = subviews[0]
+        let count = subviews[1]
+        let title = subviews[2]
+        let inlinePreview = subviews[3]
+        let blockPreviews = subviews[4]
+
+        let iconSize = icon.sizeThatFits(.unspecified)
+        icon.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(iconSize))
+
+        let countSize = hasCount ? count.sizeThatFits(.unspecified) : .zero
+        if hasCount {
+            if size.w == 1 {
+                count.place(
+                    at: CGPoint(x: bounds.maxX, y: bounds.maxY),
+                    anchor: .bottomTrailing,
+                    proposal: ProposedViewSize(width: min(countSize.width, max(0, bounds.width)), height: countSize.height)
+                )
+            } else {
+                let maxCountW = max(0, bounds.width - iconSize.width - 4)
+                count.place(
+                    at: CGPoint(x: bounds.maxX, y: bounds.minY),
+                    anchor: .topTrailing,
+                    proposal: ProposedViewSize(width: min(countSize.width, maxCountW), height: countSize.height)
+                )
+            }
+        } else {
+            count.place(at: bounds.origin, anchor: .topLeading, proposal: .zero)
+        }
+
+        if size.w == 1 {
+            if size.h == 2 || !hasCount {
+                let titleMaxY = bounds.maxY - (hasCount ? countSize.height + 2 : 0)
+                let titleSize = title.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+                title.place(
+                    at: CGPoint(x: bounds.minX, y: titleMaxY),
+                    anchor: .bottomLeading,
+                    proposal: ProposedViewSize(width: bounds.width, height: titleSize.height)
+                )
+            } else {
+                title.place(at: bounds.origin, anchor: .topLeading, proposal: .zero)
+            }
+            inlinePreview.place(at: bounds.origin, anchor: .topLeading, proposal: .zero)
+            blockPreviews.place(at: bounds.origin, anchor: .topLeading, proposal: .zero)
+        } else if size.h == 1 && size.w == 4 && hasPreviews {
+            let gap: CGFloat = 12
+            let countReserve = hasCount ? countSize.width + gap : 0
+            let colW = max(0, (bounds.width - countReserve - gap) / 2)
+            let titleSize = title.sizeThatFits(ProposedViewSize(width: colW, height: nil))
+            title.place(
+                at: CGPoint(x: bounds.minX, y: bounds.maxY),
+                anchor: .bottomLeading,
+                proposal: ProposedViewSize(width: colW, height: titleSize.height)
+            )
+            inlinePreview.place(at: bounds.origin, anchor: .topLeading, proposal: .zero)
+            blockPreviews.place(
+                at: CGPoint(x: bounds.minX + colW + gap, y: bounds.midY),
+                anchor: .leading,
+                proposal: ProposedViewSize(width: colW, height: bounds.height)
+            )
+        } else if size.h == 1 {
+            let titleSize = title.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+            let titleW = min(titleSize.width, max(0, bounds.width))
+            if size.w >= 3 && hasPreviews {
+                let titleDims = title.dimensions(in: ProposedViewSize(width: titleW, height: titleSize.height))
+                let inlineMaxW = max(0, bounds.width - titleW - 10)
+                let inlineSize = inlinePreview.sizeThatFits(ProposedViewSize(width: inlineMaxW, height: nil))
+                let inlineW = min(inlineSize.width, inlineMaxW)
+                let inlineDims = inlinePreview.dimensions(in: ProposedViewSize(width: inlineW, height: inlineSize.height))
+                let baselineY = bounds.maxY - max(
+                    titleSize.height - titleDims[.lastTextBaseline],
+                    inlineSize.height - inlineDims[.lastTextBaseline]
+                )
+                title.place(
+                    at: CGPoint(x: bounds.minX, y: baselineY - titleDims[.lastTextBaseline]),
+                    anchor: .topLeading,
+                    proposal: ProposedViewSize(width: titleW, height: titleSize.height)
+                )
+                inlinePreview.place(
+                    at: CGPoint(x: bounds.minX + titleW + 10, y: baselineY - inlineDims[.lastTextBaseline]),
+                    anchor: .topLeading,
+                    proposal: ProposedViewSize(width: inlineW, height: inlineSize.height)
+                )
+            } else {
+                title.place(
+                    at: CGPoint(x: bounds.minX, y: bounds.maxY),
+                    anchor: .bottomLeading,
+                    proposal: ProposedViewSize(width: titleW, height: titleSize.height)
+                )
+                inlinePreview.place(at: bounds.origin, anchor: .topLeading, proposal: .zero)
+            }
+            blockPreviews.place(at: bounds.origin, anchor: .topLeading, proposal: .zero)
+        } else {
+            if hasPreviews {
+                let previewsSize = blockPreviews.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+                let titleSize = title.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+                blockPreviews.place(
+                    at: CGPoint(x: bounds.minX, y: bounds.maxY),
+                    anchor: .bottomLeading,
+                    proposal: ProposedViewSize(width: bounds.width, height: previewsSize.height)
+                )
+                title.place(
+                    at: CGPoint(x: bounds.minX, y: bounds.maxY - previewsSize.height - 4),
+                    anchor: .bottomLeading,
+                    proposal: ProposedViewSize(width: bounds.width, height: titleSize.height)
+                )
+            } else {
+                let titleSize = title.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+                title.place(
+                    at: CGPoint(x: bounds.minX, y: bounds.maxY),
+                    anchor: .bottomLeading,
+                    proposal: ProposedViewSize(width: bounds.width, height: titleSize.height)
+                )
+                blockPreviews.place(at: bounds.origin, anchor: .topLeading, proposal: .zero)
+            }
+            inlinePreview.place(at: bounds.origin, anchor: .topLeading, proposal: .zero)
+        }
+    }
+}
+
 /// Card body shared by smart list and pinned list cards; the layout follows the footprint.
 struct HomeCardBody<Icon: View>: View {
     let title: Text
@@ -203,74 +323,40 @@ struct HomeCardBody<Icon: View>: View {
     let previews: [HomeCardPreview]
     @ViewBuilder let icon: () -> Icon
 
+    private var showsTitle: Bool { size.w > 1 || size.h == 2 || count == nil }
+    private var showsInlinePreview: Bool { size.h == 1 && size.w == 3 && !previews.isEmpty }
+    private var showsBlockPreviews: Bool { ((size.h == 1 && size.w == 4) || size.h == 2) && !previews.isEmpty }
+
+    private var titleFontSize: CGFloat {
+        size.w == 1 ? (size.h == 2 ? 13 : (count == nil ? 16 : 12)) : 16
+    }
+
     var body: some View {
-        Group {
-            if size.w == 1 {
-                // Glyph top-left, count bottom-right (Android parity); 1×2 adds the title above the count.
-                VStack(alignment: .leading, spacing: 2) {
-                    icon()
-                    Spacer(minLength: 0)
-                    if size.h == 2 || count == nil {
-                        // 1×1 without a count (Completed): full 16pt title like other sizes (Android parity);
-                        // only a long English word may shrink a little instead of being cut off.
-                        title.font(.system(size: size.h == 2 ? 13 : (count == nil ? 16 : 12), weight: .semibold))
-                            .lineLimit(size.h == 2 ? 2 : 1)
-                            .minimumScaleFactor(0.7)
-                    }
-                    if let count {
-                        HStack { Spacer(minLength: 0); countLabel(count) }
-                    }
-                }
-            } else if size.h == 1 && size.w == 4 && !previews.isEmpty {
-                HStack(alignment: .top, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        icon()
-                        Spacer(minLength: 0)
-                        title.font(.system(size: 16, weight: .semibold)).lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    previewLines(previews.prefix(2), detail: true)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    if let count { countLabel(count) }
-                }
-            } else if size.h == 1 {
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(alignment: .top) {
-                        icon()
-                        Spacer(minLength: 4)
-                        if let count { countLabel(count) }
-                    }
-                    Spacer(minLength: 0)
-                    HStack(alignment: .lastTextBaseline, spacing: 10) {
-                        title.font(.system(size: 16, weight: .semibold)).lineLimit(1).layoutPriority(1)
-                        if size.w >= 3, let first = previews.first {
-                            Text(first.title).font(.system(size: 13)).opacity(0.85).lineLimit(1)
-                        }
-                    }
-                }
-            } else {
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(alignment: .top) {
-                        icon()
-                        Spacer(minLength: 4)
-                        if let count { countLabel(count) }
-                    }
-                    Spacer(minLength: 0)
-                    title.font(.system(size: 16, weight: .semibold)).lineLimit(1)
-                    if !previews.isEmpty {
-                        previewLines(previews.prefix(3), detail: size.w >= 3).padding(.top, 4)
-                    }
+        HomeCardBodyLayout(size: size, hasCount: count != nil, hasPreviews: !previews.isEmpty) {
+            icon()
+            Group {
+                if let count {
+                    HomeCountLabel(count: count, compact: size.w == 1)
+                } else {
+                    Color.clear.frame(width: 0, height: 0)
                 }
             }
+            title
+                .font(.system(size: titleFontSize, weight: .semibold))
+                .lineLimit(size.w == 1 && size.h == 2 ? 2 : 1)
+                .minimumScaleFactor(size.w == 1 ? 0.7 : 1)
+                .opacity(showsTitle ? 1 : 0)
+            Text(previews.first?.title ?? "")
+                .font(.system(size: 13))
+                .opacity(showsInlinePreview ? 0.85 : 0)
+                .lineLimit(1)
+            previewLines(previews.prefix(size.h == 1 ? 2 : 3), detail: size.w >= 3)
+                .opacity(showsBlockPreviews ? 1 : 0)
         }
         .padding(12)
         // min 0: the card is always exactly its grid cell; taller content is clipped, never grows the card.
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
         .foregroundStyle(.white)
-    }
-
-    private func countLabel(_ count: Int) -> some View {
-        HomeCountLabel(count: count, compact: size.w == 1)
     }
 
     private func previewLines(_ items: ArraySlice<HomeCardPreview>, detail: Bool) -> some View {
