@@ -36,6 +36,20 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .courses: "book"
         }
     }
+
+    static let defaultOrder: [AppTab] = allCases
+
+    static func ordered(from stored: String) -> [AppTab] {
+        let parsed = stored.split(separator: ",").compactMap { AppTab(rawValue: String($0)) }
+        var seen = Set<AppTab>()
+        let unique = parsed.filter { seen.insert($0).inserted }
+        let missing = defaultOrder.filter { !seen.contains($0) }
+        return unique + missing
+    }
+
+    static func encodeOrder(_ tabs: [AppTab]) -> String {
+        tabs.map(\.rawValue).joined(separator: ",")
+    }
 }
 
 /// Publishes when the calendar day changes so tab bars redraw the dated Calendar icon.

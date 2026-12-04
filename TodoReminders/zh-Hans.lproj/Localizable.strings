@@ -676,7 +676,7 @@
 "List as Home" = "列表作为主页";
 "Default List" = "默认列表";
 "Open Reminders with a sidebar and a default list." = "打开提醒事项时显示侧边栏和默认列表。";
-"Choose up to six items. At least one item must remain visible." = "最多选择六个项目，至少保留一个项目。";
+"Choose up to six items. At least one item must remain visible. Press and drag the reorder button to change order." = "最多选择六个项目，至少保留一个项目。按住右侧按钮拖动可调整顺序。";
 "All Lists" = "所有列表";
 "Legal" = "法律信息";
 "Open Source Licenses" = "开源许可证";

@@ -66,8 +66,9 @@ final class CountdownStore: ObservableObject {
     /// Calendar events the user chose one by one (e.g. "Add to Reminders Home" → import): always shown as
     /// countdowns, whatever their calendar's filter or the horizon (Android SourceFilter.pinEvent).
     @Published private(set) var pinnedEventIds: Set<String> = []
-    /// Rows pulled out of their section's list: each shows as its own card and splits the list around it.
-    @Published private(set) var detachedIds: Set<String> = []
+    /// Rows that begin a new list inside their section (the first row of a section always does). A row
+    /// pulled out of a list is a list of its own: it and the row after it both start lists. Per device.
+    @Published private(set) var groupStartIds: Set<String> = []
     /// Per-row height in points chosen in edit mode (absent = the row's natural height). Per device.
     @Published private(set) var rowHeights: [String: Int] = [:]
     /// Show hidden rows too (Android "showHidden").
@@ -89,7 +90,7 @@ final class CountdownStore: ObservableObject {
         static let calendarsOff = "countdown.sourceCalendarsOff"
         static let calendarsOn = "countdown.sourceCalendarsOn"
         static let eventsOn = "countdown.sourceEventsOn"
-        static let detached = "countdown.detached"
+        static let groupStarts = "countdown.groupStarts"
         static let rowHeights = "countdown.rowHeights"
     }
 
@@ -107,7 +108,7 @@ final class CountdownStore: ObservableObject {
         excludedCalendarIds = Set(defaults.stringArray(forKey: Keys.calendarsOff) ?? [])
         includedCalendarIds = Set(defaults.stringArray(forKey: Keys.calendarsOn) ?? [])
         pinnedEventIds = Set(defaults.stringArray(forKey: Keys.eventsOn) ?? [])
-        detachedIds = Set(defaults.stringArray(forKey: Keys.detached) ?? [])
+        groupStartIds = Set(defaults.stringArray(forKey: Keys.groupStarts) ?? [])
         rowHeights = (defaults.dictionary(forKey: Keys.rowHeights) ?? [:]).compactMapValues { $0 as? Int }
         showHidden = defaults.bool(forKey: Keys.showHidden)
         load()
@@ -132,10 +133,9 @@ final class CountdownStore: ObservableObject {
         visibleItems.filter { !$0.pinned && !$0.isEnded(now: now) }
     }
 
-    /// "Days Since": ended countdowns, most recently ended first. Never auto-deleted.
+    /// "Days Since": ended countdowns, in stored order (the user can drag them). Never auto-deleted.
     func endedItems(now: Date = Date()) -> [CountdownItem] {
         visibleItems.filter { !$0.pinned && $0.isEnded(now: now) }
-            .sorted { ($0.reminder.dueAt ?? .distantPast) > ($1.reminder.dueAt ?? .distantPast) }
     }
 
     var hasHiddenItems: Bool { !hiddenIds.isEmpty }
@@ -447,12 +447,10 @@ final class CountdownStore: ObservableObject {
         persist()
     }
 
-    func isDetached(_ id: String) -> Bool { detachedIds.contains(id) }
-
-    func setDetached(_ id: String, _ detached: Bool) {
-        guard detachedIds.contains(id) != detached else { return }
-        if detached { detachedIds.insert(id) } else { detachedIds.remove(id) }
-        saveSet(detachedIds, Keys.detached)
+    func setGroupStarts(_ ids: Set<String>) {
+        guard ids != groupStartIds else { return }
+        groupStartIds = ids
+        saveSet(ids, Keys.groupStarts)
     }
 
     func rowHeight(_ id: String) -> CGFloat? { rowHeights[id].map { CGFloat($0) } }
@@ -466,9 +464,7 @@ final class CountdownStore: ObservableObject {
     }
 
     /// Reorder a local countdown and adopt the destination row's pinned state in one write.
-    /// `detached`: whether the row lands as its own card (beside a card) or inside a list.
-    func moveActiveCountdown(_ id: String, beside target: String, after: Bool, detached: Bool? = nil) {
-        if let detached { setDetached(id, detached) }
+    func moveActiveCountdown(_ id: String, beside target: String, after: Bool) {
         guard id != target, let source = items.firstIndex(where: { $0.id == id }),
               let destination = items.firstIndex(where: { $0.id == target }) else { return }
         var updated = items

@@ -156,6 +156,6 @@ enum BackupJSONCodec {
 struct BackupError: LocalizedError {
     let message: String
     /// Messages are English keys; look them up so the alert follows the app language.
-    var errorDescription: String? { Bundle.main.localizedString(forKey: message, value: message, table: nil) }
+    var errorDescription: String? { AppLanguage.stringsBundle.localizedString(forKey: message, value: message, table: nil) }
     init(_ message: String) { self.message = message }
 }

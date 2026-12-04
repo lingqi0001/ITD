@@ -10,6 +10,9 @@ struct ListRowDrop: Equatable {
     let target: String
     let position: Position
     var beyondRow = false
+    /// The dragged row is over the outer band of the target on the `position` side (or past the row):
+    /// lists that group rows use it to tell "join at this edge" from "drop just outside it".
+    var outer = false
 
     func reordering<Item>(_ items: [Item], by id: (Item) -> String) -> [Item]? {
         guard position != .inside, source != target,
@@ -28,6 +31,8 @@ struct ListRowDragActions {
     var isSourcePlaceholder: (String) -> Bool = { _ in false }
     var canHold: (String) -> Bool = { _ in false }
     var didHold: (String) -> Void = { _ in }
+    /// The row was lifted by a long press (before any movement).
+    var willLift: (String) -> Void = { _ in }
     var startsIndented: Bool = false
     var isPreviewIndented: (ListRowDrop?) -> Bool = { _ in false }
     var isMergeTarget: (ListRowDrop?) -> Bool = { _ in false }
@@ -165,6 +170,7 @@ final class ListRowReorder: NSObject, ObservableObject, UIDragInteractionDelegat
             CrossScreenDrag.shared.trackSession(session, in: scroll.window)
         }
         session.localContext = self
+        actions.willLift(row.rowID)
         let encoded = resolvedPayload?.encodedString ?? row.rowID
         return [UIDragItem(itemProvider: NSItemProvider(object: encoded as NSString))]
     }
@@ -382,8 +388,11 @@ final class ListRowReorder: NSObject, ObservableObject, UIDragInteractionDelegat
             return
         }
         setHoldTarget(nil, clearInside: false)
-        setLanding(ListRowDrop(source: source, target: id, position: center.y < frame.midY ? .before : .after,
-                               beyondRow: center.y > frame.maxY))
+        let before = center.y < frame.midY
+        let band = min(max(frame.height * 0.3, 16), 30)
+        setLanding(ListRowDrop(source: source, target: id, position: before ? .before : .after,
+                               beyondRow: center.y > frame.maxY,
+                               outer: before ? center.y < frame.minY + band : center.y > frame.maxY - band))
     }
 
     private func updateGridLanding(at point: CGPoint, in scroll: UIScrollView, source: String, actions: ListRowDragActions) {
@@ -531,6 +540,12 @@ final class ListRowDragAnchor: UIView {
             return
         }
         connect()
+        // SwiftUI can install the row's context menu after this view mounts; look again so the drag is
+        // paired with that menu (long press opens it, moving turns it into a drag).
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.window != nil else { return }
+            self.connect()
+        }
     }
 
     func connect() {

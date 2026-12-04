@@ -2,9 +2,9 @@ import Foundation
 
 /// The in-app language picker ("app.language": system / en / zh).
 ///
-/// SwiftUI text follows `.environment(\.locale)` at once, but `String(localized:)`, Bundle lookups and the
-/// first-launch seed data use the bundle's preferred localization, which iOS takes from `AppleLanguages`
-/// when the process starts. Writing that key makes the rest of the app follow the picker from the next launch.
+/// SwiftUI text follows `.environment(\.locale)` at once. `String(localized:)` would only follow
+/// `AppleLanguages` from the next launch, so the overloads below look strings up in `stringsBundle`.
+/// The key is still written for system UI and the first-launch seed data.
 enum AppLanguage {
     static let storageKey = "app.language"
     private static let appleLanguagesKey = "AppleLanguages"
@@ -23,8 +23,29 @@ enum AppLanguage {
         apply(UserDefaults.standard.string(forKey: storageKey) ?? "system")
     }
 
-    /// The language `String(localized:)` resolves to in this process.
+    /// The .lproj matching the picker right now.
+    static var stringsBundle: Bundle {
+        let code: String
+        switch UserDefaults.standard.string(forKey: storageKey) {
+        case "en": code = "en"
+        case "zh": code = "zh-Hans"
+        default: code = Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "zh-Hans" : "en"
+        }
+        return Bundle.main.path(forResource: code, ofType: "lproj").flatMap(Bundle.init(path:)) ?? .main
+    }
+
+    /// The language the process started in.
     static var bundleIsChinese: Bool { Bundle.main.preferredLocalizations.first?.hasPrefix("zh") ?? false }
+}
+
+extension String {
+    init(localized key: String.LocalizationValue) {
+        self.init(localized: key, table: nil, bundle: AppLanguage.stringsBundle)
+    }
+
+    init(localized key: StaticString, defaultValue: String.LocalizationValue) {
+        self.init(localized: key, defaultValue: defaultValue, table: nil, bundle: AppLanguage.stringsBundle)
+    }
 }
 
 /// Default calendars and first-launch starter content are stored as plain text, so whatever language was active

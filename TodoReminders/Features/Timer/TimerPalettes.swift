@@ -173,7 +173,7 @@ enum TimerPalettes {
 
 extension TimerPalette {
     /// Display name (English; localized later).
-    var displayName: String { NSLocalizedString(en, comment: "Timer palette name") }
+    var displayName: String { NSLocalizedString(en, bundle: AppLanguage.stringsBundle, comment: "Timer palette name") }
 
     /// Android `navTint()`: the accent, or the face colour if the accent is too pale for a bar.
     var navTint: Color {

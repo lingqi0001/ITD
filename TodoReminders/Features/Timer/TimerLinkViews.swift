@@ -16,6 +16,23 @@ struct TimerLinkHeader: View {
     }
 }
 
+/// Hugs its content up to `maxWidth`. `.frame(maxWidth:)` alone stretches to the cap, which left the
+/// link capsule 300pt wide around a short label.
+private struct CappedWidth: Layout {
+    let maxWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        let ideal = child.sizeThatFits(.unspecified).width
+        let width = min(ideal, maxWidth, proposal.width ?? maxWidth)
+        return child.sizeThatFits(ProposedViewSize(width: width, height: proposal.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
 /// What the link picker is opened for (Android onOpenPicker(add, target)).
 struct TimerLinkPickerRequest: Identifiable {
     let id = UUID()
@@ -130,7 +147,7 @@ private struct TimerLinkHeaderContent: View {
     /// Android TimerLinkChip, pixel branch: a raised bevelled panel with bitmap type and a square "+N" chip.
     private var pixelChip: some View {
         let link = store.link(for: mode)
-        return HStack(spacing: 0) {
+        return CappedWidth(maxWidth: 300) { HStack(spacing: 0) {
             if link == nil {
                 Button { picker = TimerLinkPickerRequest() } label: { pixelChipLabel(link) }
                     .buttonStyle(.plain)
@@ -150,8 +167,7 @@ private struct TimerLinkHeaderContent: View {
         }
         .padding(.leading, 12)
         .padding(.trailing, link != nil ? 2 : 14)
-        .frame(height: 40)
-        .frame(maxWidth: 300)
+        .frame(height: 40) }
         .background(PixelPanelBackground(style: .raised, fill: dropTargeted ? px.panelHi : nil, shadow: true))
         .animation(.snappy, value: dropTargeted)
         .dropDestination(for: String.self) { values, _ in
@@ -206,7 +222,7 @@ private struct TimerLinkHeaderContent: View {
 
     private var glassChip: some View {
         let link = store.link(for: mode)
-        return HStack(spacing: 0) {
+        return CappedWidth(maxWidth: 300) { HStack(spacing: 0) {
             if link == nil {
                 Button { picker = TimerLinkPickerRequest() } label: { chipLabel(link) }
                     .buttonStyle(.plain)
@@ -228,8 +244,7 @@ private struct TimerLinkHeaderContent: View {
         }
         .padding(.leading, 14)
         .padding(.trailing, link != nil ? 4 : 16)
-        .frame(height: 40)
-        .frame(maxWidth: 300)
+        .frame(height: 40) }
         .background {
             if dropTargeted { Capsule().fill(Color.accentColor.opacity(0.22)) }
         }

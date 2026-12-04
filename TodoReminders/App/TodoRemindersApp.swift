@@ -182,8 +182,10 @@ struct RootTabView: View {
     @AppStorage("navigation.quadrant") private var showQuadrant = true
     @AppStorage("navigation.timer") private var showTimer = true
     @AppStorage("navigation.courses") private var showCourses = true
+    @AppStorage("navigation.order") private var navigationOrder = ""
     @AppStorage("startup.tab") private var startupTab = "reminders"
     @AppStorage("startup.timerMode") private var startupTimerMode = "countdown"
+    @State private var appliedNavigationOrder: String?
     @State private var utility: AppUtility?
     @State private var showTimerSkin = false
     @State private var courseRoute: CourseRoute?
@@ -213,9 +215,9 @@ struct RootTabView: View {
     @Environment(\.appSkin) private var skin
     @Environment(\.layoutDirection) private var layoutDirection
 
-    /// Android order: Reminders, Calendar, Countdown, Timer, Matrix, Courses.
+    /// Default order: Reminders, Calendar, Countdown, Timer, Matrix, Courses (customizable in Settings).
     private var tabs: [AppTab] {
-        AppTab.allCases.filter { tab in
+        AppTab.ordered(from: appliedNavigationOrder ?? navigationOrder).filter { tab in
             switch tab {
             case .reminders: showReminders
             case .calendar: showCalendar
@@ -274,10 +276,19 @@ struct RootTabView: View {
             }
         }
         .onAppear {
+            appliedNavigationOrder = navigationOrder
             let restored = AppTab(rawValue: startupTab) ?? .reminders
             chrome.tab = tabs.contains(restored) ? restored : (tabs.first ?? .reminders)
             if chrome.tab == .timer, timerStore.restoredMode == nil,
                let mode = TimerMode(rawValue: startupTimerMode) { timerStore.mode = mode }
+        }
+        .onChange(of: navigationOrder) { _, value in
+            if utility == nil { appliedNavigationOrder = value }
+        }
+        .onChange(of: utility) { _, current in
+            if current == nil, appliedNavigationOrder != navigationOrder {
+                appliedNavigationOrder = navigationOrder
+            }
         }
         .onChange(of: chrome.tab) { _, tab in
             storedTab = tab.rawValue
@@ -638,14 +649,18 @@ struct RootTabView: View {
 
     @ViewBuilder
     private func tabContent(_ tab: AppTab) -> some View {
-        switch tab {
-        case .reminders: HomeView()
-        case .calendar: CalendarRootView()
-        case .countdown: CountdownRootView()
-        case .timer: TimerRootView()
-        case .quadrant: QuadrantRootView()
-        case .courses: CourseRootView()
+        Group {
+            switch tab {
+            case .reminders: HomeView()
+            case .calendar: CalendarRootView()
+            case .countdown: CountdownRootView()
+            case .timer: TimerRootView()
+            case .quadrant: QuadrantRootView()
+            case .courses: CourseRootView()
+            }
         }
+        // Rebuild pages on a language change so computed strings are looked up again.
+        .id(appLanguage)
     }
 
     private var selectedLocale: Locale {

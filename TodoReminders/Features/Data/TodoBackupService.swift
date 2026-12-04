@@ -52,6 +52,7 @@ enum PreferencesBackup {
         .bool(group: "ios_preferences", remoteKey: "nav_quadrant", localKey: "navigation.quadrant"),
         .bool(group: "ios_preferences", remoteKey: "nav_timer", localKey: "navigation.timer"),
         .bool(group: "ios_preferences", remoteKey: "nav_courses", localKey: "navigation.courses"),
+        .string(group: "ios_preferences", remoteKey: "nav_order", localKey: "navigation.order"),
         .string(group: "ios_preferences", remoteKey: "startup_tab", localKey: "startup.tab"),
         .string(group: "ios_preferences", remoteKey: "startup_calendarMode", localKey: "startup.calendarMode"),
         .string(group: "ios_preferences", remoteKey: "startup_timerMode", localKey: "startup.timerMode"),
