@@ -51,6 +51,12 @@ struct HomeView: View {
     /// The touch that entered adjust mode is still down: it only lifts / drags the card and never opens the card
     /// menu (Android). Cleared between touches, so the menu is already in place before the next touch begins.
     @State private var holdEnteringAdjust = false
+    /// Finger is on a resize handle. A GestureState resets by itself when the touch is cancelled (e.g. taken by
+    /// the page scroll view), where a drag's `onEnded` never runs and left the old start size behind: the next
+    /// press then resized from a stale size (wrong direction, "only once", stuck at the largest / smallest).
+    @GestureState private var resizeTouching = false
+    /// Start location of the resize drag in progress, to tell a new press from the same one.
+    @State private var resizeOrigin: CGPoint?
     @State private var settlingCardId: String?
     @State private var settlingToken = 0
     /// True while a card's long-press has fired and the finger is still down; resets itself even when the
@@ -147,6 +153,7 @@ struct HomeView: View {
     }
 
     var body: some View {
+        let _ = DiagLog.shared.count("HomeView.body")
         Group {
             if inSidebar {
                 sidebarHome
@@ -218,9 +225,12 @@ struct HomeView: View {
         } message: {
             Text("Your changes to the home cards will be lost.")
         }
-        .sheet(isPresented: $showWidgetGallery) {
+        .sheet(isPresented: $showWidgetGallery, onDismiss: { DiagLog.shared.log("sheet dismissed"); DiagLog.shared.extend(20) }) {
+            let _ = DiagLog.shared.count("HomeView.sheetContent")
             HomeWidgetDataProvider(addedIds: Set(gridIds), shared: widgetDataBuilder) {
                 HomeWidgetGallerySheet(
+                    // The home grid's own cell width (already measured): the sheet never measures itself.
+                    cellWidth: max(40, (gridWidth - 24) / 4),
                     onAdd: { addWidget($0) },
                     onAddEvent: { eventId in
                         countdownStore?.pinEvent(eventId)
@@ -395,6 +405,7 @@ struct HomeView: View {
     }
 
     private var homeCardGrid: some View {
+        let _ = DiagLog.shared.count("HomeView.cardGrid")
         let ids = gridIds
         let spacing: CGFloat = 8, rowH: CGFloat = 80
         let unit = max(0, (gridWidth - spacing * 3) / 4)
@@ -501,7 +512,7 @@ struct HomeView: View {
             // the hold that only entered adjust mode, and while a card is dragged.
             .contentShape(.contextMenuPreview, shape)
             .contextMenu {
-                if adjust.active && !holdEnteringAdjust && adjust.dragId == nil {
+                if adjust.active && !holdEnteringAdjust && adjust.dragId == nil && !resizing {
                     cardNativeMenuItems(id)
                 }
             }
@@ -690,9 +701,13 @@ struct HomeView: View {
             .highPriorityGesture(
                 // Global space: the handle moves with the growing card, the finger's travel must not.
                 DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                    .updating($resizeTouching) { _, touching, _ in touching = true }
                     .onChanged { value in
-                        if resizeStart == nil {
+                        // Every new press starts from the card's current size (never a size left by an earlier,
+                        // cancelled press), and locks the page scroll at touch-down.
+                        if resizeStart == nil || resizeOrigin != value.startLocation {
                             resizeStart = adjust.size(id)
+                            resizeOrigin = value.startLocation
                             resizing = true
                         }
                         guard let start = resizeStart else { return }
@@ -706,18 +721,26 @@ struct HomeView: View {
                             HomeHaptics.tick()
                         }
                     }
-                    .onEnded { _ in
-                        resizeStart = nil
-                        resizing = false
-                    }
+                    .onEnded { _ in endResize() }
             )
             .accessibilityLabel(Text("Resize"))
+    }
+
+    private func endResize() {
+        resizeStart = nil
+        resizeOrigin = nil
+        resizing = false
     }
 
     // MARK: Widgets
 
     private var addWidgetButton: some View {
-        Button { showWidgetGallery = true } label: {
+        Button {
+            DiagLog.shared.begin("Add Widget tapped")
+            DiagLog.shared.log("home cards: \(gridIds.count) · \(gridIds.filter(isHomeWidgetId).count) widgets · grid width \(Int(gridWidth))")
+            DiagLog.shared.mark("showWidgetGallery = true")
+            showWidgetGallery = true
+        } label: {
             Label("Add Widget", systemImage: "plus")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.primary)
@@ -888,11 +911,12 @@ struct HomeView: View {
         }
         .scrollBounceBehavior(.always, axes: .vertical)
         .scrollDisabled(adjust.dragId != nil || resizing || cardHeld)
+        // A cancelled resize touch (no onEnded) still clears the resize state and the scroll lock.
+        .onChange(of: resizeTouching) { _, touching in if !touching { endResize() } }
         .onChange(of: adjust.active) { _, active in
             guard !active else { return }
             cardHeld = false
-            resizing = false
-            resizeStart = nil
+            endResize()
             pressedCardId = nil
             holdEnteringAdjust = false
             settlingToken += 1

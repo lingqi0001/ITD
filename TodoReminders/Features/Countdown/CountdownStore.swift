@@ -622,7 +622,10 @@ enum CountdownCoverStore {
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceThumbnailMaxPixelSize: maxPixel,
         ]
-        guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        let decoded = DiagLog.shared.measure("cover.decode", "\(maxPixel)px \(url.lastPathComponent)") {
+            CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        }
+        guard let cg = decoded else { return nil }
         let image = UIImage(cgImage: cg)
         cache.setObject(image, forKey: key)
         return image

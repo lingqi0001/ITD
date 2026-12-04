@@ -869,3 +869,8 @@
 "Course Table" = "课程表";
 
 "Reminder" = "提醒";
+"Diagnostics" = "诊断";
+"Add Widget Log" = "添加小组件日志";
+"Records what the app does while the add-widget sheet opens, even if the app freezes or quits." = "记录打开添加小组件时 App 在后台做了什么，即使卡死或闪退也会保存。";
+"No log yet. Tap Add Widget on Reminders Home, then come back here." = "暂无日志。先在提醒事项主页点“添加小组件”，再回到这里查看。";
+"Copy" = "拷贝";

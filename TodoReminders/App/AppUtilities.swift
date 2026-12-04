@@ -148,6 +148,13 @@ struct AppSettingsSheet: View {
                         }
                     }
                 }
+                Section {
+                    NavigationLink("Add Widget Log") { DiagLogView() }
+                } header: {
+                    Text("Diagnostics")
+                } footer: {
+                    Text("Records what the app does while the add-widget sheet opens, even if the app freezes or quits.")
+                }
                 Section("Application") {
                     LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—")
                     LabeledContent("Build", value: Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "—")

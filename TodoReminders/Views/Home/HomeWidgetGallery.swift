@@ -69,6 +69,10 @@ private struct GalleryEntry: Identifiable {
 /// rows under Schedule. `onAdd(id)` adds a widget id; `onAddEvent(eventId)` is called only after the user confirms
 /// importing a calendar event into Countdowns.
 struct HomeWidgetGallerySheet: View {
+    /// Home grid cell width. Passed in, not measured here: measuring the sheet's width into state while the
+    /// self-sizing list rows (with horizontal scroll views inside) re-laid out on it fed a layout loop that froze
+    /// the app until the system killed it (watchdog 0x8BADF00D during the sheet's presentation).
+    let cellWidth: CGFloat
     let onAdd: (String) -> Void
     let onAddEvent: (String) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -77,11 +81,10 @@ struct HomeWidgetGallerySheet: View {
     @State private var confirmEvent: CalendarEvent?
     /// Computed once when the sheet opens: every event's next occurrence is too costly to redo on each redraw.
     @State private var upcoming: [GalleryEvent] = []
-    @State private var width: CGFloat = 390
 
     var body: some View {
-        // Grid cell width the home screen uses at this width (16pt margins, 4 columns, 8pt gaps).
-        let cellW = max(40, (width - 32 - GalleryMetrics.gap * 3) / 4)
+        let _ = DiagLog.shared.count("Gallery.body")
+        let cellW = cellWidth
         let countdowns = countdownEntries
         let schedule = scheduleEntries
         let events = upcoming.filter { matches($0.event.title) }
@@ -89,14 +92,21 @@ struct HomeWidgetGallerySheet: View {
         let intervals = intervalEntries
 
         NavigationStack {
-            List {
+            // A plain scroll view with lazy sections instead of a List: no self-sizing collection-view cells
+            // around the horizontal preview rows (part of the layout loop above).
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
                 if !countdowns.isEmpty {
-                    Section("Countdowns") { previewRow(countdowns, cellW: cellW) }
+                    sectionHeader("Countdowns")
+                    previewRow(countdowns, cellW: cellW)
                 }
                 if !schedule.isEmpty || !events.isEmpty {
-                    Section("Schedule") {
-                        if !schedule.isEmpty { previewRow(schedule, cellW: cellW) }
-                        ForEach(events) { entry in
+                    sectionHeader("Schedule")
+                    if !schedule.isEmpty { previewRow(schedule, cellW: cellW) }
+                    if !events.isEmpty {
+                        VStack(spacing: 0) {
+                        ForEach(Array(events.enumerated()), id: \.element.id) { index, entry in
+                            if index > 0 { Divider().padding(.leading, 58) }
                             GalleryRow(
                                 symbol: "calendar",
                                 color: entry.color,
@@ -108,18 +118,27 @@ struct HomeWidgetGallerySheet: View {
                                 added: isAdded(homeEventCountdownWidgetId(entry.event.id)),
                                 onTap: { confirmEvent = entry.event }
                             )
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
                         }
+                        }
+                        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .padding(.horizontal, 16)
                     }
                 }
                 if !timers.isEmpty {
-                    Section("Timer Shortcuts") { previewRow(timers, cellW: cellW) }
+                    sectionHeader("Timer Shortcuts")
+                    previewRow(timers, cellW: cellW)
                 }
                 if !intervals.isEmpty {
-                    Section("Interval Timers") { previewRow(intervals, cellW: cellW) }
+                    sectionHeader("Interval Timers")
+                    previewRow(intervals, cellW: cellW)
                 }
+                }
+                .padding(.bottom, 24)
             }
-            .listStyle(.insetGrouped)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .background(Color(uiColor: .systemGroupedBackground))
+            .onAppear { DiagLog.shared.log("gallery appeared · \(countdowns.count) countdowns, \(schedule.count) schedule, \(timers.count) timers, \(intervals.count) intervals · cell \(Int(cellW))") }
             .navigationTitle("Add Widget")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -138,7 +157,12 @@ struct HomeWidgetGallerySheet: View {
         .task {
             let snapshot = data
             let now = Date()
-            upcoming = await Task.detached(priority: .userInitiated) { galleryEvents(snapshot, now: now) }.value
+            DiagLog.shared.log("gallery events: computing in background from \(snapshot.events.count) events")
+            let result = await Task.detached(priority: .userInitiated) {
+                DiagLog.shared.measure("galleryEvents (background)") { galleryEvents(snapshot, now: now) }
+            }.value
+            DiagLog.shared.log("gallery events: \(result.count) upcoming rows ready")
+            upcoming = result
         }
         .alert(
             "Import to Countdowns?",
@@ -159,7 +183,18 @@ struct HomeWidgetGallerySheet: View {
         }
     }
 
-    /// Horizontal row of live previews, edge to edge in its list row.
+    /// Grouped-list style section title.
+    private func sectionHeader(_ title: LocalizedStringKey) -> some View {
+        Text(title)
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .textCase(.uppercase)
+            .padding(.horizontal, 32)
+            .padding(.top, 22)
+            .padding(.bottom, 2)
+    }
+
+    /// Horizontal row of live previews, edge to edge.
     private func previewRow(_ entries: [GalleryEntry], cellW: CGFloat) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(alignment: .bottom, spacing: 14) {
@@ -177,9 +212,6 @@ struct HomeWidgetGallerySheet: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
-        // On the grouped background like Android, not inside a white list cell.
-        .listRowInsets(EdgeInsets())
-        .listRowBackground(Color.clear)
     }
 
     // MARK: - Content
@@ -257,6 +289,7 @@ private struct GalleryPreviewCard: View {
     let onTap: () -> Void
 
     var body: some View {
+        let _ = DiagLog.shared.count("Gallery.previewCard")
         let size = HomeWidgetKind.of(id)?.defaultSize ?? .default
         let full = CGSize(
             width: cellW * CGFloat(size.w) + GalleryMetrics.gap * CGFloat(size.w - 1),

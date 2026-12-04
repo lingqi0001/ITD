@@ -164,7 +164,8 @@ final class HomeWidgetMemo: @unchecked Sendable {
     func value<T>(_ key: String, _ make: () -> T) -> T {
         // Presence first: a stored nil (e.g. "no next class day") is a hit too.
         if let stored = values[key], let hit = stored as? T { return hit }
-        let v = make()
+        let kind = String(key.prefix { $0 != "." })
+        let v = DiagLog.shared.measure("memo.\(kind)") { make() }
         values[key] = v
         return v
     }
@@ -228,6 +229,14 @@ final class HomeWidgetDataBuilder {
     ) -> HomeWidgetData {
         let m = Int(now.timeIntervalSince1970 / 60)
         if dirty || m != minute || presets != current.presets || sequences != current.sequences {
+            let reason = dirty ? "store changed" : (m != minute ? "minute" : "timer lists")
+            DiagLog.shared.mark("HomeWidgetData rebuild (\(reason))")
+            let started = CFAbsoluteTimeGetCurrent()
+            defer {
+                DiagLog.shared.log(String(format: "HomeWidgetData rebuilt #%d (%@) in %.1f ms · %d countdowns, %d imported, %d events, %d lists",
+                                          revision, reason, (CFAbsoluteTimeGetCurrent() - started) * 1000,
+                                          current.countdowns.count, current.imported.count, current.events.count, current.lists.count))
+            }
             revision += 1
             current = HomeWidgetData(
                 countdowns: countdowns.items,
@@ -272,6 +281,7 @@ struct HomeWidgetDataProvider<Content: View>: View {
     @State private var sequences: [IntervalSequence]?
 
     var body: some View {
+        let _ = DiagLog.shared.count("DataProvider.body")
         // Imported rows depend on "now" only for the 180-day horizon; a minute tick is plenty.
         TimelineView(.everyMinute) { timeline in
             content().environment(\.homeWidgetData, builder.data(
@@ -286,10 +296,10 @@ struct HomeWidgetDataProvider<Content: View>: View {
             ))
         }
         // objectWillChange publishers are stable per store, so these subscribe once.
-        .onReceive(reminderStore.objectWillChange) { _ in builder.dirty = true }
-        .onReceive(countdownStore.objectWillChange) { _ in builder.dirty = true }
-        .onReceive(calendarStore.objectWillChange) { _ in builder.dirty = true }
-        .onReceive(courseStore.objectWillChange) { _ in builder.dirty = true }
+        .onReceive(reminderStore.objectWillChange) { _ in builder.dirty = true; DiagLog.shared.count("store.reminders changed") }
+        .onReceive(countdownStore.objectWillChange) { _ in builder.dirty = true; DiagLog.shared.count("store.countdowns changed") }
+        .onReceive(calendarStore.objectWillChange) { _ in builder.dirty = true; DiagLog.shared.count("store.calendar changed") }
+        .onReceive(courseStore.objectWillChange) { _ in builder.dirty = true; DiagLog.shared.count("store.courses changed") }
         // One subscription for the provider's lifetime (onReceive with a fresh publisher per redraw would
         // resubscribe, re-emit and redraw again); equal values are not written back.
         .task(id: timerStore.map(ObjectIdentifier.init)) {
@@ -312,6 +322,7 @@ struct HomeWidgetContent: View {
     @Environment(\.homeWidgetData) private var data
 
     var body: some View {
+        let _ = DiagLog.shared.count("widget." + (HomeWidgetKind.of(id).map { String(describing: $0) } ?? "unknown"))
         TimelineView(.everyMinute) { timeline in
             let now = timeline.date
             switch HomeWidgetKind.of(id) {
