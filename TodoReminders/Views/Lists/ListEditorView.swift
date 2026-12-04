@@ -121,11 +121,8 @@ struct ListEditorView: View {
                         Image(systemName: "xmark")
                     }
                     .accessibilityLabel("Close")
-                    .confirmationDialog(isEditing ? Text("Are you sure you want to discard your changes?") : Text("Are you sure you want to discard this new list?"),
-                                        isPresented: $showDiscard, titleVisibility: .visible) {
-                        Button("Discard Changes", role: .destructive) { dismiss() }
-                        Button("Keep Editing", role: .cancel) {}
-                    }
+                    .tint(.primary)
+                    .discardChangesPopover(isPresented: $showDiscard) { dismiss() }
                 }
                 .pixelHidesGlass()
                 ToolbarItem(placement: .confirmationAction) {

@@ -151,6 +151,7 @@ struct HomeWidgetGallerySheet: View {
                     } label: {
                         Label("Close", systemImage: "xmark")
                     }
+                    .tint(.primary)
                 }
                 .pixelHidesGlass()
             }

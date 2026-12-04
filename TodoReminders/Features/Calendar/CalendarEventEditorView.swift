@@ -262,6 +262,7 @@ struct CalendarEventEditorView: View {
                         Image(systemName: "xmark")
                     }
                     .accessibilityLabel("Close")
+                    .tint(.primary)
                     .disabled(importingImages)
                     .discardChangesPopover(isPresented: $confirmDiscard) { dismiss() }
                 }

@@ -679,6 +679,7 @@ struct RecentlyDeletedView: View {
                         Image(systemName: "xmark")
                     }
                     .accessibilityLabel("Cancel")
+                    .tint(.primary)
                 }
                 .pixelHidesGlass()
                 ToolbarItem(placement: .confirmationAction) {

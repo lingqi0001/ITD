@@ -88,6 +88,7 @@ struct CountdownItemEditor: View {
                         Image(systemName: "xmark")
                     }
                     .accessibilityLabel(Text("Close"))
+                    .tint(.primary)
                     .discardChangesPopover(isPresented: $confirmDiscard) { close() }
                 }
                 .pixelHidesGlass()

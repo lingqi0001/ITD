@@ -126,6 +126,7 @@ struct ReminderEditorView: View {
                         Image(systemName: "xmark")
                     }
                     .accessibilityLabel("Close")
+                    .tint(.primary)
                     .discardChangesPopover(isPresented: $showDiscardDialog) {
                         finished = true
                         dismiss()

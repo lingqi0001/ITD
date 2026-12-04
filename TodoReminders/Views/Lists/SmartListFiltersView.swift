@@ -62,6 +62,7 @@ struct SmartListFiltersView: View {
                         Image(systemName: "xmark")
                     }
                     .accessibilityLabel("Close")
+                    .tint(.primary)
                     .discardChangesPopover(isPresented: $showDiscard) { dismiss() }
                 }
                 .pixelHidesGlass()

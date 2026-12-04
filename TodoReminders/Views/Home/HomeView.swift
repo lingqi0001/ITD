@@ -217,14 +217,6 @@ struct HomeView: View {
         // Android: search opens a bar at the bottom of the screen, not under the title.
         .bottomSearchBar(isPresented: $searchPresented, text: $searchText)
         .toolbar { toolbarContent }
-        .alert("Discard changes?", isPresented: $showDiscardAdjust) {
-            Button("Keep Editing", role: .cancel) {}
-            Button("Discard", role: .destructive) {
-                withAnimation(Self.cardSpring) { adjust.end() }
-            }
-        } message: {
-            Text("Your changes to the home cards will be lost.")
-        }
         .sheet(isPresented: $showWidgetGallery, onDismiss: { DiagLog.shared.log("sheet dismissed"); DiagLog.shared.extend(20) }) {
             let _ = DiagLog.shared.count("HomeView.sheetContent")
             HomeWidgetDataProvider(addedIds: Set(gridIds), shared: widgetDataBuilder) {
@@ -1338,6 +1330,9 @@ struct HomeView: View {
             Button { cancelAdjust() } label: { Image(systemName: "xmark") }
                 .tint(.primary)
                 .accessibilityLabel("Cancel")
+                .discardChangesPopover(isPresented: $showDiscardAdjust) {
+                    withAnimation(Self.cardSpring) { adjust.end() }
+                }
         }
         .pixelHidesGlass()
         ToolbarItem(placement: .confirmationAction) {

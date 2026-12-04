@@ -323,6 +323,7 @@ struct CalendarNewView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { if hasChanges { confirmDiscard = true } else { dismiss() } } label: { Image(systemName: "xmark") }
                         .accessibilityLabel(Text("Close"))
+                        .tint(.primary)
                         .discardChangesPopover(isPresented: $confirmDiscard) { dismiss() }
                 }
                 .pixelHidesGlass()
@@ -395,6 +396,7 @@ struct CalendarSubscriptionView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { if hasChanges { confirmDiscard = true } else { dismiss() } } label: { Image(systemName: "xmark") }
                         .accessibilityLabel(Text("Close"))
+                        .tint(.primary)
                         .discardChangesPopover(isPresented: $confirmDiscard) { dismiss() }
                 }
                 .pixelHidesGlass()

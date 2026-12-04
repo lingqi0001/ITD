@@ -60,6 +60,7 @@ struct CalendarSheetHost: ViewModifier {
                                         Button { self.sheet = nil } label: {
                                             Label("Close", systemImage: "xmark")
                                         }
+                                        .tint(.primary)
                                     }
                                     .pixelHidesGlass()
                                 }

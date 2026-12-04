@@ -480,6 +480,7 @@ struct CountdownInfoSheet: View {
                     } label: {
                         Label("Close", systemImage: "xmark")
                     }
+                    .tint(.primary)
                 }
                 .pixelHidesGlass()
                 ToolbarItemGroup(placement: .primaryAction) {

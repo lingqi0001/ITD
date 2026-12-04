@@ -359,6 +359,7 @@ struct CourseEditView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { confirmDiscard = true } label: { Image(systemName: "xmark") }
                         .accessibilityLabel(Text("Cancel"))
+                        .tint(.primary)
                         .discardChangesPopover(isPresented: $confirmDiscard) { dismiss() }
                 }
                 .pixelHidesGlass()

@@ -229,6 +229,7 @@ private struct TemplateEditorView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { if draft != original { showDiscard = true } else { dismiss() } } label: { Image(systemName: "xmark") }
                         .accessibilityLabel(Text("Close"))
+                        .tint(.primary)
                         .discardChangesPopover(isPresented: $showDiscard) { dismiss() }
                 }
                 .pixelHidesGlass()
@@ -290,6 +291,7 @@ private struct TemplateReminderEditor: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { if draft != reminder { showDiscard = true } else { dismiss() } } label: { Image(systemName: "xmark") }
                         .accessibilityLabel(Text("Close"))
+                        .tint(.primary)
                         .discardChangesPopover(isPresented: $showDiscard) { dismiss() }
                 }
                 .pixelHidesGlass()

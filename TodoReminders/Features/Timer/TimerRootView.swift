@@ -1312,6 +1312,7 @@ struct TimerPresetEditor: View {
                         Image(systemName: "xmark")
                     }
                     .accessibilityLabel(Text("Cancel"))
+                    .tint(.primary)
                     .discardChangesPopover(isPresented: $confirmDiscard) { dismiss() }
                 }
                 .pixelHidesGlass()

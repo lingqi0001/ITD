@@ -167,6 +167,7 @@ struct IntervalEditorView: View {
                         Image(systemName: "xmark")
                     }
                     .accessibilityLabel(Text("Close"))
+                    .tint(.primary)
                     .discardChangesPopover(isPresented: $confirmDiscard) { dismiss() }
                 }
                 .pixelHidesGlass()

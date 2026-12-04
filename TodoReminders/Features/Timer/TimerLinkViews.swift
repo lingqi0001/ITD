@@ -706,6 +706,7 @@ struct TimerLinkPickerSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: { Image(systemName: "xmark") }
                         .accessibilityLabel("Close")
+                        .tint(.primary)
                 }
                 .pixelHidesGlass()
                 if allowsMultiple {
