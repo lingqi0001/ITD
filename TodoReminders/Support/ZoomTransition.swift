@@ -22,9 +22,8 @@ extension View {
     @ViewBuilder
     func zoomSource<ID: Hashable, S: Shape>(id: ID, in namespace: Namespace.ID, shape: S) -> some View {
         if #available(iOS 18.0, *) {
-            self.matchedTransitionSource(id: id, in: namespace) { source in
-                source.clipShape(shape)
-            }
+            // The source configuration only takes RoundedRectangle clips, so clip the row itself.
+            self.clipShape(shape).matchedTransitionSource(id: id, in: namespace)
         } else {
             self
         }
