@@ -277,6 +277,8 @@ struct Reminder: Codable, Identifiable, Equatable, Hashable {
     var imageUris: [String] = []
     var isManualCategory: Bool = false
     var countdownId: String? = nil
+    /// Mirrored from Apple Reminders, but the original was deleted there (shown struck through).
+    var externalRemoved: Bool = false
 
     init(title: String) { self.title = title }
 
@@ -333,6 +335,7 @@ struct Reminder: Codable, Identifiable, Equatable, Hashable {
         imageUris = val(.imageUris, [String]())
         isManualCategory = val(.isManualCategory, false)
         countdownId = opt(.countdownId) as String?
+        externalRemoved = val(.externalRemoved, false)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -367,13 +370,14 @@ struct Reminder: Codable, Identifiable, Equatable, Hashable {
         if !imageUris.isEmpty { try c.encode(imageUris, forKey: .imageUris) }
         if isManualCategory { try c.encode(true, forKey: .isManualCategory) }
         try c.encodeIfPresent(countdownId, forKey: .countdownId)
+        if externalRemoved { try c.encode(true, forKey: .externalRemoved) }
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, title, notes, completed, completedAt, sectionId, createdAt, dueAt, priority, url
         case dateEnabled, timeEnabled, timeZoneId, urgent, flagged, repeatRule, earlyReminderMinutes
         case tags, subtasks, locationEnabled, locationPreset, locationName, locationTrigger, locationLatitude, locationLongitude
-        case whenMessagingEnabled, messagingContactName, imageUris, isManualCategory, countdownId
+        case whenMessagingEnabled, messagingContactName, imageUris, isManualCategory, countdownId, externalRemoved
     }
 }
 

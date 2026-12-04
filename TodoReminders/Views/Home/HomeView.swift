@@ -381,8 +381,9 @@ struct HomeView: View {
 
     private func commitAdjust() {
         DiagLog.shared.log("HomeView.commitAdjust cards=\(adjust.order.count) dirty=\(adjust.dirty)")
-        widgetsRaw = HomeWidgetStore.encode(adjust.order.filter(isHomeWidgetId))
-        let order = adjust.order.filter { id in
+        let finalOrder = rowMajor(adjust.anchors)
+        widgetsRaw = HomeWidgetStore.encode(finalOrder.filter(isHomeWidgetId))
+        let order = finalOrder.filter { id in
             !isHomeWidgetId(id) && (SmartListKind(rawValue: id) != nil || store.list(id: String(id.dropFirst(7))) != nil)
         }
         for kind in SmartListKind.defaultOrder {
@@ -937,6 +938,9 @@ struct HomeView: View {
                             .padding(.horizontal, 20)
                     }
 
+                    externalListsSections
+                        .padding(.horizontal, 20)
+
                     if !store.allTags.isEmpty {
                         homeTagsSection
                             .padding(.horizontal, 20)
@@ -1011,13 +1015,14 @@ struct HomeView: View {
     // MARK: - Toolbar
 
     private var editableLists: [ReminderList] {
+        // Lists mirrored from Apple Reminders have their own sections below My Lists.
         let roots = store.lists.filter { item in
-            !isPinnedOnHome(item.id) &&
+            !item.isExternal && !isPinnedOnHome(item.id) &&
             (item.parentGroupId == nil || !groups.contains { $0.id == item.parentGroupId })
         }
         return roots.flatMap { item -> [ReminderList] in
             guard item.isGroup else { return [item] }
-            return [item] + store.lists.filter { $0.parentGroupId == item.id && !isPinnedOnHome($0.id) }
+            return [item] + store.lists.filter { $0.parentGroupId == item.id && !$0.isExternal && !isPinnedOnHome($0.id) }
         }
     }
 
@@ -1686,6 +1691,52 @@ struct HomeView: View {
         }
     }
 
+    /// "List From iCloud", "List From Exchange"...: one section per Apple Reminders account.
+    private var externalAccountGroups: [HomeExternalAccountGroup] {
+        var order: [String] = []
+        var byAccount: [String: HomeExternalAccountGroup] = [:]
+        for list in store.lists where !isPinnedOnHome(list.id) {
+            guard let source = list.externalSource else { continue }
+            if byAccount[source.accountId] == nil {
+                order.append(source.accountId)
+                byAccount[source.accountId] = HomeExternalAccountGroup(id: source.accountId, title: source.accountTitle, lists: [])
+            }
+            byAccount[source.accountId]?.lists.append(list)
+        }
+        return order.compactMap { byAccount[$0] }.sorted { ($0.title == "iCloud" ? 0 : 1) < ($1.title == "iCloud" ? 0 : 1) }
+    }
+
+    @ViewBuilder
+    private var externalListsSections: some View {
+        let groups = externalAccountGroups
+        if !groups.isEmpty {
+            VStack(alignment: .leading, spacing: 20) {
+                ForEach(groups) { group in
+                    VStack(alignment: .leading, spacing: 8) {
+                        if isPixel {
+                            HomePixelHeader(title: String(localized: "List From \(group.title)"))
+                                .padding(.leading, 16)
+                                .padding(.trailing, 8)
+                        } else {
+                            Text("List From \(group.title)")
+                                .font(.system(size: 22, weight: .bold))
+                                .foregroundStyle(.primary)
+                                .padding(.horizontal, 12)
+                        }
+                        homeCardGroup(firstCount: group.lists.count) {
+                            ForEach(Array(group.lists.enumerated()), id: \.element.id) { index, list in
+                                VStack(spacing: 0) {
+                                    if index > 0 && !isPixel { homeRowSeparator(inset: 60, isPixel: false) }
+                                    listRow(list, first: index == 0, last: index == group.lists.count - 1)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private func homeCardGroup<Content: View>(firstCount: Int, @ViewBuilder content: () -> Content) -> some View {
         VStack(spacing: 0) {
             content()
@@ -2134,4 +2185,11 @@ private struct AddWidgetToolbarIcon: View {
         .frame(width: 22, height: 22)
         .compositingGroup()
     }
+}
+
+/// One Apple Reminders account's lists on the home screen.
+struct HomeExternalAccountGroup: Identifiable {
+    var id: String
+    var title: String
+    var lists: [ReminderList]
 }

@@ -82,6 +82,7 @@ struct AppSettingsSheet: View {
                 Section("Account") {
                     NavigationLink("Sign In and Sync") { AppSyncSheet() }
                 }
+                AppleIntegrationSettingsSection()
                 Section("Appearance") {
                     Picker("Appearance", selection: $appearance) {
                         Text("System").tag("system")

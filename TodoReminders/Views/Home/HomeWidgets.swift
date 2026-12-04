@@ -480,6 +480,35 @@ struct HomeWidgetSurface<Content: View>: View {
     }
 }
 
+/// Single-tree host for multi-footprint widget faces: keeps every footprint slot mounted without
+/// `_ConditionalContent` branch teardown/insertion so resizing never triggers SwiftUI cross-fades.
+struct HomeWidgetSlotLayout: Layout {
+    var active: Int
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: proposal.width ?? 160, height: proposal.height ?? 80)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (index, subview) in subviews.enumerated() {
+            if index == active {
+                subview.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
+            } else {
+                subview.place(at: bounds.origin, anchor: .topLeading, proposal: .zero)
+            }
+        }
+    }
+}
+
+extension View {
+    func homeWidgetSlot(_ active: Bool) -> some View {
+        self
+            .opacity(active ? 1 : 0)
+            .allowsHitTesting(active)
+            .accessibilityHidden(!active)
+    }
+}
+
 /// Shown when a widget's target (countdown, shortcut, activity) was deleted.
 struct HomeWidgetPlaceholder: View {
     let symbol: String

@@ -5,6 +5,12 @@
 	<!-- Merged with the generated Info.plist (GENERATE_INFOPLIST_FILE). Kept outside the synchronized
 	     TodoReminders folder so it is not also copied as a bundle resource.
 	     Bonjour type for local network sync; must match LanSyncService.serviceType and Android. -->
+	<key>NSAlarmKitUsageDescription</key>
+	<string>Ring an alarm when an urgent reminder is due.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Show your Apple Reminders lists in Chrono and save the changes you make back to them.</string>
+	<key>NSRemindersUsageDescription</key>
+	<string>Show your Apple Reminders lists in Chrono and save the changes you make back to them.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_chronosync._tcp</string>

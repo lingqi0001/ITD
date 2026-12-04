@@ -199,6 +199,7 @@ struct ReminderQuickActionBar: View {
         Menu {
             Button { apply { $0.urgent = false } } label: { checkLabel("None", checked: !reminder.urgent) }
             Button {
+                UrgentAlarms.requestAuthorizationIfNeeded()
                 apply { r in
                     if !r.timeEnabled { Self.setTime(&r, hour: Self.nextHour()) }
                     r.urgent = true

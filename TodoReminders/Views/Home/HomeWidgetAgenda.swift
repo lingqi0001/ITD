@@ -171,17 +171,29 @@ private struct AgendaHomeWidgetContent: View {
     @Environment(\.homeWidgetData) private var data
     @Environment(\.homeCardInk) private var ink
 
+    private var activeSlot: Int {
+        if size.w == 1 { return 0 }
+        if size.h == 1 && size.w >= 4 { return 1 }
+        if size.h == 1 { return 2 }
+        if size.w >= 4 { return 3 }
+        return 4
+    }
+
     var body: some View {
         let cal = Calendar.current
-        if size.w == 1 {
+        let active = activeSlot
+        let tomorrow = cal.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86_400)
+        let tomorrowItems = active == 3
+            ? data.memo.value("agenda.\(tomorrow.timeIntervalSince1970)") { AgendaBuilder.items(on: tomorrow, data: data, cal: cal) }
+            : []
+
+        HomeWidgetSlotLayout(active: active) {
             AgendaSmallView(today: today, items: todayItems, now: now)
-        } else if size.h == 1 && size.w >= 4 {
+                .homeWidgetSlot(active == 0)
             AgendaTimelineView(today: today, items: todayItems, now: now)
-        } else if size.h == 1 {
+                .homeWidgetSlot(active == 1)
             AgendaNextView(today: today, items: todayItems, now: now)
-        } else if size.w >= 4 {
-            let tomorrow = cal.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86_400)
-            let tomorrowItems = data.memo.value("agenda.\(tomorrow.timeIntervalSince1970)") { AgendaBuilder.items(on: tomorrow, data: data, cal: cal) }
+                .homeWidgetSlot(active == 2)
             HStack(spacing: 12) {
                 AgendaDayColumn(date: today, items: todayItems, now: now, isToday: true)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -193,10 +205,11 @@ private struct AgendaHomeWidgetContent: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
             .padding(12)
-        } else {
+            .homeWidgetSlot(active == 3)
             AgendaDayColumn(date: today, items: todayItems, now: now, isToday: true)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .padding(12)
+                .homeWidgetSlot(active == 4)
         }
     }
 }
@@ -410,6 +423,66 @@ private struct AgendaTimelineBar: View {
 
 // MARK: - 2×2 / 3×2 / each half of 4×2
 
+private struct AgendaRowsLayout: Layout {
+    var rowCount: Int
+    var rowHeight: CGFloat = 20
+    var gap: CGFloat = 2
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: proposal.width ?? 140, height: proposal.height ?? rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let capacity = max(1, Int((bounds.height + gap) / (rowHeight + gap)))
+        let fitsAll = rowCount <= capacity
+        let shown = fitsAll ? rowCount : max(capacity - 1, 0)
+        // Each row contributes 2 subviews (time + title), followed by `rowCount` "+N more" footer labels.
+        var maxTimeW: CGFloat = 0
+        for i in 0..<shown where i * 2 + 1 < subviews.count {
+            let tW = subviews[i * 2].sizeThatFits(.unspecified).width
+            if tW > maxTimeW { maxTimeW = tW }
+        }
+        var y = bounds.minY
+        for i in 0..<rowCount where i * 2 + 1 < subviews.count {
+            let timeView = subviews[i * 2]
+            let titleView = subviews[i * 2 + 1]
+            if i < shown {
+                timeView.place(
+                    at: CGPoint(x: bounds.minX, y: y),
+                    anchor: .topLeading,
+                    proposal: ProposedViewSize(width: maxTimeW, height: rowHeight)
+                )
+                let titleX = bounds.minX + maxTimeW + 6
+                let titleW = max(0, bounds.maxX - titleX)
+                titleView.place(
+                    at: CGPoint(x: titleX, y: y),
+                    anchor: .topLeading,
+                    proposal: ProposedViewSize(width: titleW, height: rowHeight)
+                )
+                y += rowHeight + gap
+            } else {
+                timeView.place(at: bounds.origin, anchor: .topLeading, proposal: .zero)
+                titleView.place(at: bounds.origin, anchor: .topLeading, proposal: .zero)
+            }
+        }
+        let footerBase = rowCount * 2
+        let footerCount = max(0, subviews.count - footerBase)
+        let targetFooter = fitsAll ? -1 : (rowCount - shown - 1)
+        for f in 0..<footerCount {
+            let footer = subviews[footerBase + f]
+            if f == targetFooter {
+                footer.place(
+                    at: CGPoint(x: bounds.minX, y: y),
+                    anchor: .topLeading,
+                    proposal: ProposedViewSize(width: max(0, bounds.width), height: rowHeight)
+                )
+            } else {
+                footer.place(at: bounds.origin, anchor: .topLeading, proposal: .zero)
+            }
+        }
+    }
+}
+
 /// Header + as many rows as fit + "+N more". Today drops finished items; tomorrow shows everything.
 private struct AgendaDayColumn: View {
     let date: Date
@@ -424,6 +497,7 @@ private struct AgendaDayColumn: View {
 
     var body: some View {
         let shown = isToday ? items.filter { !$0.isOver(now) } : items
+        let capped = Array(shown.prefix(6))
         let ended = isToday && !items.isEmpty && shown.isEmpty
         let dim = ink.primary.opacity(0.72)
         VStack(alignment: .leading, spacing: 4) {
@@ -451,34 +525,18 @@ private struct AgendaDayColumn: View {
                         .padding(.bottom, 4)
                 }
             }
-            GeometryReader { geo in
-                if shown.isEmpty {
-                    Text(ended ? String(localized: "All done for today")
-                         : isToday ? String(localized: "No events today") : String(localized: "No events"))
-                        .font(.system(size: 13))
-                        .foregroundStyle(dim)
-                        .lineLimit(2)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                } else {
-                    rows(shown, height: geo.size.height)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func rows(_ shown: [AgendaItem], height: CGFloat) -> some View {
-        let capacity = max(1, Int((height + gap) / (rowHeight + gap)))
-        let fitsAll = shown.count <= capacity
-        let count = fitsAll ? shown.count : max(capacity - 1, 0)
-        let dim = ink.primary.opacity(0.72)
-        VStack(alignment: .leading, spacing: gap) {
-            // Grid sizes the time column to its widest label (e.g. "9:00 AM" vs "All-day").
-            Grid(alignment: .leading, horizontalSpacing: 6, verticalSpacing: gap) {
-                ForEach(Array(shown.prefix(count))) { item in
-                    let current = item.isCurrent(now)
-                    let fade = item.isOver(now) ? 0.5 : 1.0
-                    GridRow {
+            if shown.isEmpty {
+                Text(ended ? String(localized: "All done for today")
+                     : isToday ? String(localized: "No events today") : String(localized: "No events"))
+                    .font(.system(size: 13))
+                    .foregroundStyle(dim)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            } else {
+                AgendaRowsLayout(rowCount: capped.count, rowHeight: rowHeight, gap: gap) {
+                    ForEach(capped) { item in
+                        let current = item.isCurrent(now)
+                        let fade = item.isOver(now) ? 0.5 : 1.0
                         Text(item.allDay ? String(localized: "All-day") : AgendaText.time(item.start, locale: locale))
                             .font(.system(size: 11, weight: current ? .bold : .medium))
                             .foregroundStyle(current ? ink.primary : dim)
@@ -491,14 +549,16 @@ private struct AgendaDayColumn: View {
                             .frame(maxWidth: .infinity, minHeight: rowHeight, maxHeight: rowHeight, alignment: .leading)
                             .opacity(fade)
                     }
+                    ForEach(1...capped.count, id: \.self) { more in
+                        let extra = shown.count - capped.count + more
+                        Text(String(localized: "+\(extra) more"))
+                            .font(.system(size: 11))
+                            .foregroundStyle(dim)
+                            .lineLimit(1)
+                            .frame(height: rowHeight)
+                    }
                 }
-            }
-            if !fitsAll {
-                Text(String(localized: "+\(shown.count - count) more"))
-                    .font(.system(size: 11))
-                    .foregroundStyle(dim)
-                    .lineLimit(1)
-                    .frame(height: rowHeight)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
     }

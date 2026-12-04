@@ -26,6 +26,8 @@ struct ReminderRow: View {
     @State private var draftNotes = ""
     @State private var presentingSheet = false
     @State private var isNewDraft = false
+    /// Actions for a reminder that was deleted in Apple Reminders.
+    @State private var showRemovedActions = false
     @FocusState private var focus: EditField?
     @ObservedObject private var coordinator = InlineEditCoordinator.shared
 
@@ -102,8 +104,25 @@ struct ReminderRow: View {
             .padding(.trailing, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
-            .onTapGesture(perform: beginEditing)
+            .onTapGesture {
+                if reminder.externalRemoved { showRemovedActions = true } else { beginEditing() }
+            }
         }
+        .confirmationDialog(removedDialogTitle, isPresented: $showRemovedActions, titleVisibility: .visible) {
+            Button("Re-create in \(accountTitle)") { AppleRemindersSync.shared.recreateRemoved(reminder.id) }
+            Button("Keep as Chrono Reminder") { AppleRemindersSync.shared.keepRemovedAsLocal(reminder.id) }
+            Button("Delete", role: .destructive) { withAnimation { store.deleteReminder(reminder.id) } }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    private var accountTitle: String {
+        list?.externalSource?.accountTitle ?? String(localized: "Apple Reminders")
+    }
+
+    private var removedDialogTitle: String {
+        let title = reminder.title.isEmpty ? String(localized: "New Reminder") : reminder.title
+        return String(localized: "\"\(title)\" was deleted in \(accountTitle)")
     }
 
     /// Metadata line, #tags, location, URL pill and image strip (shared by the row and the card).
@@ -320,6 +339,7 @@ struct ReminderRow: View {
     /// Like Apple: the circle fills immediately and the reminder completes a moment later,
     /// so a second tap in between cancels it.
     private func toggleCompletion() {
+        if reminder.externalRemoved { showRemovedActions = true; return }
         // Android: completing from the card saves the typed text and closes the card.
         if isEditing { finishEditing() }
         feedbackTick += 1
@@ -345,7 +365,9 @@ struct ReminderRow: View {
 
     private var titleText: Text {
         let title = reminder.title.isEmpty ? String(localized: "New Reminder") : reminder.title
-        let base = Text(title).font(.system(size: 17)).foregroundColor(showsCompleted ? .secondary : .primary)
+        let removed = reminder.externalRemoved
+        let base = Text(title).font(.system(size: 17)).foregroundColor(showsCompleted || removed ? .secondary : .primary)
+            .strikethrough(removed)
         let marks = reminder.priorityLevel.marks
         guard !marks.isEmpty else { return base }
         return Text(marks + " ").font(.system(size: 17, weight: .semibold))
@@ -363,7 +385,13 @@ struct ReminderRow: View {
         let repeatText: String? = reminder.repeatRule.flatMap { $0.isActive ? RepeatEngine.summary($0) : nil }
         let completed: String? = showCompletedDate ? reminder.completedAt.map { ReminderFormatting.completedText($0) } : nil
         let listName: String? = showListName ? list?.name : nil
-        if due != nil || repeatText != nil || reminder.urgent || !reminder.subtasks.isEmpty || listName != nil || completed != nil {
+        if reminder.externalRemoved {
+            Text("This reminder was deleted in \(accountTitle)")
+                .font(.system(size: 14))
+                .foregroundStyle(.orange)
+                .lineLimit(1)
+                .padding(.top, 3)
+        } else if due != nil || repeatText != nil || reminder.urgent || !reminder.subtasks.isEmpty || listName != nil || completed != nil {
             ReminderMetaFlow(spacing: 8) {
                 if let listName {
                     Text(listName).foregroundStyle(.secondary)

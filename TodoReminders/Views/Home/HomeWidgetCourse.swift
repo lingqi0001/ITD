@@ -217,22 +217,32 @@ struct CourseHomeWidget: View {
             }
         }()
 
+        let activeSlot: Int = {
+            if case .empty = state { return 0 }
+            if size.w == 1 { return 1 }
+            if size.h == 1 && size.w < 4 { return 2 }
+            if size.h == 1 { return 3 }
+            if size.w < 4 { return 4 }
+            return 5
+        }()
+
         HomeWidgetSurface(argb: focus?.argb ?? defaultCourseArgb) {
-            if case .empty = state {
+            HomeWidgetSlotLayout(active: activeSlot) {
                 EmptyCourse(size: size)
-            } else if size.w == 1 {
+                    .homeWidgetSlot(activeSlot == 0)
                 Course1x1(state: state, tx: tx)
-            } else if size.h == 1 && size.w < 4 {
+                    .homeWidgetSlot(activeSlot == 1)
                 Course2x1(state: state, tx: tx)
-            } else if size.h == 1 {
+                    .homeWidgetSlot(activeSlot == 2)
                 Course4x1(state: state, tx: tx, todayBlocks: todayBlocks, now: now)
-            } else if size.w < 4 {
+                    .homeWidgetSlot(activeSlot == 3)
                 Course2x2(state: state, tx: tx, todayBlocks: todayBlocks)
-            } else {
+                    .homeWidgetSlot(activeSlot == 4)
                 Course4x2(
                     state: state, tx: tx, todayBlocks: todayBlocks, now: now, book: book,
                     nextDay: memoNextDay(today, data)
                 )
+                .homeWidgetSlot(activeSlot == 5)
             }
         }
     }
@@ -315,10 +325,11 @@ private struct ProgressLine: View {
     @Environment(\.homeCardInk) private var ink
 
     var body: some View {
-        GeometryReader { g in
-            ZStack(alignment: .leading) {
-                Rectangle().fill(ink.track)
-                Rectangle().fill(ink.primary).frame(width: g.size.width * min(max(progress, 0), 1))
+        Canvas { ctx, size in
+            let p = min(max(progress, 0), 1)
+            ctx.fill(Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 2), with: .color(ink.track))
+            if p > 0 {
+                ctx.fill(Path(roundedRect: CGRect(x: 0, y: 0, width: size.width * p, height: size.height), cornerRadius: 2), with: .color(ink.primary))
             }
         }
         .frame(height: 3)
@@ -332,12 +343,69 @@ private struct EmptyCourse: View {
     var body: some View {
         VStack(spacing: 2) {
             WText(String(localized: "Add timetable"), size.w == 1 ? 12 : 15, weight: .semibold, lines: 2, align: .center)
-            if size.w > 1 {
-                WText(String(localized: "Tap to set up your classes"), 12, alpha: 0.8, align: .center)
-            }
+            WText(String(localized: "Tap to set up your classes"), 12, alpha: 0.8, align: .center)
+                .frame(height: size.w > 1 ? nil : 0)
+                .clipped()
+                .opacity(size.w > 1 ? 1 : 0)
         }
         .padding(10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+private struct ClassRowLayout: Layout {
+    var periodWidth: CGFloat
+    var hasRoom: Bool
+    var hPad: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: proposal.width ?? 120, height: proposal.height ?? 18)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 4 else { return }
+        let bar = subviews[0], period = subviews[1], name = subviews[2], room = subviews[3]
+        let inner = bounds.insetBy(dx: hPad, dy: 0)
+        let barW: CGFloat = 3
+        let barGap: CGFloat = 5
+        let roomGap: CGFloat = hasRoom ? 4 : 0
+        let avail = max(inner.width - barW - barGap - periodWidth - roomGap, 0)
+
+        bar.place(
+            at: CGPoint(x: inner.minX, y: inner.midY),
+            anchor: .leading,
+            proposal: ProposedViewSize(width: barW, height: max(bounds.height - 6, 1))
+        )
+        let px = inner.minX + barW + barGap
+        let pFit = period.sizeThatFits(ProposedViewSize(width: periodWidth, height: bounds.height))
+        period.place(
+            at: CGPoint(x: px, y: inner.midY),
+            anchor: .leading,
+            proposal: ProposedViewSize(width: periodWidth, height: min(pFit.height, bounds.height))
+        )
+
+        var roomW: CGFloat = 0
+        if hasRoom {
+            let maxRoomW = avail * 0.7 / 1.7
+            let rFit = room.sizeThatFits(ProposedViewSize(width: maxRoomW, height: nil))
+            roomW = min(rFit.width, maxRoomW)
+            room.place(
+                at: CGPoint(x: inner.maxX, y: inner.midY),
+                anchor: .trailing,
+                proposal: ProposedViewSize(width: roomW, height: min(rFit.height, bounds.height))
+            )
+        } else {
+            room.place(at: inner.origin, anchor: .topLeading, proposal: .zero)
+        }
+
+        let nx = px + periodWidth
+        let nameW = max(0, inner.maxX - (hasRoom ? roomW + 4 : 0) - nx)
+        let nFit = name.sizeThatFits(ProposedViewSize(width: nameW, height: bounds.height))
+        name.place(
+            at: CGPoint(x: nx, y: inner.midY),
+            anchor: .leading,
+            proposal: ProposedViewSize(width: nameW, height: min(nFit.height, bounds.height))
+        )
     }
 }
 
@@ -354,37 +422,62 @@ private struct ClassRow: View {
 
     var body: some View {
         let b = block
-        GeometryReader { g in
-            let hPad: CGFloat = current ? 4 : 0
-            // Room takes at most 0.7 / 1.7 of what is left after the bar and period (Android weight 0.7, fill = false).
-            let avail = max(g.size.width - hPad * 2 - 3 - 5 - periodWidth - 4, 0)
-            HStack(spacing: 0) {
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(current ? ink.primary : b.color)
-                    .overlay { RoundedRectangle(cornerRadius: 2).strokeBorder(ink.primary.opacity(ink.isLight ? 0.25 : 0.6), lineWidth: 0.5) }
-                    .frame(width: 3, height: max(height - 6, 1))
-                Spacer().frame(width: 5)
-                WText(showTime ? tx.time(b.startAt) : tx.shortPeriod(b), 11, alpha: 0.8)
-                    .frame(width: periodWidth, alignment: .leading)
-                WText(b.name, 12, weight: .semibold)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if hasRoom(b) {
-                    Spacer().frame(width: 4)
-                    WText(b.room, 11, alpha: 0.8, align: .trailing)
-                        .frame(maxWidth: avail * 0.7 / 1.7, alignment: .trailing)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .padding(.horizontal, hPad)
-            .frame(width: g.size.width, height: height)
-            .background {
-                if current {
-                    RoundedRectangle(cornerRadius: 5).fill(ink.primary.opacity(ink.isLight ? 0.10 : 0.20))
-                }
-            }
+        let hPad: CGFloat = current ? 4 : 0
+        let roomPresent = hasRoom(b)
+        ClassRowLayout(periodWidth: periodWidth, hasRoom: roomPresent, hPad: hPad) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(current ? ink.primary : b.color)
+                .overlay { RoundedRectangle(cornerRadius: 2).strokeBorder(ink.primary.opacity(ink.isLight ? 0.25 : 0.6), lineWidth: 0.5) }
+            WText(showTime ? tx.time(b.startAt) : tx.shortPeriod(b), 11, alpha: 0.8)
+            WText(b.name, 12, weight: .semibold)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            WText(roomPresent ? b.room : "", 11, alpha: 0.8, align: .trailing)
+                .fixedSize(horizontal: false, vertical: true)
+                .opacity(roomPresent ? 1 : 0)
         }
         .frame(height: height)
+        .background {
+            if current {
+                RoundedRectangle(cornerRadius: 5).fill(ink.primary.opacity(ink.isLight ? 0.10 : 0.20))
+            }
+        }
         .opacity(past ? 0.45 : 1)
+    }
+}
+
+private struct CourseTimelineLayout: Layout {
+    var xFracs: [CGFloat]
+    var wFracs: [CGFloat]
+    var markerFrac: CGFloat?
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: proposal.width ?? 160, height: 18)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let w = bounds.width
+        for i in 0..<min(xFracs.count, subviews.count) {
+            let x = bounds.minX + w * xFracs[i] + 1
+            let bw = max(w * wFracs[i] - 2, 4)
+            subviews[i].place(
+                at: CGPoint(x: x, y: bounds.minY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: bw, height: 18)
+            )
+        }
+        if subviews.count > xFracs.count {
+            let marker = subviews[xFracs.count]
+            if let markerFrac {
+                let x = bounds.minX + w * markerFrac
+                marker.place(
+                    at: CGPoint(x: max(x - 2, bounds.minX), y: bounds.minY),
+                    anchor: .topLeading,
+                    proposal: ProposedViewSize(width: 4, height: 18)
+                )
+            } else {
+                marker.place(at: bounds.origin, anchor: .topLeading, proposal: .zero)
+            }
+        }
     }
 }
 
@@ -401,39 +494,37 @@ private struct CourseTimeline: View {
         let start = blocks.map(\.startAt).min() ?? now
         let end = max(blocks.map(\.endAt).max() ?? now, start.addingTimeInterval(0.001))
         let span = end.timeIntervalSince(start)
-        GeometryReader { g in
-            let w = g.size.width
-            ZStack(alignment: .topLeading) {
-                ForEach(blocks) { b in
-                    let x = w * CGFloat(b.startAt.timeIntervalSince(start) / span)
-                    let bw = max(w * CGFloat(b.endAt.timeIntervalSince(b.startAt) / span) - 2, 4)
-                    let current = showMarker && now >= b.startAt && now < b.endAt
-                    let past = dimPast && now >= b.endAt
-                    let idleBlockText: Color = HomeCardPalette.luma(of: b.color) > 0.72 ? HomeCardPalette.darkInk : .white
-                    let blockText: Color = current ? b.color : idleBlockText
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 4).fill(current ? ink.primary : b.color)
-                        RoundedRectangle(cornerRadius: 4).strokeBorder(ink.primary.opacity(current ? 1 : 0.55), lineWidth: 1)
-                        if bw > 26 {
-                            WText(b.name, 10, weight: .semibold, color: blockText)
-                                .padding(.horizontal, 3)
-                        } else if bw > 12 {
-                            WText(tx.shortPeriod(b), 9, color: blockText)
-                        }
+        let xFracs = blocks.map { CGFloat($0.startAt.timeIntervalSince(start) / span) }
+        let wFracs = blocks.map { CGFloat($0.endAt.timeIntervalSince($0.startAt) / span) }
+        let markerFrac: CGFloat? = (showMarker && now >= start && now <= end)
+            ? CGFloat(now.timeIntervalSince(start) / span)
+            : nil
+
+        CourseTimelineLayout(xFracs: xFracs, wFracs: wFracs, markerFrac: markerFrac) {
+            ForEach(blocks) { b in
+                let current = showMarker && now >= b.startAt && now < b.endAt
+                let past = dimPast && now >= b.endAt
+                let idleBlockText: Color = HomeCardPalette.luma(of: b.color) > 0.72 ? HomeCardPalette.darkInk : .white
+                let blockText: Color = current ? b.color : idleBlockText
+                ZStack {
+                    RoundedRectangle(cornerRadius: 4).fill(current ? ink.primary : b.color)
+                    RoundedRectangle(cornerRadius: 4).strokeBorder(ink.primary.opacity(current ? 1 : 0.55), lineWidth: 1)
+                    ViewThatFits(in: .horizontal) {
+                        WText(b.name, 10, weight: .semibold, color: blockText).padding(.horizontal, 3)
+                        WText(tx.shortPeriod(b), 9, color: blockText)
+                        Color.clear
                     }
-                    .frame(width: bw, height: 18)
-                    .opacity(past ? 0.45 : 1)
-                    .offset(x: x + 1)
                 }
-                if showMarker && now >= start && now <= end {
-                    let x = w * CGFloat(now.timeIntervalSince(start) / span)
-                    Rectangle().fill(ink.isLight ? Color.white.opacity(0.6) : Color.black.opacity(0.35)).frame(width: 4, height: 18).offset(x: max(x - 2, 0))
-                    Rectangle().fill(ink.primary).frame(width: 2, height: 18).offset(x: max(x - 1, 1))
-                }
+                .opacity(past ? 0.45 : 1)
             }
-            .frame(width: w, height: 18, alignment: .topLeading)
+            ZStack {
+                Rectangle().fill(ink.isLight ? Color.white.opacity(0.6) : Color.black.opacity(0.35)).frame(width: 4, height: 18)
+                Rectangle().fill(ink.primary).frame(width: 2, height: 18)
+            }
+            .opacity(markerFrac != nil ? 1 : 0)
         }
         .frame(height: 18)
+        .frame(maxWidth: .infinity)
         .background(ink.primary.opacity(ink.isLight ? 0.10 : 0.14))
         .clipShape(RoundedRectangle(cornerRadius: 5))
     }
@@ -611,6 +702,54 @@ private struct Course4x1: View {
 
 // MARK: - 2×2
 
+private struct Course2x2RestLayout: Layout {
+    var rowCount: Int
+    var rowHeight: CGFloat = 18
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: proposal.width ?? 140, height: proposal.height ?? rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard rowCount > 0 else {
+            for subview in subviews {
+                subview.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
+            }
+            return
+        }
+        let fit = max(Int(bounds.height / rowHeight), 0)
+        let overflow = rowCount > fit
+        let shownCount = overflow ? max(fit - 1, 0) : rowCount
+        var y = bounds.minY
+        for i in 0..<rowCount where i < subviews.count {
+            if i < shownCount {
+                subviews[i].place(
+                    at: CGPoint(x: bounds.minX, y: y),
+                    anchor: .topLeading,
+                    proposal: ProposedViewSize(width: max(0, bounds.width), height: rowHeight)
+                )
+                y += rowHeight
+            } else {
+                subviews[i].place(at: bounds.origin, anchor: .topLeading, proposal: .zero)
+            }
+        }
+        let moreSlotCount = subviews.count - rowCount
+        let targetMoreIndex = overflow && fit > 0 ? (rowCount - shownCount - 1) : -1
+        for m in 0..<moreSlotCount {
+            let subview = subviews[rowCount + m]
+            if m == targetMoreIndex {
+                subview.place(
+                    at: CGPoint(x: bounds.minX, y: y),
+                    anchor: .topLeading,
+                    proposal: ProposedViewSize(width: max(0, bounds.width), height: rowHeight)
+                )
+            } else {
+                subview.place(at: bounds.origin, anchor: .topLeading, proposal: .zero)
+            }
+        }
+    }
+}
+
 private struct Course2x2: View {
     let state: CourseWidgetState
     let tx: CourseTexts
@@ -661,32 +800,30 @@ private struct Course2x2: View {
 
     var body: some View {
         let rest = self.rest
+        let capped = Array(rest.prefix(6))
         VStack(alignment: .leading, spacing: 0) {
             focusCard
             Spacer().frame(height: 6)
-            GeometryReader { g in
-                let rowH: CGFloat = 18
-                let fit = max(Int(g.size.height / rowH), 0)
+            Course2x2RestLayout(rowCount: rest.isEmpty ? 0 : capped.count, rowHeight: 18) {
                 if rest.isEmpty {
                     if state.isLive {
                         WText(tx.laterNone, 12, alpha: 0.75)
-                            .frame(width: g.size.width, height: g.size.height, alignment: .leading)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    } else {
+                        Color.clear
                     }
                 } else {
-                    let shown = rest.count > fit ? Array(rest.prefix(max(fit - 1, 0))) : rest
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(shown) { b in
-                            ClassRow(block: b, tx: tx, height: rowH)
-                        }
-                        if rest.count > shown.count && fit > 0 {
-                            let more = rest.count - shown.count
-                            WText(String(localized: "+\(more) more classes"), 11, alpha: 0.7)
-                                .frame(height: rowH)
-                        }
+                    ForEach(capped) { b in
+                        ClassRow(block: b, tx: tx, height: 18)
                     }
-                    .frame(width: g.size.width, alignment: .leading)
+                    ForEach(1...capped.count, id: \.self) { more in
+                        let extra = rest.count - capped.count + more
+                        WText(String(localized: "+\(extra) more classes"), 11, alpha: 0.7)
+                            .frame(height: 18)
+                    }
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .padding(10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -694,6 +831,50 @@ private struct Course2x2: View {
 }
 
 // MARK: - 4×2
+
+private struct Course4x2ColumnsLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: proposal.width ?? 320, height: proposal.height ?? 100)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 3 else { return }
+        let total = max(bounds.width - 21, 0)
+        let leftW = total * 1.6 / 2.6
+        let rightW = total * 1 / 2.6
+        subviews[0].place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: leftW, height: bounds.height))
+        subviews[1].place(at: CGPoint(x: bounds.minX + leftW + 10, y: bounds.minY), anchor: .topLeading, proposal: ProposedViewSize(width: 1, height: bounds.height))
+        subviews[2].place(at: CGPoint(x: bounds.minX + leftW + 21, y: bounds.minY), anchor: .topLeading, proposal: ProposedViewSize(width: rightW, height: bounds.height))
+    }
+}
+
+private struct Course4x2RowStackLayout: Layout {
+    var rowHeight: CGFloat
+    var startIndex: Int
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: proposal.width ?? 120, height: proposal.height ?? rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let fit = max(Int(bounds.height / rowHeight), 1)
+        let from = max(min(startIndex, max(subviews.count - fit, 0)), 0)
+        let to = min(from + fit, subviews.count)
+        var y = bounds.minY
+        for (index, subview) in subviews.enumerated() {
+            if index >= from && index < to {
+                subview.place(
+                    at: CGPoint(x: bounds.minX, y: y),
+                    anchor: .topLeading,
+                    proposal: ProposedViewSize(width: max(0, bounds.width), height: rowHeight)
+                )
+                y += rowHeight
+            } else {
+                subview.place(at: bounds.origin, anchor: .topLeading, proposal: .zero)
+            }
+        }
+    }
+}
 
 private struct Course4x2: View {
     let state: CourseWidgetState
@@ -737,18 +918,12 @@ private struct Course4x2: View {
                 ProgressLine(progress: progress).padding(.top, 4)
             }
             Spacer().frame(height: 6)
-            GeometryReader { g in
-                let total = max(g.size.width - 21, 0)
-                HStack(spacing: 0) {
-                    todayColumn(height: g.size.height)
-                        .frame(width: total * 1.6 / 2.6, height: g.size.height, alignment: .topLeading)
-                    Spacer().frame(width: 10)
-                    Rectangle().fill(ink.divider).frame(width: 1, height: g.size.height)
-                    Spacer().frame(width: 10)
-                    nextColumn(height: g.size.height)
-                        .frame(width: total * 1 / 2.6, height: g.size.height, alignment: .topLeading)
-                }
+            Course4x2ColumnsLayout {
+                todayColumn
+                Rectangle().fill(ink.divider)
+                nextColumn
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
@@ -756,18 +931,15 @@ private struct Course4x2: View {
     }
 
     /// Today's classes from the first one not yet over; the current one is highlighted, past ones dimmed.
-    @ViewBuilder private func todayColumn(height: CGFloat) -> some View {
+    @ViewBuilder private var todayColumn: some View {
         let rowH: CGFloat = 19
-        let fit = max(Int(height / rowH), 1)
         if todayBlocks.isEmpty {
             WText(tx.noClass, 13, alpha: 0.8)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         } else {
             let firstOpen = todayBlocks.firstIndex { $0.endAt > now } ?? todayBlocks.count
-            let from = max(min(firstOpen, max(todayBlocks.count - fit, 0)), 0)
-            let shown = Array(todayBlocks[from..<min(from + fit, todayBlocks.count)])
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(shown) { b in
+            Course4x2RowStackLayout(rowHeight: rowH, startIndex: firstOpen) {
+                ForEach(todayBlocks) { b in
                     ClassRow(
                         block: b, tx: tx, height: rowH,
                         past: now >= b.endAt,
@@ -776,13 +948,13 @@ private struct Course4x2: View {
                     )
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
     }
 
     /// The next class day (tomorrow when it has classes).
-    @ViewBuilder private func nextColumn(height: CGFloat) -> some View {
+    @ViewBuilder private var nextColumn: some View {
         let rowH: CGFloat = 17
-        let totalRows = Int(height / rowH)
         VStack(alignment: .leading, spacing: 0) {
             WText(nextDay.map { tx.day($0.day) } ?? String(localized: "Tomorrow"), 12, weight: .semibold, alpha: 0.85)
                 .frame(height: rowH)
@@ -791,17 +963,20 @@ private struct Course4x2: View {
                 if notTomorrow {
                     WText(String(localized: "No classes tomorrow"), 11, alpha: 0.7).frame(height: rowH)
                 }
-                let fit = max(totalRows - (notTomorrow ? 2 : 1), 0)
-                ForEach(Array(nextDay.blocks.prefix(fit))) { b in
-                    HStack(spacing: 0) {
-                        WText(tx.time(b.startAt), 11, alpha: 0.8).frame(width: 36, alignment: .leading)
-                        WText(b.name, 12, weight: .medium).frame(maxWidth: .infinity, alignment: .leading)
+                Course4x2RowStackLayout(rowHeight: rowH, startIndex: 0) {
+                    ForEach(nextDay.blocks) { b in
+                        HStack(spacing: 0) {
+                            WText(tx.time(b.startAt), 11, alpha: 0.8).frame(width: 36, alignment: .leading)
+                            WText(b.name, 12, weight: .medium).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .frame(height: rowH)
                     }
-                    .frame(height: rowH)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
                 WText(tx.nothingSoon, 11, alpha: 0.75)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }

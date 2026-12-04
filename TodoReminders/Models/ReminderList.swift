@@ -63,7 +63,10 @@ struct ReminderList: Codable, Identifiable, Equatable, Hashable {
     var smartFilters: CustomSmartFilters? = nil
     var columns: Bool = false
     var othersCollapsed: Bool = false
+    /// Set when this list mirrors a list from Apple Reminders (see AppleRemindersSync).
+    var externalSource: ExternalListSource? = nil
     var isSmartList: Bool { listType == "smart_list" }
+    var isExternal: Bool { externalSource != nil }
     var isGrocery: Bool { listType == "grocery" || listType == "groceries" }
 
     init(id: String = UUID().uuidString, name: String, colorArgb: UInt32 = ListPalette.defaultArgb, icon: String = "list.bullet") {
@@ -116,6 +119,7 @@ struct ReminderList: Codable, Identifiable, Equatable, Hashable {
         smartFilters = try? c.decodeIfPresent(CustomSmartFilters.self, forKey: .smartFilters)
         columns = (try? c.decode(Bool.self, forKey: .columns)) ?? false
         othersCollapsed = (try? c.decode(Bool.self, forKey: .othersCollapsed)) ?? false
+        externalSource = try? c.decodeIfPresent(ExternalListSource.self, forKey: .externalSource)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -137,11 +141,24 @@ struct ReminderList: Codable, Identifiable, Equatable, Hashable {
         try c.encodeIfPresent(smartFilters, forKey: .smartFilters)
         try c.encode(columns, forKey: .columns)
         try c.encode(othersCollapsed, forKey: .othersCollapsed)
+        try c.encodeIfPresent(externalSource, forKey: .externalSource)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, color, icon, reminders, sections, showCompleted, sort, ascending, isGroup, parentGroupId, templateId, listType, smartFilters, columns, othersCollapsed, colorArgb
+        case id, name, color, icon, reminders, sections, showCompleted, sort, ascending, isGroup, parentGroupId, templateId, listType, smartFilters, columns, othersCollapsed, colorArgb, externalSource
     }
+}
+
+/// Where a mirrored list comes from: an Apple Reminders list on one account of this device.
+struct ExternalListSource: Codable, Equatable, Hashable {
+    /// EKCalendar.calendarIdentifier (local to this device).
+    var calendarId: String
+    /// EKSource.sourceIdentifier and its display title ("iCloud", "Exchange"...).
+    var accountId: String
+    var accountTitle: String
+    /// False when the account or sharer does not let this device change items in the list.
+    var allowsItemChanges: Bool = true
+    var allowsListChanges: Bool = true
 }
 
 /// Apple Reminders list colors (light variants), same order as Android NewListSheet.

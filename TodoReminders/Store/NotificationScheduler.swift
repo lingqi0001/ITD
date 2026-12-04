@@ -94,6 +94,8 @@ final class NotificationScheduler: NSObject, ObservableObject, UNUserNotificatio
     static let shared = NotificationScheduler()
 
     @Published var activeUrgentAlarm: UrgentAlarmItem?
+    /// Set by the app, so an alarm's Stop button can queue the next occurrence of a repeating reminder.
+    var rescheduleReminders: (@MainActor () -> Void)?
     private var alarmTimer: Timer?
 
     private let categoryIdentifier = "todo.reminder.actions"
@@ -146,10 +148,14 @@ final class NotificationScheduler: NSObject, ObservableObject, UNUserNotificatio
 
     // MARK: - Scheduling
 
-    func schedule(_ r: Reminder) {
+    /// `keepingSnooze` is for bulk rescheduling (launch, sync), which must not drop a running snooze.
+    func schedule(_ r: Reminder, keepingSnooze: Bool = false) {
+        let keep = keepingSnooze && !r.completed
         let previousChildren = Self.subtaskIds[r.id] ?? []
-        cancel([r.id])
-        cancel(previousChildren)
+        cancel([r.id], keepingSnooze: keep)
+        cancel(previousChildren, keepingSnooze: keep)
+        // Apple Reminders already alerts for reminders mirrored from it.
+        if Self.externalReminderIds.contains(r.id) && !Self.externalAlertsEnabled && !r.urgent { return }
         Self.subtaskIds[r.id] = r.subtasks.map(\.id)
         if !r.completed, r.dateEnabled, r.dueAt != nil {
             var cal = Calendar(identifier: .gregorian)
@@ -165,7 +171,7 @@ final class NotificationScheduler: NSObject, ObservableObject, UNUserNotificatio
                       var next = RepeatEngine.nextOccurrence(for: r, from: occurrence, now: now) else {
                     // Not repeating: the early alert may be past but the due alert can still be ahead.
                     scheduleRequests(for: r, occurrence: occurrence, earlyOffset: earlyOffset, cal: cal, now: now)
-                    scheduleSubtasks(r)
+                    scheduleSubtasks(r, keepingSnooze: keep)
                     return
                 }
                 var steps = 0
@@ -179,7 +185,7 @@ final class NotificationScheduler: NSObject, ObservableObject, UNUserNotificatio
             scheduleRequests(for: r, occurrence: occurrence, earlyOffset: earlyOffset, cal: cal, now: now)
         }
         scheduleLocationAlert(for: r)
-        scheduleSubtasks(r)
+        scheduleSubtasks(r, keepingSnooze: keep)
     }
 
     private func scheduleLocationAlert(for r: Reminder) {
@@ -207,29 +213,35 @@ final class NotificationScheduler: NSObject, ObservableObject, UNUserNotificatio
         center.add(request, withCompletionHandler: nil)
     }
 
-    private func scheduleSubtasks(_ parent: Reminder) {
+    private func scheduleSubtasks(_ parent: Reminder, keepingSnooze: Bool) {
         for subtask in parent.subtasks {
             guard let detail = subtask.notificationReminder else {
                 cancel([subtask.id])
                 continue
             }
-            schedule(detail)
+            schedule(detail, keepingSnooze: keepingSnooze)
         }
     }
 
     /// Removes pending and delivered notifications (due + early + snooze + location + child alarms) for reminder ids.
-    func cancel(_ ids: [String]) {
+    func cancel(_ ids: [String], keepingSnooze: Bool = false) {
         guard !ids.isEmpty else { return }
-        var identifiers = ids.flatMap { [$0, "\($0).early", "\($0).snooze", "\($0).location"] }
+        let suffixes = keepingSnooze ? ["", ".early", ".location"] : ["", ".early", ".snooze", ".location"]
         let children = ids.flatMap { Self.subtaskIds[$0] ?? [] }
-        identifiers.append(contentsOf: children.flatMap { [$0, "\($0).early", "\($0).snooze", "\($0).location"] })
+        let identifiers = (ids + children).flatMap { id in suffixes.map { id + $0 } }
         center.removePendingNotificationRequests(withIdentifiers: identifiers)
         center.removeDeliveredNotifications(withIdentifiers: identifiers)
+        // Bulk rescheduling also leaves a ringing urgent alarm and its follow-ups alone.
+        UrgentAlarms.cancel(identifiers, keepingStarted: keepingSnooze)
         for id in ids { Self.subtaskIds.removeValue(forKey: id) }
     }
 
     /// Child notification identities retained so removing a subtask also removes its alarm.
     private static var subtaskIds: [String: [String]] = [:]
+    /// Reminders (and their subtasks) mirrored from Apple Reminders; kept current by ReminderStore.
+    static var externalReminderIds: Set<String> = []
+    /// "Also remind with Chrono" in the Apple Reminders settings.
+    static var externalAlertsEnabled: Bool { UserDefaults.standard.bool(forKey: "apple.reminders.extraAlerts") }
 
     // MARK: - Helpers
 
@@ -267,7 +279,13 @@ final class NotificationScheduler: NSObject, ObservableObject, UNUserNotificatio
         comps.timeZone = cal.timeZone
         let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
         let request = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
-        center.add(request, withCompletionHandler: nil)
+        // The due alert of an urgent reminder is a system alarm; its early alert stays a notification.
+        if r.urgent, id == r.id, UrgentAlarms.isAuthorized {
+            UrgentAlarms.schedule(identifier: id, reminderId: r.id, title: content.title,
+                                  at: fireDate, fallback: request)
+        } else {
+            center.add(request, withCompletionHandler: nil)
+        }
     }
 
     // MARK: - UNUserNotificationCenterDelegate
@@ -358,7 +376,7 @@ final class NotificationScheduler: NSObject, ObservableObject, UNUserNotificatio
         }
     }
 
-    private func scheduleSnooze(id: String, title: String, body: String, urgent: Bool) {
+    func scheduleSnooze(id: String, title: String, body: String, urgent: Bool) {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
@@ -373,7 +391,13 @@ final class NotificationScheduler: NSObject, ObservableObject, UNUserNotificatio
             trigger: UNTimeIntervalNotificationTrigger(timeInterval: 9 * 60, repeats: false)
         )
         center.removePendingNotificationRequests(withIdentifiers: ["\(id).snooze"])
-        center.add(request, withCompletionHandler: nil)
+        UrgentAlarms.cancel(["\(id).snooze"])
+        if urgent, UrgentAlarms.isAuthorized {
+            UrgentAlarms.schedule(identifier: "\(id).snooze", reminderId: id, title: title,
+                                  at: Date().addingTimeInterval(9 * 60), fallback: request)
+        } else {
+            center.add(request, withCompletionHandler: nil)
+        }
     }
 
     private func complete(_ id: String) {

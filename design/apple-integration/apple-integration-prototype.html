@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>苹果集成 · 页面原型</title>
+<style>
+:root{--bg:#F2F1F6;--card:#fff;--ink:#111;--dim:#8e8e93;--line:#e5e5ea;--accent:#0A84FF;--red:#FF3B30;--orange:#FF9500;--green:#34C759}
+*{box-sizing:border-box}
+body{margin:0;background:#e9e8ee;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink)}
+h1{text-align:center;font-size:22px;margin:28px 0 4px}
+.sub{text-align:center;color:#666;font-size:13px;margin-bottom:8px}
+.page{display:flex;gap:40px;padding:24px;align-items:flex-start;flex-wrap:wrap;justify-content:center}
+.wrap{display:flex;flex-direction:column;align-items:center;gap:14px;width:390px}
+.cap{font-size:13px;color:#333;line-height:1.55;background:#fff;border-radius:12px;padding:10px 14px;width:100%}
+.cap b{display:block;font-size:14px;margin-bottom:2px}
+.phone{width:390px;height:800px;background:var(--bg);border-radius:44px;box-shadow:0 0 0 10px #1c1c1e,0 20px 60px rgba(0,0,0,.25);overflow:hidden;position:relative;flex:none}
+.nav{height:96px;padding:52px 16px 0;display:flex;align-items:center;font-size:17px;position:relative}
+.nav .t{position:absolute;left:0;right:0;text-align:center;font-weight:600;pointer-events:none}
+.nav .l,.nav .r{color:var(--accent);z-index:1}
+.nav .r{margin-left:auto;font-weight:600}
+.pill{background:#fff;border-radius:999px;padding:6px 13px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.scroll{position:absolute;inset:96px 0 0;overflow-y:auto;padding:4px 16px 40px}
+.big{font-size:32px;font-weight:700;margin:2px 4px 12px}
+.hd{font-size:13px;color:var(--dim);text-transform:uppercase;margin:18px 16px 6px}
+.ft{font-size:12.5px;color:var(--dim);margin:6px 16px 0;line-height:1.4}
+.grp{background:var(--card);border-radius:12px;overflow:hidden}
+.row{display:flex;align-items:center;gap:12px;min-height:44px;padding:10px 16px;font-size:16px;position:relative}
+.row+.row::before{content:"";position:absolute;top:0;left:16px;right:0;border-top:.5px solid var(--line)}
+.row.ind+.row.ind::before{left:56px}
+.row .v{margin-left:auto;color:var(--dim);font-size:15px;display:flex;align-items:center;gap:6px}
+.chev::after{content:"›";color:#c4c4c7;font-size:22px;margin-left:4px;line-height:1}
+.ico{width:30px;height:30px;border-radius:7px;display:grid;place-items:center;color:#fff;font-size:15px;flex:none}
+.dot{width:12px;height:12px;border-radius:50%;flex:none}
+.tog{width:51px;height:31px;border-radius:999px;background:var(--green);position:relative;flex:none;margin-left:auto}
+.tog::after{content:"";position:absolute;right:2px;top:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 2px 4px rgba(0,0,0,.2)}
+.tog.off{background:#e9e9eb}.tog.off::after{right:auto;left:2px}
+.badge{background:var(--red);color:#fff;font-size:12px;font-weight:600;border-radius:999px;padding:1px 7px}
+.blue{color:var(--accent)}.red{color:var(--red)}
+.seg{display:flex;background:#e3e3e8;border-radius:9px;padding:2px;margin-left:auto;font-size:13px}
+.seg span{padding:5px 12px;border-radius:7px}.seg .on{background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.12);font-weight:600}
+.status{background:var(--card);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.status .top{display:flex;align-items:center;gap:12px}
+.status .big2{font-size:17px;font-weight:600}
+.status .s{font-size:13px;color:var(--dim)}
+.btn{background:#e8f1ff;color:var(--accent);border-radius:10px;text-align:center;padding:10px;font-weight:600;font-size:15px}
+.warn{background:#fff4e5;color:#a05a00;border-radius:10px;padding:10px 12px;font-size:13.5px;display:flex;gap:8px;align-items:center}
+.warn .chev::after{color:#d29a4e}
+/* home lists */
+.lg{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:14px;flex:none}
+.cnt{margin-left:auto;color:var(--dim)}
+/* reminder rows */
+.rr{display:flex;gap:12px;padding:11px 16px;position:relative;font-size:16px}
+.rr+.rr::before{content:"";position:absolute;top:0;left:50px;right:0;border-top:.5px solid var(--line)}
+.circ{width:22px;height:22px;border-radius:50%;border:1.6px solid #c7c7cc;flex:none;margin-top:1px}
+.rr .m{font-size:13px;color:var(--dim);margin-top:2px}
+.rr.gone .tt{text-decoration:line-through;color:var(--dim)}
+.rr.gone .circ{border-style:dashed}
+.rr.gone .m{color:var(--orange)}
+.lt{font-size:30px;font-weight:700;margin:2px 4px 10px}
+.sec{font-weight:700;font-size:17px;margin:16px 4px 6px}
+/* sheet */
+.dim{position:absolute;inset:0;background:rgba(0,0,0,.28)}
+.sheet{position:absolute;left:8px;right:8px;bottom:10px;display:flex;flex-direction:column;gap:8px}
+.sheet .g{background:rgba(250,250,252,.97);border-radius:14px;overflow:hidden}
+.sheet .h{font-size:13px;color:var(--dim);text-align:center;padding:14px 16px;line-height:1.4}
+.sheet .a{text-align:center;padding:16px;font-size:19px;color:var(--accent);border-top:.5px solid var(--line)}
+.sheet .a.red{color:var(--red)}
+.sheet .c{background:#fff;border-radius:14px;text-align:center;padding:16px;font-size:19px;color:var(--accent);font-weight:600}
+/* toast */
+.toast{position:absolute;left:16px;right:16px;bottom:34px;background:rgba(30,30,32,.92);color:#fff;border-radius:14px;padding:13px 16px;display:flex;align-items:center;font-size:15px}
+.toast b{margin-left:auto;color:#64a9ff}
+/* editor */
+.field{font-size:16px;padding:12px 16px}
+.field.ph{color:#c4c4c7}
+.chip{display:inline-block;background:#eef0f4;border-radius:999px;padding:3px 10px;font-size:13px;margin:2px 4px 2px 0}
+/* conflict */
+.cf{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px 12px}
+.opt{border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;font-size:14px}
+.opt .w{font-size:11.5px;color:var(--dim);margin-bottom:3px}
+.opt.sel{border-color:var(--accent);background:#f0f6ff}
+.fl{font-size:12.5px;color:var(--dim);padding:10px 16px 0}
+</style></head><body>
+<h1>苹果日历 / 提醒事项集成 · 页面原型</h1>
+<div class="sub">静态示意图，常规外观；像素外观和英文版在实现时同步适配</div>
+<div class="page">
+
+<!-- 1 设置入口 -->
+<div class="wrap">
+<div class="phone">
+  <div class="nav"><span class="l pill">‹</span><span class="t">设置</span></div>
+  <div class="scroll">
+    <div class="hd">账户</div>
+    <div class="grp"><div class="row chev">登录与同步</div></div>
+    <div class="hd">Apple 集成</div>
+    <div class="grp">
+      <div class="row ind"><span class="ico" style="background:#FF3B30">📅</span>Apple 日历<span class="v chev">双向同步</span></div>
+      <div class="row ind"><span class="ico" style="background:#FF9500">☑︎</span>Apple 提醒事项<span class="v chev"><span class="badge">2</span>只读</span></div>
+    </div>
+    <div class="ft">在 Glasmio 中查看和管理 iPhone 上的日历与提醒事项。</div>
+    <div class="hd">外观</div>
+    <div class="grp"><div class="row">外观<span class="v">跟随系统</span></div><div class="row chev">皮肤<span class="v">常规</span></div></div>
+    <div class="hd">语言</div>
+    <div class="grp"><div class="row">语言<span class="v">跟随系统</span></div></div>
+  </div>
+</div>
+<div class="cap"><b>① 设置 → Apple 集成</b>放在「账户」分区下面。日历和提醒事项分开两行，右侧显示状态：未连接 / 只读 / 双向同步 / 已暂停 / 需要授权。有同步问题时显示红色数字。</div>
+</div>
+
+<!-- 2 首次连接 -->
+<div class="wrap">
+<div class="phone">
+  <div class="nav"><span class="l pill">‹</span><span class="t">Apple 提醒事项</span></div>
+  <div class="scroll" style="text-align:center;padding-top:40px">
+    <div style="font-size:64px">☑︎</div>
+    <div style="font-size:24px;font-weight:700;margin:12px 0 18px">连接 Apple 提醒事项</div>
+    <div style="text-align:left;font-size:15px;line-height:1.6;background:#fff;border-radius:14px;padding:14px 16px">
+      · 在 Glasmio 中查看 iPhone 上所有的提醒事项列表<br>
+      · 可以只查看，也可以在 Glasmio 中修改<br>
+      · 数据保存在本机，不会自动上传<br>
+      · 随时可以暂停或断开，不会删除苹果的数据
+    </div>
+    <div class="btn" style="margin-top:26px;background:var(--accent);color:#fff;padding:14px">连接</div>
+    <div class="ft" style="text-align:center;margin-top:12px">点「连接」后，系统会请求访问提醒事项的权限。</div>
+  </div>
+</div>
+<div class="cap"><b>② 首次连接 · 说明页</b>点「连接」才弹出系统授权。被拒绝时按钮变成「去系统设置开启」。日历只授权了「仅添加」时显示：只能新建，无法读取已有日程。</div>
+</div>
+
+<!-- 3 范围预览 -->
+<div class="wrap">
+<div class="phone">
+  <div class="nav"><span class="l pill">‹</span><span class="t">选择要显示的内容</span></div>
+  <div class="scroll">
+    <div class="hd">iCloud</div>
+    <div class="grp">
+      <div class="row"><span class="dot" style="background:#0A84FF"></span>提醒<span class="v blue">✓</span></div>
+      <div class="row"><span class="dot" style="background:#FF9500"></span>工作<span class="v blue">✓</span></div>
+      <div class="row"><span class="dot" style="background:#34C759"></span>家庭购物<span class="v blue">✓</span></div>
+      <div class="row"><span class="dot" style="background:#AF52DE"></span>和小明共享 🔒<span class="v blue">✓</span></div>
+    </div>
+    <div class="ft">🔒 表示共享者没有给你编辑权限，只能查看。</div>
+    <div class="hd">Exchange</div>
+    <div class="grp"><div class="row"><span class="dot" style="background:#5856D6"></span>Tasks<span class="v"></span></div></div>
+    <div class="hd">同步方式</div>
+    <div class="grp">
+      <div class="row">只读<span class="v"></span></div>
+      <div class="row">双向同步<span class="v blue">✓</span></div>
+    </div>
+    <div class="ft">双向同步：在 Glasmio 中的修改会写回 iPhone 的提醒事项。只读：只能查看、关联和计时，标签等 Glasmio 功能仍可使用。</div>
+    <div class="btn" style="margin-top:18px;background:var(--accent);color:#fff;padding:14px">完成</div>
+  </div>
+</div>
+<div class="cap"><b>③ 首次连接 · 范围预览</b>按账户分组，默认全选；没有的账户不会出现。底部选只读或双向同步，点「完成」后开始读取。</div>
+</div>
+
+<!-- 4 集成详情 -->
+<div class="wrap">
+<div class="phone">
+  <div class="nav"><span class="l pill">‹</span><span class="t">Apple 提醒事项</span></div>
+  <div class="scroll">
+    <div class="status">
+      <div class="top"><span class="ico" style="background:#FF9500;width:40px;height:40px;border-radius:10px;font-size:20px">☑︎</span>
+        <div><div class="big2">双向同步中</div><div class="s">最近同步：刚刚</div></div></div>
+      <div class="warn">⚠︎ 2 个同步问题需要处理<span class="chev" style="margin-left:auto"></span></div>
+      <div class="btn">立即同步</div>
+    </div>
+    <div class="hd">List From iCloud</div>
+    <div class="grp">
+      <div class="row"><span class="dot" style="background:#0A84FF"></span>提醒<span class="tog"></span></div>
+      <div class="row"><span class="dot" style="background:#FF9500"></span>工作<span class="tog"></span></div>
+      <div class="row"><span class="dot" style="background:#AF52DE"></span>和小明共享 🔒<span class="tog off"></span></div>
+      <div class="row blue">＋ 新建 iCloud 列表</div>
+    </div>
+    <div class="ft">关闭开关只是不在 Glasmio 中显示，不会删除。左滑列表可以改名、改颜色或删除。</div>
+    <div class="hd">新建与提醒</div>
+    <div class="grp">
+      <div class="row chev">新建事项默认放在<span class="v">Glasmio 本地</span></div>
+      <div class="row">另外用 Glasmio 提醒<span class="tog off"></span></div>
+    </div>
+    <div class="ft">苹果事项的提醒由系统发出。打开后 Glasmio 也会提醒，同一事项可能响两次。</div>
+    <div class="hd">iCloud 中删除的事项</div>
+    <div class="grp">
+      <div class="row">划线标注<span class="v blue">✓</span></div>
+      <div class="row">移到最近删除<span class="v"></span></div>
+    </div>
+    <div class="ft">划线标注：事项留在原处，标明「已在 iCloud 中删除」，由你决定如何处理。移到最近删除：30 天后自动清除。</div>
+    <div class="hd">其他设备</div>
+    <div class="grp"><div class="row">同步到我的其他 Glasmio 设备<span class="tog off"></span></div></div>
+    <div class="hd">管理</div>
+    <div class="grp">
+      <div class="row">同步方式<span class="seg"><span>只读</span><span class="on">双向</span></span></div>
+      <div class="row blue">导入一份本地副本…</div>
+      <div class="row blue">暂停同步</div>
+      <div class="row red">断开连接</div>
+    </div>
+  </div>
+</div>
+<div class="cap"><b>④ 集成详情页</b>日历和提醒事项共用这个模板，日历版的账户分组标题改成「Calendar From iCloud」等。断开时弹出：「从 Glasmio 中移除」或「保留为本地副本」，两者都不删苹果数据。</div>
+</div>
+
+<!-- 5 我的列表 -->
+<div class="wrap">
+<div class="phone">
+  <div class="nav"><span class="r pill" style="margin-left:auto">编辑</span></div>
+  <div class="scroll">
+    <div class="sec" style="font-size:22px">My Lists</div>
+    <div class="grp">
+      <div class="row ind"><span class="lg" style="background:#0A84FF">≡</span>个人<span class="cnt">5</span></div>
+      <div class="row ind"><span class="lg" style="background:#FF2D55">★</span>学习计划<span class="cnt">3</span></div>
+    </div>
+    <div class="sec" style="font-size:22px">List From iCloud</div>
+    <div class="grp">
+      <div class="row ind"><span class="lg" style="background:#0A84FF">≡</span>提醒<span class="cnt">8</span></div>
+      <div class="row ind"><span class="lg" style="background:#FF9500">💼</span>工作<span class="cnt">4</span></div>
+      <div class="row ind"><span class="lg" style="background:#34C759">🛒</span>家庭购物<span class="cnt">12</span></div>
+    </div>
+    <div class="sec" style="font-size:22px">List From Exchange</div>
+    <div class="grp">
+      <div class="row ind"><span class="lg" style="background:#5856D6">≡</span>Tasks<span class="cnt">2</span></div>
+    </div>
+  </div>
+</div>
+<div class="cap"><b>⑤ 提醒事项首页 · 列表分组</b>苹果列表放在 My Lists 下方，每个账户一组，只有账户存在时才显示。苹果列表享有全部 Glasmio 功能（图标、分组、分区、购物清单类型等），不加任何来源标注。</div>
+</div>
+
+<!-- 6 列表里的划线事项 + 操作 -->
+<div class="wrap">
+<div class="phone">
+  <div class="nav"><span class="l pill">‹</span></div>
+  <div class="scroll">
+    <div class="lt" style="color:#FF9500">工作</div>
+    <div class="grp">
+      <div class="rr"><span class="circ"></span><div><div class="tt">周报发给主管</div><div class="m">今天 17:00</div></div></div>
+      <div class="rr gone"><span class="circ"></span><div><div class="tt">预订会议室</div><div class="m">该事项已在 iCloud 中删除</div></div></div>
+      <div class="rr"><span class="circ"></span><div><div class="tt">整理报销单</div><div class="m">明天</div></div></div>
+    </div>
+    <div class="sec">Others</div>
+    <div class="grp"><div class="rr"><span class="circ"></span><div><div class="tt">打印合同</div></div></div></div>
+  </div>
+  <div class="dim"></div>
+  <div class="sheet">
+    <div class="g">
+      <div class="h">「预订会议室」已在 iCloud 中删除</div>
+      <div class="a">重新创建到 iCloud</div>
+      <div class="a">保留为本地事项</div>
+      <div class="a red">删除</div>
+    </div>
+    <div class="c">取消</div>
+  </div>
+</div>
+<div class="cap"><b>⑥ iCloud 中被删除的事项</b>默认留在原处并划线，小字注明原因，不能勾选完成，也不能修改苹果字段。点击后弹出三个选项：重新创建（保留标签、计时、倒数日关联）/ 转为本地事项 / 删除（进入最近删除，保留 30 天）。不知道属于哪个分区的事项放进 Others。</div>
+</div>
+
+<!-- 7 拖拽移动 + 撤销 -->
+<div class="wrap">
+<div class="phone">
+  <div class="nav"><span class="r pill" style="margin-left:auto">编辑</span></div>
+  <div class="scroll">
+    <div class="sec" style="font-size:22px">My Lists</div>
+    <div class="grp">
+      <div class="row ind"><span class="lg" style="background:#0A84FF">≡</span>个人<span class="cnt">4</span></div>
+    </div>
+    <div class="sec" style="font-size:22px">List From iCloud</div>
+    <div class="grp">
+      <div class="row ind" style="background:#eaf3ff"><span class="lg" style="background:#FF9500">💼</span>工作<span class="cnt">5</span></div>
+    </div>
+  </div>
+  <div class="toast">已将「买打印纸」移到 iCloud ·「工作」<b>撤销</b></div>
+</div>
+<div class="cap"><b>⑦ 跨来源拖拽</b>把本地事项拖到苹果列表（或反过来）直接移动，底部提示几秒，可以撤销。不弹「移动 / 复制」对话框。</div>
+</div>
+
+<!-- 8 编辑器 -->
+<div class="wrap">
+<div class="phone">
+  <div class="nav"><span class="l pill">✕</span><span class="t">详细信息</span><span class="r pill">完成</span></div>
+  <div class="scroll">
+    <div class="grp"><div class="field">周报发给主管</div><div class="field ph" style="border-top:.5px solid var(--line)">备注</div><div class="field ph" style="border-top:.5px solid var(--line)">URL</div></div>
+    <div class="hd">日期与时间</div>
+    <div class="grp">
+      <div class="row ind"><span class="ico" style="background:#8e8e93">▶︎</span>开始日期<span class="v">12月4日</span><span class="tog"></span></div>
+      <div class="row ind"><span class="ico" style="background:#FF3B30">📅</span>截止日期<span class="v">12月5日</span><span class="tog"></span></div>
+      <div class="row ind"><span class="ico" style="background:#0A84FF">🕒</span>时间<span class="v">17:00</span><span class="tog"></span></div>
+      <div class="row ind chev"><span class="ico" style="background:#8e8e93">↻</span>重复<span class="v">每周一、三</span></div>
+    </div>
+    <div class="hd">提醒</div>
+    <div class="grp">
+      <div class="row ind"><span class="ico" style="background:#FF9500">🔔</span>提前 15 分钟<span class="v red">⊖</span></div>
+      <div class="row ind"><span class="ico" style="background:#FF9500">🔔</span>12月5日 09:00<span class="v red">⊖</span></div>
+      <div class="row ind"><span class="ico" style="background:#34C759">📍</span>到达 公司（200 米）<span class="v red">⊖</span></div>
+      <div class="row blue">＋ 添加提醒</div>
+    </div>
+    <div class="hd">整理</div>
+    <div class="grp">
+      <div class="row chev">列表<span class="v"><span class="dot" style="background:#FF9500"></span>工作</span></div>
+      <div class="row chev">分区<span class="v">Others</span></div>
+      <div class="row chev">标签<span class="v"><span class="chip">#周报</span></span></div>
+      <div class="row chev">子任务<span class="v">2</span></div>
+    </div>
+    <div class="grp" style="margin-top:16px">
+      <div class="row">旗标<span class="tog off"></span></div>
+      <div class="row">优先级<span class="v">中</span></div>
+      <div class="row">紧急<span class="tog off"></span></div>
+    </div>
+    <div class="grp" style="margin-top:16px"><div class="row chev">发信息时提醒</div><div class="row chev">图片</div></div>
+  </div>
+</div>
+<div class="cap"><b>⑧ 提醒编辑器（苹果事项）</b>和本地事项用同一套编辑器，不显示来源，Glasmio 扩展字段直接展开。新增「开始日期」；「提前提醒」改为可添加多条的「提醒」（时间点、提前量、到达或离开某地）。只读时顶部显示「🔒 只读」提示，苹果字段变灰。</div>
+</div>
+
+<!-- 9 同步问题页 -->
+<div class="wrap">
+<div class="phone">
+  <div class="nav"><span class="l pill">‹</span><span class="t">同步问题</span></div>
+  <div class="scroll">
+    <div class="hd">内容冲突 · 1</div>
+    <div class="grp">
+      <div class="row" style="font-weight:600">周报发给主管</div>
+      <div class="fl">截止日期</div>
+      <div class="cf">
+        <div class="opt sel"><div class="w">Glasmio 中的修改</div>12月5日 17:00</div>
+        <div class="opt"><div class="w">iCloud 中的修改</div>12月6日 10:00</div>
+      </div>
+      <div class="fl">标题、备注等其余字段已自动合并。</div>
+      <div class="row" style="justify-content:center;gap:24px"><span class="blue">全用 Glasmio</span><span class="blue">全用 iCloud</span><span class="blue" style="font-weight:600">完成</span></div>
+    </div>
+    <div class="hd">写入失败 · 1</div>
+    <div class="grp">
+      <div class="row" style="flex-direction:column;align-items:flex-start;gap:4px"><span>整理报销单</span><span style="font-size:13px;color:var(--dim)">这个列表不允许移动事项到其他账户</span></div>
+      <div class="row" style="justify-content:center;gap:40px"><span class="blue">重试</span><span class="red">放弃修改</span></div>
+    </div>
+    <div class="ft">写入失败时你的修改会保留，不会丢失。</div>
+  </div>
+</div>
+<div class="cap"><b>⑨ 同步问题页</b>入口在集成详情页的提示条，以及失败事项行尾的红色感叹号。同一字段两边都改过时，逐字段选用哪边；不同字段的修改自动合并。写入失败可以重试或放弃修改。</div>
+</div>
+
+</div>
+</body></html>

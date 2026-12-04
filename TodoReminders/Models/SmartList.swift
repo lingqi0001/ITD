@@ -71,6 +71,8 @@ enum SmartListKind: String, CaseIterable, Identifiable, Hashable {
     var showsCount: Bool { self != .completed }
 
     func matches(_ r: Reminder, now: Date = Date()) -> Bool {
+        // Deleted in Apple Reminders: shown only in its own list until the user decides.
+        if r.externalRemoved { return false }
         switch self {
         case .today:
             guard !r.completed, r.dateEnabled, let due = r.dueAt else { return false }

@@ -1,4 +1,8 @@
 "NSCameraUsageDescription" = "拍摄照片并附加到提醒事项。";
 "NSContactsUsageDescription" = "从通讯录导入联系人的生日。";
-"NSLocalNetworkUsageDescription" = "Todo 会使用本地网络与附近的其他设备同步，并连接你选择的日历订阅和同步服务器。";
+"NSLocalNetworkUsageDescription" = "晨序清单会使用本地网络与附近的其他设备同步，并连接你选择的日历订阅和同步服务器。";
 "NSLocationWhenInUseUsageDescription" = "在你到达或离开某个地点时触发基于位置的提醒。";
+"NSAlarmKitUsageDescription" = "在紧急提醒事项到期时响起闹钟。";
+"CFBundleDisplayName" = "晨序清单";
+"NSRemindersFullAccessUsageDescription" = "在晨序清单中显示你的 Apple 提醒事项列表，并把你的修改保存回去。";
+"NSRemindersUsageDescription" = "在晨序清单中显示你的 Apple 提醒事项列表，并把你的修改保存回去。";

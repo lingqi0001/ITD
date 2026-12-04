@@ -97,13 +97,11 @@ private struct TimerWidgetBar: View {
 
     var body: some View {
         let p = min(max(progress, 0), 1)
-        let shape = RoundedRectangle(cornerRadius: isPixel ? 0 : height / 2, style: .continuous)
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                shape.fill(ink.track)
-                if p > 0 {
-                    shape.fill(ink.primary).frame(width: geo.size.width * p)
-                }
+        let r = isPixel ? 0 : height / 2
+        Canvas { ctx, size in
+            ctx.fill(Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: r), with: .color(ink.track))
+            if p > 0 {
+                ctx.fill(Path(roundedRect: CGRect(x: 0, y: 0, width: size.width * p, height: size.height), cornerRadius: r), with: .color(ink.primary))
             }
         }
         .frame(height: height)
@@ -186,7 +184,8 @@ private struct TimerShortcutWidgetBody: View, Equatable {
         let progress = live.map { Double(leftSec) / Double(max($0.totalSeconds, 1)) } ?? 1
         let status: String? = live.map { $0.paused ? String(localized: "Paused") : String(localized: "Running") }
 
-        if size.w >= 2 && size.h >= 2 {
+        let active = (size.w >= 2 && size.h >= 2) ? 0 : (size.w >= 2 ? 1 : 2)
+        HomeWidgetSlotLayout(active: active) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
                     Image(systemName: preset.icon).font(.system(size: 16, weight: .semibold))
@@ -206,7 +205,8 @@ private struct TimerShortcutWidgetBody: View, Equatable {
                 .padding(.top, 8)
             }
             .padding(14)
-        } else if size.w >= 2 {
+            .homeWidgetSlot(active == 0)
+
             HStack(spacing: 10) {
                 ZStack {
                     if live != nil { TimerWidgetRing(progress: progress, stroke: 4) }
@@ -223,7 +223,8 @@ private struct TimerShortcutWidgetBody: View, Equatable {
             }
             .padding(.horizontal, 12)
             .frame(maxHeight: .infinity)
-        } else {
+            .homeWidgetSlot(active == 1)
+
             VStack(alignment: .leading, spacing: 0) {
                 ZStack {
                     if live != nil { TimerWidgetRing(progress: progress, stroke: 2.5) }
@@ -235,6 +236,7 @@ private struct TimerShortcutWidgetBody: View, Equatable {
                 TimerWidgetClock(text: clock, size: clock.count > 5 ? 14 : 18, cell: 1.5)
             }
             .padding(10)
+            .homeWidgetSlot(active == 2)
         }
     }
 }
@@ -348,7 +350,8 @@ private struct IntervalWidgetSurfaceContent: View {
         let segments = sequence.timeline()
         let total = TimerFormat.clock(segments.totalSeconds)
         let summary = sequence.summary
-        if size.w >= 2 && size.h >= 2 {
+        let active = (size.w >= 2 && size.h >= 2) ? 0 : (size.w >= 4 ? 1 : (size.w >= 2 ? 2 : 3))
+        HomeWidgetSlotLayout(active: active) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
                     Image(systemName: sequence.icon).font(.system(size: 16, weight: .semibold))
@@ -363,7 +366,8 @@ private struct IntervalWidgetSurfaceContent: View {
                     .padding(.top, 10)
             }
             .padding(14)
-        } else if size.w >= 4 {
+            .homeWidgetSlot(active == 0)
+
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 10) {
                     Image(systemName: sequence.icon).font(.system(size: 20, weight: .semibold))
@@ -381,7 +385,8 @@ private struct IntervalWidgetSurfaceContent: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-        } else if size.w >= 2 {
+            .homeWidgetSlot(active == 1)
+
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
                     Image(systemName: sequence.icon).font(.system(size: 14, weight: .semibold))
@@ -394,7 +399,8 @@ private struct IntervalWidgetSurfaceContent: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-        } else {
+            .homeWidgetSlot(active == 2)
+
             VStack(alignment: .leading, spacing: 0) {
                 Image(systemName: sequence.icon).font(.system(size: 16, weight: .semibold))
                 Spacer(minLength: 0)
@@ -402,6 +408,7 @@ private struct IntervalWidgetSurfaceContent: View {
                 TimerWidgetClock(text: total, size: total.count > 5 ? 14 : 18, cell: 1.5)
             }
             .padding(10)
+            .homeWidgetSlot(active == 3)
         }
     }
 
@@ -458,7 +465,8 @@ private struct IntervalWidgetSurfaceContent: View {
         let kindIcon = finished ? sequence.icon : (seg?.kind.icon ?? sequence.icon)
         let played: Int64 = finished ? totalMs : elapsedMs
 
-        if size.w >= 2 && size.h >= 2 {
+        let active = (size.w >= 2 && size.h >= 2) ? 0 : (size.w >= 4 ? 1 : (size.w >= 2 ? 2 : 3))
+        HomeWidgetSlotLayout(active: active) {
             VStack(alignment: .leading, spacing: 0) {
                 TimerWidgetText(title, 13, sub: true, weight: .medium)
                 HStack(spacing: 6) {
@@ -476,7 +484,8 @@ private struct IntervalWidgetSurfaceContent: View {
                     .padding(.top, 6)
             }
             .padding(14)
-        } else if size.w >= 4 {
+            .homeWidgetSlot(active == 0)
+
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 10) {
                     Image(systemName: kindIcon).font(.system(size: 20, weight: .semibold))
@@ -495,7 +504,8 @@ private struct IntervalWidgetSurfaceContent: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-        } else if size.w >= 2 {
+            .homeWidgetSlot(active == 1)
+
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 5) {
                     Image(systemName: kindIcon).font(.system(size: 13, weight: .semibold))
@@ -513,7 +523,8 @@ private struct IntervalWidgetSurfaceContent: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-        } else {
+            .homeWidgetSlot(active == 2)
+
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 4) {
                     Image(systemName: kindIcon).font(.system(size: 13, weight: .semibold))
@@ -526,6 +537,7 @@ private struct IntervalWidgetSurfaceContent: View {
                     .padding(.top, 4)
             }
             .padding(10)
+            .homeWidgetSlot(active == 3)
         }
     }
 }

@@ -336,10 +336,33 @@ private struct InteractivePopObserver: UIViewControllerRepresentable {
         private var savedDepth: Int?
         private var savedSuppressed: Bool?
         private var poppedTab: AppTab?
+        /// The tab whose stack holds this page, fixed when it first appears. Reading `chrome.tab` at
+        /// pop time was wrong when the pop also switched tabs (e.g. countdown → "open timer"): the
+        /// pop then decremented the *new* tab's depth and the bar showed on its preview page.
+        private var homeTab: AppTab?
+
+        private var resolvedTab: AppTab? { observedTab ?? homeTab ?? chrome?.tab }
 
         override func viewWillAppear(_ animated: Bool) {
             super.viewWillAppear(animated)
+            if homeTab == nil { homeTab = observedTab ?? chrome?.tab }
             cancelPop()
+            // A pushed page is on screen, so its tab is not at root. Heals a depth that went stale.
+            if isPushedPage, let chrome, let tab = resolvedTab, (chrome.depth[tab] ?? 0) == 0 {
+                chrome.setDepth(1, for: tab)
+            }
+        }
+
+        /// True only for a page pushed onto a stack (not a stack's root, not a sheet's root).
+        private var isPushedPage: Bool {
+            // A stack inside a sheet/cover has a presenter; only the main window's tab stacks count.
+            guard let nav = navigationController, nav.presentingViewController == nil else { return false }
+            var current: UIViewController? = self
+            while let vc = current {
+                if let index = nav.viewControllers.firstIndex(where: { $0 === vc }) { return index > 0 }
+                current = vc.parent
+            }
+            return false
         }
 
         override func viewWillDisappear(_ animated: Bool) {
@@ -373,9 +396,8 @@ private struct InteractivePopObserver: UIViewControllerRepresentable {
         }
 
         private func commitPop() {
-            guard !didCommitPop, let chrome else { return }
+            guard !didCommitPop, let chrome, let targetTab = resolvedTab else { return }
             didCommitPop = true
-            let targetTab = observedTab ?? chrome.tab
             let currentDepth = chrome.depth[targetTab] ?? 0
             savedDepth = currentDepth
             savedSuppressed = clearingReason.map { chrome.suppressed[targetTab]?.contains($0) ?? false }

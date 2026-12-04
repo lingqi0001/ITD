@@ -290,6 +290,7 @@ struct ReminderRowActions: ViewModifier {
         }
 
         Button {
+            if !reminder.urgent { UrgentAlarms.requestAuthorizationIfNeeded() }
             update { $0.urgent.toggle() }
         } label: {
             Label(reminder.urgent ? "Remove Urgent" : "Mark as Urgent", systemImage: "bell.badge")

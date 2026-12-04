@@ -93,6 +93,10 @@ jobs:
             INFOPLIST_KEY_ITSAppUsesNonExemptEncryption=NO \
             | tee archive.log | grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)" || true
           grep -q "ARCHIVE SUCCEEDED" archive.log
+          # The unsigned archive carries no entitlements; embed them ad hoc so the export keeps them.
+          APP="$RUNNER_TEMP/TodoReminders.xcarchive/Products/Applications/TodoReminders.app"
+          codesign --force --sign - --entitlements TodoReminders.entitlements --generate-entitlement-der "$APP"
+          codesign -d --entitlements - "$APP"
 
       - name: Export and upload to TestFlight
         env:

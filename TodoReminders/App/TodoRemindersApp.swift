@@ -20,6 +20,7 @@ struct TodoRemindersApp: App {
         // Attach the notification delegate before any notification can arrive.
         _ = NotificationScheduler.shared
         let reminders = ReminderStore()
+        NotificationScheduler.shared.rescheduleReminders = { [weak reminders] in reminders?.rescheduleAll() }
         let countdowns = CountdownStore()
         let calendars = CalendarStore()
         let timer = TimerStore()
@@ -28,6 +29,7 @@ struct TodoRemindersApp: App {
         AppLanguage.applySaved()
         StarterContentLocalizer.apply(countdowns: countdowns, calendars: calendars, timer: timer)
         let backup = TodoBackupService(reminders: reminders, calendar: calendars, countdown: countdowns, timer: timer, courses: courses)
+        AppleRemindersSync.shared.configure(store: reminders)
         _store = StateObject(wrappedValue: reminders)
         _countdownStore = StateObject(wrappedValue: countdowns)
         _calendarStore = StateObject(wrappedValue: calendars)
@@ -65,7 +67,9 @@ struct TodoRemindersApp: App {
                 .onReceive(timerStore.logs.$entries.dropFirst()) { _ in cloudSync.localChanged() }
                 .onChange(of: scenePhase) { _, phase in
                     switch phase {
-                    case .active: cloudSync.appBecameActive()
+                    case .active:
+                        cloudSync.appBecameActive()
+                        AppleRemindersSync.shared.appBecameActive()
                     case .background: cloudSync.appEnteredBackground()
                     default: break
                     }
@@ -274,6 +278,7 @@ struct RootTabView: View {
             NotificationScheduler.shared.configure { reminderId in
                 store.toggleCompleted(reminderId)
             }
+            UrgentAlarms.observeAuthorization { store.rescheduleAll() }
         }
         .onAppear {
             appliedNavigationOrder = navigationOrder
@@ -441,7 +446,7 @@ struct RootTabView: View {
                 ForEach(systemPrimaryTabs) { tab in
                     tabHostPage(tab)
                         .toolbar(systemBarHidden(for: chrome.tab) ? .hidden : .automatic, for: .tabBar)
-                        .background(SystemTabBarFade(hidden: systemBarCovered, toolbarHidden: systemBarHidden(for: chrome.tab), primaryTabs: systemPrimaryTabs, hasMore: !systemOverflow.isEmpty, onSelect: { chrome.select($0) }, onMore: openSystemMore, onMeasure: recordNativeBar))
+                        .background(SystemTabBarFade(hidden: systemBarCovered, toolbarHidden: { systemBarHidden(for: chrome.tab) }, primaryTabs: systemPrimaryTabs, hasMore: !systemOverflow.isEmpty, onSelect: { chrome.select($0) }, onMore: openSystemMore, onMeasure: recordNativeBar))
                         .tabItem { Label(tab.title, systemImage: tab.symbol) }
                         .tag(RootTabTag.tab(tab))
                 }
@@ -467,7 +472,7 @@ struct RootTabView: View {
                         }
                     }
                     .toolbar(systemBarHidden(for: chrome.tab) ? .hidden : .automatic, for: .tabBar)
-                    .background(SystemTabBarFade(hidden: systemBarCovered, toolbarHidden: systemBarHidden(for: chrome.tab), primaryTabs: systemPrimaryTabs, hasMore: !systemOverflow.isEmpty, onSelect: { chrome.select($0) }, onMore: openSystemMore, onMeasure: recordNativeBar))
+                    .background(SystemTabBarFade(hidden: systemBarCovered, toolbarHidden: { systemBarHidden(for: chrome.tab) }, primaryTabs: systemPrimaryTabs, hasMore: !systemOverflow.isEmpty, onSelect: { chrome.select($0) }, onMore: openSystemMore, onMeasure: recordNativeBar))
                     .tabItem { Label("More", systemImage: "ellipsis") }
                     .tag(RootTabTag.more)
                 }
@@ -684,9 +689,11 @@ enum RootTabTag: Hashable {
 /// and coming back from it left the glass/lens stale (an item missing, the selection smeared).
 private struct SystemTabBarFade: UIViewControllerRepresentable {
     let hidden: Bool
-    /// SwiftUI's own `.toolbar(.hidden, for: .tabBar)` for the current page. That also hides the
-    /// UITabBar, so the cover must never unhide a bar SwiftUI wants hidden.
-    let toolbarHidden: Bool
+    /// Whether the current page wants the tab bar hidden (a preview page, a list page…). That also
+    /// hides the UITabBar, so the cover must never unhide a bar the page wants hidden. Read when the
+    /// async block below runs, not when this view was built: a value captured earlier could be
+    /// stale by then and brought the bar back over a countdown / interval preview.
+    let toolbarHidden: @MainActor () -> Bool
     let primaryTabs: [AppTab]
     let hasMore: Bool
     let onSelect: @MainActor (AppTab) -> Void
@@ -705,10 +712,11 @@ private struct SystemTabBarFade: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIViewController, context: Context) {
         context.coordinator.parent = self
         let hidden = hidden
-        let toolbarHidden = toolbarHidden
+        let wantsHidden = toolbarHidden
         // The tab bar controller is only reachable once this child is attached.
         DispatchQueue.main.async {
             guard let tabBarController = controller.tabBarController else { return }
+            let toolbarHidden = wantsHidden()
             let tabBar = tabBarController.tabBar
             context.coordinator.controller = tabBarController
             context.coordinator.interceptMore(in: tabBarController)

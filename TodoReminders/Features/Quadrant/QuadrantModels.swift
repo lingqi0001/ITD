@@ -288,6 +288,7 @@ final class QuadrantController: ObservableObject {
             guard let changed = quadrantReminder(r, movedTo: target) else {
                 schedulePrompt = QuadrantMoveRequest(itemKey: item.key, target: target); return
             }
+            if changed.urgent, !r.urgent { UrgentAlarms.requestAuthorizationIfNeeded() }
             if changed != r { withAnimation { reminders.updateReminder(changed, in: listId) } }
         } else if var e = current.event {
             guard !calendars.isReadOnly(e) else { notice = String(localized: "Subscribed calendars are read-only."); return }
@@ -322,6 +323,7 @@ final class QuadrantController: ObservableObject {
         guard let item = find(request.itemKey, reminders: reminders, calendars: calendars),
               var r = item.reminder, let listId = item.listId else { return }
         r.dateEnabled = true; r.timeEnabled = true; r.dueAt = date; r.urgent = request.target.isUrgent
+        if r.urgent { UrgentAlarms.requestAuthorizationIfNeeded() }
         withAnimation { reminders.updateReminder(quadrantReminderAfterSchedule(r, target: request.target), in: listId) }
     }
     func applyFallback(_ request: QuadrantMoveRequest, reminders: ReminderStore, calendars: CalendarStore) {
@@ -334,6 +336,7 @@ final class QuadrantController: ObservableObject {
         withAnimation { for item in items {
             if item.reminder != nil, let r = item.reminder, let listId = item.listId {
                 guard let changed = quadrantReminder(r, movedTo: target) else { skipped += 1; continue }
+                if changed.urgent, !r.urgent { UrgentAlarms.requestAuthorizationIfNeeded() }
                 if changed != r { reminders.updateReminder(changed, in: listId) }
             } else if let e = item.event, !calendars.isReadOnly(e) {
                 calendars.saveEvent(quadrantEvent(e, movedTo: target))

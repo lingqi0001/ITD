@@ -622,8 +622,11 @@ final class ReminderStore: ObservableObject {
             if r.completed {
                 r.completed = false
                 r.completedAt = nil
-            } else if let rule = r.repeatRule, rule.isActive, r.dateEnabled, let due = r.dueAt,
+            } else if list(id: parent.listId)?.isExternal != true,
+                      let rule = r.repeatRule, rule.isActive, r.dateEnabled, let due = r.dueAt,
                       let next = RepeatEngine.nextOccurrence(for: r, from: due) {
+                // Apple-mirrored reminders are completed as-is: Apple Reminders moves a repeating
+                // reminder to its next date itself, so advancing it here too would skip a date.
                 r.dueAt = next
                 r.completed = false
                 r.completedAt = nil
@@ -916,10 +919,51 @@ final class ReminderStore: ObservableObject {
         }
     }
 
+    // MARK: - Apple Reminders mirror
+
+    /// Writes changes pulled from Apple Reminders. Callers pass the whole edited list array so a
+    /// sync lands as one save.
+    func applyExternalChanges(lists newLists: [ReminderList], recentlyDeleted newDeleted: [DeletedReminder]) {
+        let before = Self.alertIds(lists)
+        lists = Self.uniquingReminderIds(newLists)
+        recentlyDeleted = newDeleted
+        persist()
+        NotificationScheduler.shared.cancel(Array(before.subtracting(Self.alertIds(lists))))
+        for list in lists where list.isExternal {
+            for reminder in list.reminders { NotificationScheduler.shared.schedule(reminder, keepingSnooze: true) }
+        }
+    }
+
+    /// The Chrono list that takes reminders leaving Apple Reminders.
+    func fallbackLocalListId() -> String {
+        if let list = lists.first(where: { $0.id == "reminders" && !$0.isExternal && !$0.isGroup && !$0.isSmartList })
+            ?? lists.first(where: { !$0.isExternal && !$0.isGroup && !$0.isSmartList }) {
+            return list.id
+        }
+        let list = ReminderList(name: String(localized: "Reminders"))
+        lists.append(list)
+        persist()
+        return list.id
+    }
+
+    private func refreshExternalAlertIds() {
+        NotificationScheduler.externalReminderIds = Set(lists.filter(\.isExternal).flatMap(\.reminders).flatMap { [$0.id] + $0.subtasks.map(\.id) })
+    }
+
     // MARK: - Transactional persistence
 
-    func snapshot() -> TodoDataSnapshot {
-        TodoDataSnapshot(lists: lists, recentlyDeleted: recentlyDeleted, templates: templates,
+    /// `includingExternal: false` leaves out lists mirrored from Apple Reminders, which stay on this
+    /// device unless the user chooses to sync them.
+    func snapshot(includingExternal: Bool = true) -> TodoDataSnapshot {
+        guard includingExternal else {
+            let externalIds = Set(lists.filter(\.isExternal).map(\.id))
+            var value = snapshot()
+            value.lists.removeAll(where: \.isExternal)
+            value.recentlyDeleted.removeAll { $0.originalListId.map(externalIds.contains) ?? false }
+            value.pinnedListIds.removeAll(where: externalIds.contains)
+            return value
+        }
+        return TodoDataSnapshot(lists: lists, recentlyDeleted: recentlyDeleted, templates: templates,
                          groceryPreferences: groceryPreferences, pinnedListIds: pinnedListIds,
                          smartListPreferences: smartListPreferences, tagCatalog: tagCatalog,
                          todaySectionOrder: todaySectionOrder, mergeMap: mergeMap)
@@ -935,7 +979,13 @@ final class ReminderStore: ObservableObject {
     /// Synchronous, throwing variant used by transactional backup and cloud commits.
     @discardableResult
     func applyThrowing(_ snapshot: TodoDataSnapshot) throws -> UInt64 {
-        lists = Self.uniquingReminderIds(snapshot.lists)
+        let previousIds = Self.alertIds(lists)
+        // Reminders removed by an import or sync must not keep ringing.
+        defer { NotificationScheduler.shared.cancel(Array(previousIds.subtracting(Self.alertIds(lists)))) }
+        // Sync and backup payloads leave Apple-mirrored lists out; keep this device's copies.
+        let incomingIds = Set(snapshot.lists.map(\.id))
+        let keptExternal = lists.filter { $0.isExternal && !incomingIds.contains($0.id) }
+        lists = Self.uniquingReminderIds(snapshot.lists + keptExternal)
         recentlyDeleted = snapshot.recentlyDeleted.filter { $0.deletedAt > Date().addingTimeInterval(-30 * 24 * 60 * 60) }
         templates = snapshot.templates
         groceryPreferences = snapshot.groceryPreferences
@@ -948,6 +998,10 @@ final class ReminderStore: ObservableObject {
         return revision
     }
 
+    private static func alertIds(_ lists: [ReminderList]) -> Set<String> {
+        Set(lists.flatMap(\.reminders).flatMap { [$0.id] + $0.subtasks.map(\.id) })
+    }
+
     func rollback(_ snapshot: TodoDataSnapshot, revision: UInt64? = nil) {
         let oldRevision = self.revision
         apply(snapshot)
@@ -957,8 +1011,10 @@ final class ReminderStore: ObservableObject {
 
     func rescheduleAll() {
         let ids = lists.flatMap(\.reminders).map(\.id)
-        NotificationScheduler.shared.cancel(ids)
-        for list in lists { for reminder in list.reminders { NotificationScheduler.shared.schedule(reminder) } }
+        NotificationScheduler.shared.cancel(ids, keepingSnooze: true)
+        for list in lists {
+            for reminder in list.reminders { NotificationScheduler.shared.schedule(reminder, keepingSnooze: true) }
+        }
     }
 
     // MARK: - Persistence
@@ -1024,6 +1080,7 @@ final class ReminderStore: ObservableObject {
             todaySectionOrder = payload.todaySectionOrder ?? []
             mergeMap = payload.mergeMap ?? []
             refreshTagCatalog()
+            refreshExternalAlertIds()
             rescheduleAll()
         } else {
             if FileManager.default.fileExists(atPath: fileURL.path) {
@@ -1042,6 +1099,7 @@ final class ReminderStore: ObservableObject {
     /// Snapshots the state on the main actor, then encodes and writes it off the main thread
     /// (encoding the whole file synchronously on every tap made the UI hitch).
     private func persist() {
+        refreshExternalAlertIds()
         let payload = Payload(lists: lists, recentlyDeleted: recentlyDeleted, templates: templates,
                               groceryPreferences: groceryPreferences, pinnedListIds: pinnedListIds,
                               smartListPreferences: smartListPreferences, tagCatalog: tagCatalog,
@@ -1062,6 +1120,7 @@ final class ReminderStore: ObservableObject {
 
     /// Synchronous, throwing write used by transactional backup and cloud commits.
     private func persistThrowing() throws {
+        refreshExternalAlertIds()
         let payload = Payload(lists: lists, recentlyDeleted: recentlyDeleted, templates: templates,
                               groceryPreferences: groceryPreferences, pinnedListIds: pinnedListIds,
                               smartListPreferences: smartListPreferences, tagCatalog: tagCatalog,

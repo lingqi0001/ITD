@@ -306,6 +306,8 @@ struct ReminderEditorView: View {
             if let due = r.dueAt { r.dueAt = cal.startOfDay(for: due) }
             r.urgent = false
         }
+        // Covers drafts that start out urgent (new reminder from the Urgent list).
+        if r.urgent { UrgentAlarms.requestAuthorizationIfNeeded() }
         if let rule = r.repeatRule, !rule.isActive { r.repeatRule = nil }
         if r.locationEnabled && r.locationPreset == .none { r.locationPreset = .current }
         if r.locationPreset != .custom { r.locationName = "" }
@@ -581,7 +583,7 @@ struct ReminderScheduleSections: View {
             Text("Date & Time")
         } footer: {
             if draft.urgent {
-                Text("Urgent reminders use iOS Time Sensitive notifications and can break through Focus modes when allowed.")
+                Text("Urgent reminders ring as an alarm on iOS 26 or later when allowed; otherwise they use Time Sensitive notifications.")
             } else {
                 Text("Mark this reminder as urgent to set an alarm.")
             }
@@ -642,6 +644,7 @@ struct ReminderScheduleSections: View {
             set: { on in
                 withAnimation {
                     if on {
+                        UrgentAlarms.requestAuthorizationIfNeeded()
                         enableTime()
                         showDatePicker = false
                         showTimePicker = false

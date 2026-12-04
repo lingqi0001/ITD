@@ -151,25 +151,28 @@ final class HomeAdjustModel: ObservableObject {
         active = false; dragId = nil; menuId = nil; dragTranslationBaseline = .zero; dragTranslation = .zero
     }
 
-    private func resolve(_ base: [String: HomeGridCell], first: String?) {
+    private func resolve(_ base: [String: HomeGridCell], first: String?, reorder: Bool = true) {
         let cells = DiagLog.shared.measure("HomeAdjust.resolve.layoutHomeCards", "first=\(first ?? "nil")", alwaysLog: true) {
             layoutHomeCards(order, size: size, anchors: base, first: first)
         }
         anchors = cells
-        let next = rowMajor(cells)
-        if next != order { order = next }
+        if reorder {
+            let next = rowMajor(cells)
+            if next != order { order = next }
+        }
     }
 
     /// Resize in place: the card keeps its cell and pushes whatever it now overlaps.
     func resize(_ id: String, to newSize: HomeCardSize) {
         let oldSize = size(id)
         guard oldSize != newSize else { return }
-        let oldOrder = order
         let oldAnchors = anchors
         sizes[id] = newSize
-        resolve(anchors, first: id)
+        // Keep `ForEach(ids, id: \.self)` order stable during live resizing so SwiftUI never tears down
+        // or interrupts the active card / resize gesture; `commitAdjust` persists row-major order.
+        resolve(anchors, first: id, reorder: false)
         let rows = order.map { (anchors[$0]?.row ?? 0) + size($0).h }.max() ?? 0
-        DiagLog.shared.log("HomeAdjust.resize id=\(id) \(oldSize.key)->\(newSize.key) rows=\(rows) orderChanged=\(order != oldOrder) anchorsChanged=\(anchors != oldAnchors)")
+        DiagLog.shared.log("HomeAdjust.resize id=\(id) \(oldSize.key)->\(newSize.key) rows=\(rows) anchorsChanged=\(anchors != oldAnchors)")
     }
 
     func moveToMyLists(_ id: String) {
@@ -229,7 +232,7 @@ final class HomeAdjustModel: ObservableObject {
         let before = anchors
         var base = dragBase
         base[id] = cell
-        resolve(base, first: id)
+        resolve(base, first: id, reorder: false)
         let moved = anchors != before
         if moved {
             DiagLog.shared.log("HomeAdjust.dragTo id=\(id) cell=(\(cell.col),\(cell.row))")
