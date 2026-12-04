@@ -133,7 +133,13 @@ struct HomeWidgetGallerySheet: View {
             }
         }
         .presentationDetents([.large])
-        .onAppear { upcoming = galleryEvents(data, now: Date()) }
+        // Every event's next occurrence (repeat rules can take thousands of steps each) is worked out off the
+        // main thread, so the sheet opens and scrolls at once; the event rows appear when it is done.
+        .task {
+            let snapshot = data
+            let now = Date()
+            upcoming = await Task.detached(priority: .userInitiated) { galleryEvents(snapshot, now: now) }.value
+        }
         .alert(
             "Import to Countdowns?",
             isPresented: Binding(

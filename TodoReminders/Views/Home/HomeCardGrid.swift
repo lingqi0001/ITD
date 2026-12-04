@@ -51,6 +51,23 @@ struct HomeCardSize: Hashable, Identifiable {
     }
 }
 
+/// Card width / height driven frame by frame, like Android animating the card box's size: SwiftUI re-runs this
+/// for every animation frame, so the face inside is laid out at the in-between size each frame and the card
+/// grows from its top-left corner (instead of jumping to the final layout or cross-fading two layouts).
+struct HomeCardAnimatedFrame: ViewModifier, Animatable {
+    var width: CGFloat
+    var height: CGFloat
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(width, height) }
+        set { width = newValue.first; height = newValue.second }
+    }
+
+    func body(content: Content) -> some View {
+        content.frame(width: max(width, 0), height: max(height, 0), alignment: .topLeading)
+    }
+}
+
 /// Card sizes are a per-device layout choice, stored outside the synced smart list preferences.
 enum HomeCardSizeStore {
     static let defaultsKey = "home.cardSizes"

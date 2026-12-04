@@ -216,7 +216,7 @@ extension EnvironmentValues {
 /// stores' objectWillChange), the minute changed, or the timer lists changed. Every other provider redraw
 /// (each frame of a card drag, gallery scrolling) reuses it as is.
 @MainActor
-private final class HomeWidgetDataBuilder {
+final class HomeWidgetDataBuilder {
     var dirty = true
     private var minute = -1
     private var current = HomeWidgetData()
@@ -262,8 +262,12 @@ struct HomeWidgetDataProvider<Content: View>: View {
     @Environment(\.timerStoreRef) private var timerStore
     @EnvironmentObject private var courseStore: CourseStore
     var addedIds: Set<String> = []
+    /// Shared with the home grid's provider, so opening the add-widget sheet reuses the data already built
+    /// instead of rebuilding it (every calendar event's next occurrence) on the main thread.
+    var shared: HomeWidgetDataBuilder? = nil
     @ViewBuilder let content: () -> Content
-    @State private var builder = HomeWidgetDataBuilder()
+    @State private var own = HomeWidgetDataBuilder()
+    private var builder: HomeWidgetDataBuilder { shared ?? own }
     @State private var presets: [TimerPreset]?
     @State private var sequences: [IntervalSequence]?
 

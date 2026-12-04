@@ -231,31 +231,6 @@ struct HomeCornerGlass: ViewModifier {
     }
 }
 
-/// Floating card menu panel: native Liquid Glass on iOS 26, regular material before.
-struct HomeCardMenuGlass: ViewModifier {
-    var cornerRadius: CGFloat = 20
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            content
-                .glassEffect(.regular, in: shape)
-                .shadow(color: .black.opacity(0.18), radius: 22, y: 10)
-        } else {
-            content
-                .background(.regularMaterial, in: shape)
-                .shadow(color: .black.opacity(0.18), radius: 22, y: 10)
-        }
-        #else
-        content
-            .background(.regularMaterial, in: shape)
-            .shadow(color: .black.opacity(0.18), radius: 22, y: 10)
-        #endif
-    }
-}
-
 /// Capsule button in the "Hidden" tray: native glass on iOS 26, material before.
 struct HomeTrayGlass: ViewModifier {
     @ViewBuilder
