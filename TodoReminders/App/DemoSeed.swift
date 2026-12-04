@@ -1,7 +1,8 @@
 import UIKit
 
 /// First-launch starter content (Android DemoSeed / HomeLayoutDefaults):
-///  - countdowns: "2027" on the fireworks photo and the finished gaokao as a past record;
+///  - countdowns: "2027" on the fireworks photo, the finished gaokao as a past record, and "First met" on the
+///    masks photo, dated the first-open day;
 ///  - two "Try Timer" calendar events on the first-open day: one all-day, one hour from the first-open minute;
 ///  - a 35-minute interval: 5 warm-up + (25 work + 5 rest) x1 (last rest skipped) + 5 cool-down;
 ///  - the default home layout below.
@@ -10,11 +11,13 @@ import UIKit
 enum DemoSeed {
     static let newYearId = "demo-countdown-2027"
     static let gaokaoId = "demo-countdown-gaokao"
+    static let firstMeetId = "demo-countdown-first-meet"
     static let intervalId = "demo-interval-35"
 
     private enum Keys {
         static let firstOpen = "demo.firstOpenAt"
         static let countdowns = "demo.countdownsSeeded"
+        static let firstMeet = "demo.firstMeetSeeded"
         static let events = "demo.eventsSeeded"
         static let interval = "demo.intervalSeeded"
         static let layout = "demo.layoutSeeded"
@@ -30,6 +33,10 @@ enum DemoSeed {
         if !d.bool(forKey: Keys.countdowns) {
             seedCountdowns(countdowns)
             d.set(true, forKey: Keys.countdowns)
+        }
+        if !d.bool(forKey: Keys.firstMeet) {
+            seedFirstMeet(countdowns, firstOpen: firstOpen)
+            d.set(true, forKey: Keys.firstMeet)
         }
         if !d.bool(forKey: Keys.events) {
             seedEvents(calendars, firstOpen: firstOpen)
@@ -49,10 +56,10 @@ enum DemoSeed {
         Calendar.current.date(from: DateComponents(year: y, month: m, day: dd)) ?? Date()
     }
 
-    private static func coverPath() -> String? {
-        let url = CountdownCoverStore.directory.appendingPathComponent("demo_firework.jpg")
+    private static func coverPath(_ asset: String = "demo_firework") -> String? {
+        let url = CountdownCoverStore.directory.appendingPathComponent("\(asset).jpg")
         if FileManager.default.fileExists(atPath: url.path) { return url.path }
-        guard let data = UIImage(named: "demo_firework")?.jpegData(compressionQuality: 0.9),
+        guard let data = UIImage(named: asset)?.jpegData(compressionQuality: 0.9),
               (try? data.write(to: url, options: .atomic)) != nil else { return nil }
         return url.path
     }
@@ -81,6 +88,21 @@ enum DemoSeed {
                 colorArgb: 0xFF34_C759
             ))
         }
+    }
+
+    /// "First met" on the masks photo, dated the day the app was first opened (Android DemoSeed).
+    private static func seedFirstMeet(_ store: CountdownStore, firstOpen: Date) {
+        guard !store.items.contains(where: { $0.id == firstMeetId }) else { return }
+        var r = Reminder(title: zh ? "初次见面" : "First met")
+        r.id = firstMeetId
+        r.dueAt = Calendar.current.startOfDay(for: firstOpen)
+        r.dateEnabled = true
+        store.save(CountdownItem(
+            reminder: r,
+            descriptionText: zh ? "从这天开始，一起把事情做完" : "The day we started getting things done",
+            colorArgb: 0xFF8B_A446,
+            imagePath: coverPath("demo_mask")
+        ))
     }
 
     private static func seedEvents(_ store: CalendarStore, firstOpen: Date) {
