@@ -3,10 +3,7 @@ import UIKit
 
 // Countdown widgets on the home grid (Android HomeWidgetCountdown.kt): one countdown (own or imported) in any of
 // the eight footprints, and the upcoming-countdowns list. Pastel list-card gradient from the countdown's color
-// (HomeWidgetSurface), cover photo on the large sizes, white content.
-
-private let widgetSub = Color.white.opacity(0.82)
-private let widgetDim = Color.white.opacity(0.66)
+// (HomeWidgetSurface), cover photo on the large sizes; foreground ink flips to dark on light backgrounds.
 
 // MARK: - Phrases
 
@@ -95,6 +92,7 @@ private struct CountdownWidgetNumber: View {
     let phrase: CountdownPhrase
     let base: CGFloat
     var unitSize: CGFloat = 12
+    @Environment(\.homeCardInk) private var ink
 
     var body: some View {
         let fs = CountdownWidgetText.numberSize(phrase.value, base: base)
@@ -111,12 +109,13 @@ private struct CountdownWidgetNumber: View {
         HStack(alignment: .lastTextBaseline, spacing: 3) {
             Text(phrase.value)
                 .font(.system(size: fs, weight: .bold))
+                .foregroundStyle(ink.primary)
                 .lineLimit(1)
                 .fixedSize()
             if !phrase.unit.isEmpty {
                 Text(phrase.unit)
                     .font(.system(size: unitSize, weight: .semibold))
-                    .foregroundStyle(Color.white.opacity(0.9))
+                    .foregroundStyle(ink.unit)
                     .lineLimit(1)
                     .fixedSize()
             }
@@ -124,18 +123,19 @@ private struct CountdownWidgetNumber: View {
     }
 }
 
-/// White symbol on a translucent white circle.
+/// Symbol on a translucent circle.
 private struct CountdownWidgetBadge: View {
     let systemName: String
     let diameter: CGFloat
     let iconSize: CGFloat
+    @Environment(\.homeCardInk) private var ink
 
     var body: some View {
         Image(systemName: systemName)
             .font(.system(size: iconSize, weight: .semibold))
-            .foregroundStyle(Color.white)
+            .foregroundStyle(ink.primary)
             .frame(width: diameter, height: diameter)
-            .background(Circle().fill(Color.white.opacity(0.22)))
+            .background(Circle().fill(ink.badgeBg))
             .accessibilityHidden(true)
     }
 }
@@ -144,11 +144,12 @@ private struct CountdownWidgetTitle: View {
     let text: String
     var size: CGFloat = 15
     var lines: Int = 1
+    @Environment(\.homeCardInk) private var ink
 
     var body: some View {
         Text(text)
             .font(.system(size: size, weight: .semibold))
-            .foregroundStyle(Color.white)
+            .foregroundStyle(ink.primary)
             .lineLimit(lines)
             .truncationMode(.tail)
     }
@@ -156,14 +157,15 @@ private struct CountdownWidgetTitle: View {
 
 private struct CountdownWidgetCaption: View {
     let text: String
-    var color: Color = widgetSub
+    var dim: Bool = false
     var size: CGFloat = 12
     var lines: Int = 1
+    @Environment(\.homeCardInk) private var ink
 
     var body: some View {
         Text(text)
             .font(.system(size: size, weight: .medium))
-            .foregroundStyle(color)
+            .foregroundStyle(dim ? ink.dim : ink.sub)
             .lineLimit(lines)
             .truncationMode(.tail)
     }
@@ -171,12 +173,13 @@ private struct CountdownWidgetCaption: View {
 
 private struct CountdownWidgetProgressBar: View {
     let progress: Double
+    @Environment(\.homeCardInk) private var ink
 
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.28))
-                Capsule().fill(Color.white)
+                Capsule().fill(ink.track)
+                Capsule().fill(ink.primary)
                     .frame(width: geo.size.width * min(1, max(0, progress)))
             }
         }
@@ -192,19 +195,26 @@ struct CountdownHomeWidget: View {
     let item: CountdownItem
     let size: HomeCardSize
     let now: Date
+    @Environment(\.homeCardInk) private var ink
 
     private var large: Bool { size.h >= 2 && size.w >= 2 }
 
     var body: some View {
         let cover = CountdownCoverStore.image(for: item.imagePath, maxPixel: large ? 900 : 500)
         HomeWidgetSurface(argb: item.resolvedArgb, cover: cover, transparent: item.isTransparent) {
-            content
+            CountdownHomeWidgetContent(item: item, size: size, now: now)
         }
         .accessibilityElement(children: .combine)
     }
+}
 
-    @ViewBuilder
-    private var content: some View {
+private struct CountdownHomeWidgetContent: View {
+    let item: CountdownItem
+    let size: HomeCardSize
+    let now: Date
+    @Environment(\.homeCardInk) private var ink
+
+    var body: some View {
         let phrase = CountdownWidgetText.phrase(item, now: now)
         let date = CountdownFormat.rowDate(for: item, now: now)
         let title = CountdownWidgetText.title(item)
@@ -213,6 +223,7 @@ struct CountdownHomeWidget: View {
             VStack(alignment: .leading, spacing: 0) {
                 Image(systemName: item.icon)
                     .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(ink.primary)
                     .accessibilityHidden(true)
                 Spacer(minLength: 0)
                 CountdownWidgetNumber(phrase: phrase, base: 30, unitSize: 11)
@@ -227,7 +238,7 @@ struct CountdownHomeWidget: View {
                     .padding(.top, 8)
                 Spacer(minLength: 0)
                 CountdownWidgetNumber(phrase: phrase, base: 30, unitSize: 11)
-                CountdownWidgetCaption(text: date, color: widgetDim, size: 10)
+                CountdownWidgetCaption(text: date, dim: true, size: 10)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .padding(10)
@@ -258,6 +269,7 @@ struct CountdownHomeWidget: View {
                         if wide {
                             Image(systemName: item.icon)
                                 .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(ink.primary)
                                 .accessibilityHidden(true)
                         }
                         CountdownWidgetTitle(text: title, size: wide ? 15 : 14, lines: wide ? 1 : 2)
@@ -267,14 +279,14 @@ struct CountdownHomeWidget: View {
                         if !wide {
                             Image(systemName: item.icon)
                                 .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(widgetSub)
+                                .foregroundStyle(ink.sub)
                                 .accessibilityHidden(true)
                         }
                         CountdownWidgetCaption(text: date, size: wide ? 12 : 11)
                         if item.isRepeating {
                             Image(systemName: "arrow.clockwise")
                                 .font(.system(size: 9, weight: .semibold))
-                                .foregroundStyle(widgetSub)
+                                .foregroundStyle(ink.sub)
                                 .accessibilityHidden(true)
                         }
                     }
@@ -297,7 +309,7 @@ struct CountdownHomeWidget: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if item.hasDescription {
-                    CountdownWidgetCaption(text: item.descriptionText, color: widgetDim, size: 12, lines: wide ? 2 : 1)
+                    CountdownWidgetCaption(text: item.descriptionText, dim: true, size: 12, lines: wide ? 2 : 1)
                         .padding(.top, 4)
                 }
                 Spacer(minLength: 0)
@@ -321,11 +333,12 @@ struct CountdownHomeWidget: View {
 private struct CountdownWidgetDot: View {
     let item: CountdownItem
     var diameter: CGFloat = 10
+    @Environment(\.homeCardInk) private var ink
 
     var body: some View {
         Circle()
             .fill(item.badgeColor)
-            .overlay { Circle().strokeBorder(Color.white, lineWidth: 1.5) }
+            .overlay { Circle().strokeBorder(ink.primary, lineWidth: 1.5) }
             .frame(width: diameter, height: diameter)
             .accessibilityHidden(true)
     }
@@ -343,7 +356,7 @@ private struct CountdownWidgetListRow: View {
             CountdownWidgetTitle(text: CountdownWidgetText.title(item), size: 14)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if showDate {
-                CountdownWidgetCaption(text: CountdownFormat.rowDate(for: item, now: now), color: widgetDim, size: 12)
+                CountdownWidgetCaption(text: CountdownFormat.rowDate(for: item, now: now), dim: true, size: 12)
             }
             CountdownWidgetNumber(phrase: CountdownWidgetText.phrase(item, now: now, compact: true), base: 17, unitSize: 11)
                 .layoutPriority(1)
@@ -355,15 +368,16 @@ private struct CountdownWidgetListRow: View {
 
 private struct CountdownWidgetListEmpty: View {
     let compact: Bool
+    @Environment(\.homeCardInk) private var ink
 
     var body: some View {
         VStack(spacing: 6) {
             Image(systemName: "timer")
                 .font(.system(size: compact ? 18 : 24, weight: .semibold))
-                .foregroundStyle(widgetSub)
+                .foregroundStyle(ink.sub)
             Text(compact ? String(localized: "None") : String(localized: "No upcoming countdowns"))
                 .font(.system(size: compact ? 12 : 13, weight: .medium))
-                .foregroundStyle(widgetSub)
+                .foregroundStyle(ink.sub)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
         }
@@ -398,12 +412,18 @@ struct CountdownListHomeWidget: View {
 
     var body: some View {
         HomeWidgetSurface(argb: CountdownPalette.orangeArgb) {
-            content(upcoming)
+            CountdownListWidgetContent(upcoming: upcoming, size: size, now: now)
         }
     }
+}
 
-    @ViewBuilder
-    private func content(_ upcoming: [CountdownItem]) -> some View {
+private struct CountdownListWidgetContent: View {
+    let upcoming: [CountdownItem]
+    let size: HomeCardSize
+    let now: Date
+    @Environment(\.homeCardInk) private var ink
+
+    var body: some View {
         if size.w == 1 && size.h == 1 {
             // 1×1: the nearest countdown.
             if let first = upcoming.first {
@@ -438,7 +458,7 @@ struct CountdownListHomeWidget: View {
                 ForEach(0..<4, id: \.self) { i in
                     if i > 0 {
                         Rectangle()
-                            .fill(Color.white.opacity(i < shown.count ? 0.3 : 0))
+                            .fill(i < shown.count ? ink.divider : Color.clear)
                             .frame(width: 0.5)
                     }
                     Group {
@@ -500,6 +520,7 @@ struct CountdownListHomeWidget: View {
         HStack(spacing: 6) {
             Image(systemName: "timer")
                 .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(ink.primary)
                 .accessibilityHidden(true)
             CountdownWidgetTitle(text: String(localized: "Countdowns"), size: 15)
                 .frame(maxWidth: .infinity, alignment: .leading)

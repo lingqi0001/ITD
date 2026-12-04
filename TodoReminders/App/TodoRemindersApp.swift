@@ -259,8 +259,8 @@ struct RootTabView: View {
                 Divider()
             }
             tabView
+                .tint(timerNavTint)
         }
-        .tint(chrome.tab == .timer ? chrome.navTint[.timer] : nil)
         .environmentObject(chrome)
         .environment(\.appChrome, chrome)
         .environment(\.openAppUtility, { item in
@@ -374,6 +374,7 @@ struct RootTabView: View {
 
     private func tabPage(_ tab: AppTab) -> some View {
         tabContent(tab)
+            .tint(tab == .timer ? timerNavTint : Color.accentColor)
             .chromeSuppressed(tab, "utility-page", chrome.tab == tab && utility != nil)
             .environment(\.appUtilityDestination, Binding(
                 get: { chrome.tab == tab ? utility : nil },
@@ -565,7 +566,7 @@ struct RootTabView: View {
                                 .padding(.bottom, bottomGap)
                                 .transition(.move(edge: .bottom).combined(with: .opacity))
                         } else if showsGlassTabBar {
-                            GlassTabNavigation(tabs: tabs, selected: chrome.tab, tint: chrome.navTint,
+                            GlassTabNavigation(tabs: tabs, selected: chrome.tab, tint: allTabsNavTint,
                                                moreExpanded: $moreExpanded, headerHeight: moreHeaderHeight,
                                                onSelect: { chrome.select($0) },
                                                onEdit: { utility = .settings },
@@ -625,6 +626,14 @@ struct RootTabView: View {
 
     private func isIntervalPreview(_ tab: AppTab) -> Bool {
         tab == .timer && !chrome.isAtRoot(.timer)
+    }
+
+    private var timerNavTint: Color {
+        chrome.navTint[.timer] ?? timerStore.palette.navTint
+    }
+
+    private var allTabsNavTint: [AppTab: Color] {
+        Dictionary(uniqueKeysWithValues: AppTab.allCases.map { ($0, timerNavTint) })
     }
 
     @ViewBuilder

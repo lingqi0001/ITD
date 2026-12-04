@@ -10,7 +10,6 @@ import SwiftUI
 
 private let agendaRedArgb: UInt32 = 0xFFFF3B30
 private let agendaDefaultArgb: UInt32 = 0xFF0A84FF
-private let agendaDim = Color.white.opacity(0.72)
 
 // MARK: - Items
 
@@ -131,10 +130,11 @@ private struct AgendaBigNumber: View {
     let text: String
     let fontSize: CGFloat
     @Environment(\.isPixel) private var isPixel
+    @Environment(\.homeCardInk) private var ink
 
     var body: some View {
         if isPixel {
-            PixelDigits(text, color: .white, cell: 3)
+            PixelDigits(text, color: ink.primary, cell: 3)
                 .padding(.vertical, 2)
         } else {
             Text(text)
@@ -158,31 +158,45 @@ struct AgendaHomeWidget: View {
         // Memoized per data revision: every event's repeats are expanded once, not on each redraw.
         let todayItems = data.memo.value("agenda.\(today.timeIntervalSince1970)") { AgendaBuilder.items(on: today, data: data, cal: cal) }
         HomeWidgetSurface(argb: agendaRedArgb) {
-            if size.w == 1 {
-                AgendaSmallView(today: today, items: todayItems, now: now)
-            } else if size.h == 1 && size.w >= 4 {
-                AgendaTimelineView(today: today, items: todayItems, now: now)
-            } else if size.h == 1 {
-                AgendaNextView(today: today, items: todayItems, now: now)
-            } else if size.w >= 4 {
-                let tomorrow = cal.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86_400)
-                let tomorrowItems = data.memo.value("agenda.\(tomorrow.timeIntervalSince1970)") { AgendaBuilder.items(on: tomorrow, data: data, cal: cal) }
-                HStack(spacing: 12) {
-                    AgendaDayColumn(date: today, items: todayItems, now: now, isToday: true)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    Rectangle()
-                        .fill(Color.white.opacity(0.25))
-                        .frame(width: 1)
-                        .frame(maxHeight: .infinity)
-                    AgendaDayColumn(date: tomorrow, items: tomorrowItems, now: now, isToday: false)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                }
-                .padding(12)
-            } else {
+            AgendaHomeWidgetContent(size: size, today: today, todayItems: todayItems, now: now)
+        }
+    }
+}
+
+private struct AgendaHomeWidgetContent: View {
+    let size: HomeCardSize
+    let today: Date
+    let todayItems: [AgendaItem]
+    let now: Date
+    @Environment(\.homeWidgetData) private var data
+    @Environment(\.homeCardInk) private var ink
+
+    var body: some View {
+        let cal = Calendar.current
+        if size.w == 1 {
+            AgendaSmallView(today: today, items: todayItems, now: now)
+        } else if size.h == 1 && size.w >= 4 {
+            AgendaTimelineView(today: today, items: todayItems, now: now)
+        } else if size.h == 1 {
+            AgendaNextView(today: today, items: todayItems, now: now)
+        } else if size.w >= 4 {
+            let tomorrow = cal.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86_400)
+            let tomorrowItems = data.memo.value("agenda.\(tomorrow.timeIntervalSince1970)") { AgendaBuilder.items(on: tomorrow, data: data, cal: cal) }
+            HStack(spacing: 12) {
                 AgendaDayColumn(date: today, items: todayItems, now: now, isToday: true)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .padding(12)
+                Rectangle()
+                    .fill(ink.primary.opacity(0.25))
+                    .frame(width: 1)
+                    .frame(maxHeight: .infinity)
+                AgendaDayColumn(date: tomorrow, items: tomorrowItems, now: now, isToday: false)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
+            .padding(12)
+        } else {
+            AgendaDayColumn(date: today, items: todayItems, now: now, isToday: true)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding(12)
         }
     }
 }
@@ -195,13 +209,15 @@ private struct AgendaSmallView: View {
     let items: [AgendaItem]
     let now: Date
     @Environment(\.locale) private var locale
+    @Environment(\.homeCardInk) private var ink
 
     var body: some View {
         let remaining = items.filter { !$0.isOver(now) }.count
+        let dim = ink.primary.opacity(0.72)
         VStack(spacing: 0) {
             Text(AgendaText.weekday(today, full: false, locale: locale))
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(agendaDim)
+                .foregroundStyle(dim)
                 .lineLimit(1)
             AgendaBigNumber(text: AgendaText.dayNumber(today, cal: .current), fontSize: 26)
             if remaining > 0 {
@@ -212,7 +228,7 @@ private struct AgendaSmallView: View {
             } else {
                 Text(String(localized: "Free"))
                     .font(.system(size: 11))
-                    .foregroundStyle(agendaDim)
+                    .foregroundStyle(dim)
                     .lineLimit(1)
             }
         }
@@ -230,21 +246,23 @@ private struct AgendaNextView: View {
     let items: [AgendaItem]
     let now: Date
     @Environment(\.locale) private var locale
+    @Environment(\.homeCardInk) private var ink
 
     var body: some View {
         let next = AgendaBuilder.next(items, now: now)
         let remaining = items.filter { !$0.isOver(now) }.count
+        let dim = ink.primary.opacity(0.72)
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 4) {
                 Text("\(AgendaText.weekday(today, full: false, locale: locale)) \(AgendaText.monthDay(today, locale: locale))")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(agendaDim)
+                    .foregroundStyle(dim)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if remaining > 1 {
                     Text(AgendaText.left(remaining))
                         .font(.system(size: 11))
-                        .foregroundStyle(agendaDim)
+                        .foregroundStyle(dim)
                         .lineLimit(1)
                 }
             }
@@ -253,7 +271,7 @@ private struct AgendaNextView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(AgendaText.timeLabel(next, now: now, locale: locale))
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(agendaDim)
+                        .foregroundStyle(dim)
                         .lineLimit(1)
                     Text(AgendaText.title(next))
                         .font(.system(size: 16, weight: .semibold))
@@ -279,6 +297,7 @@ private struct AgendaTimelineView: View {
     let items: [AgendaItem]
     let now: Date
     @Environment(\.locale) private var locale
+    @Environment(\.homeCardInk) private var ink
 
     var body: some View {
         let cal = Calendar.current
@@ -292,6 +311,7 @@ private struct AgendaTimelineView: View {
         let rangeLen = TimeInterval((toHour - fromHour) * 3600)
         let next = AgendaBuilder.next(items, now: now)
         let allDayCount = items.filter(\.allDay).count
+        let dim = ink.primary.opacity(0.72)
         let headline: String = {
             guard let next else {
                 return items.isEmpty ? String(localized: "No events today") : String(localized: "All done for today")
@@ -302,7 +322,7 @@ private struct AgendaTimelineView: View {
             VStack(spacing: 0) {
                 Text(AgendaText.weekday(today, full: false, locale: locale))
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(agendaDim)
+                    .foregroundStyle(dim)
                     .lineLimit(1)
                 AgendaBigNumber(text: AgendaText.dayNumber(today, cal: cal), fontSize: 24)
             }
@@ -316,12 +336,12 @@ private struct AgendaTimelineView: View {
                     if allDayCount > 0 {
                         Text(String(localized: "+\(allDayCount) all-day"))
                             .font(.system(size: 10))
-                            .foregroundStyle(agendaDim)
+                            .foregroundStyle(dim)
                             .lineLimit(1)
                     }
                 }
                 AgendaTimelineBar(timed: timed, rangeStart: rangeStart, rangeLen: rangeLen,
-                                  fromHour: fromHour, toHour: toHour, now: now)
+                                  fromHour: fromHour, toHour: toHour, now: now, ink: ink.primary)
                     .frame(height: 18)
                 HStack(spacing: 0) {
                     Text(verbatim: "\(fromHour):00")
@@ -331,7 +351,7 @@ private struct AgendaTimelineView: View {
                     Text(verbatim: "\(toHour):00")
                 }
                 .font(.system(size: 9))
-                .foregroundStyle(agendaDim)
+                .foregroundStyle(dim)
                 .lineLimit(1)
             }
             .frame(maxWidth: .infinity)
@@ -342,7 +362,7 @@ private struct AgendaTimelineView: View {
     }
 }
 
-/// The timeline track: hour ticks, one colored bar per timed item (white rim; faded once over), "now" marker.
+/// The timeline track: hour ticks, one colored bar per timed item (rim; faded once over), "now" marker.
 private struct AgendaTimelineBar: View {
     let timed: [AgendaItem]
     let rangeStart: Date
@@ -350,6 +370,7 @@ private struct AgendaTimelineBar: View {
     let fromHour: Int
     let toHour: Int
     let now: Date
+    let ink: Color
 
     var body: some View {
         Canvas { ctx, size in
@@ -357,12 +378,12 @@ private struct AgendaTimelineBar: View {
             let h = size.height
             guard w > 0, h > 0, rangeLen > 0 else { return }
             ctx.fill(Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 4),
-                     with: .color(Color.white.opacity(0.22)))
+                     with: .color(ink.opacity(0.22)))
             // Hour ticks.
             for hr in stride(from: fromHour + 1, to: toHour, by: 1) {
                 let x = CGFloat(Double(hr - fromHour) * 3600 / rangeLen) * w
                 ctx.fill(Path(CGRect(x: x, y: h * 0.3, width: 1, height: h * 0.4)),
-                         with: .color(Color.white.opacity(0.18)))
+                         with: .color(ink.opacity(0.18)))
             }
             func xOf(_ t: Date) -> CGFloat {
                 min(max(CGFloat(t.timeIntervalSince(rangeStart) / rangeLen) * w, 0), w)
@@ -373,15 +394,15 @@ private struct AgendaTimelineBar: View {
                 let x1 = item.isReminder ? x0 + 3 : max(xOf(item.end), x0 + 3)
                 let a: Double = item.isOver(now) ? 0.45 : 1
                 let outer = CGRect(x: x0, y: inset - 1, width: max(min(x1 - x0, w - x0), 0), height: h - 2 * inset + 2)
-                ctx.fill(Path(roundedRect: outer, cornerRadius: 3), with: .color(Color.white.opacity(a)))
+                ctx.fill(Path(roundedRect: outer, cornerRadius: 3), with: .color(ink.opacity(a)))
                 let inner = CGRect(x: x0 + 1, y: inset, width: min(max(x1 - x0 - 2, 1), max(w - x0 - 1, 0)), height: h - 2 * inset)
                 ctx.fill(Path(roundedRect: inner, cornerRadius: 3), with: .color(item.color.opacity(a)))
             }
             let rangeEnd = rangeStart.addingTimeInterval(rangeLen)
             if now >= rangeStart && now <= rangeEnd {
                 let x = xOf(now)
-                ctx.fill(Path(CGRect(x: x - 1, y: 0, width: 2, height: h)), with: .color(.white))
-                ctx.fill(Path(ellipseIn: CGRect(x: x - 3, y: -3, width: 6, height: 6)), with: .color(.white))
+                ctx.fill(Path(CGRect(x: x - 1, y: 0, width: 2, height: h)), with: .color(ink))
+                ctx.fill(Path(ellipseIn: CGRect(x: x - 3, y: -3, width: 6, height: 6)), with: .color(ink))
             }
         }
     }
@@ -396,6 +417,7 @@ private struct AgendaDayColumn: View {
     let now: Date
     let isToday: Bool
     @Environment(\.locale) private var locale
+    @Environment(\.homeCardInk) private var ink
 
     private let rowHeight: CGFloat = 20
     private let gap: CGFloat = 2
@@ -403,12 +425,13 @@ private struct AgendaDayColumn: View {
     var body: some View {
         let shown = isToday ? items.filter { !$0.isOver(now) } : items
         let ended = isToday && !items.isEmpty && shown.isEmpty
+        let dim = ink.primary.opacity(0.72)
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .bottom, spacing: 4) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(isToday ? AgendaText.weekday(date, full: true, locale: locale) : String(localized: "Tomorrow"))
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(agendaDim)
+                        .foregroundStyle(dim)
                         .lineLimit(1)
                     if isToday {
                         AgendaBigNumber(text: AgendaText.dayNumber(date, cal: .current), fontSize: 24)
@@ -423,7 +446,7 @@ private struct AgendaDayColumn: View {
                 if isToday && !shown.isEmpty {
                     Text(AgendaText.left(shown.count))
                         .font(.system(size: 11))
-                        .foregroundStyle(agendaDim)
+                        .foregroundStyle(dim)
                         .lineLimit(1)
                         .padding(.bottom, 4)
                 }
@@ -433,7 +456,7 @@ private struct AgendaDayColumn: View {
                     Text(ended ? String(localized: "All done for today")
                          : isToday ? String(localized: "No events today") : String(localized: "No events"))
                         .font(.system(size: 13))
-                        .foregroundStyle(agendaDim)
+                        .foregroundStyle(dim)
                         .lineLimit(2)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 } else {
@@ -448,6 +471,7 @@ private struct AgendaDayColumn: View {
         let capacity = max(1, Int((height + gap) / (rowHeight + gap)))
         let fitsAll = shown.count <= capacity
         let count = fitsAll ? shown.count : max(capacity - 1, 0)
+        let dim = ink.primary.opacity(0.72)
         VStack(alignment: .leading, spacing: gap) {
             // Grid sizes the time column to its widest label (e.g. "9:00 AM" vs "All-day").
             Grid(alignment: .leading, horizontalSpacing: 6, verticalSpacing: gap) {
@@ -457,7 +481,7 @@ private struct AgendaDayColumn: View {
                     GridRow {
                         Text(item.allDay ? String(localized: "All-day") : AgendaText.time(item.start, locale: locale))
                             .font(.system(size: 11, weight: current ? .bold : .medium))
-                            .foregroundStyle(current ? Color.white : agendaDim)
+                            .foregroundStyle(current ? ink.primary : dim)
                             .lineLimit(1)
                             .frame(height: rowHeight)
                             .opacity(fade)
@@ -472,7 +496,7 @@ private struct AgendaDayColumn: View {
             if !fitsAll {
                 Text(String(localized: "+\(shown.count - count) more"))
                     .font(.system(size: 11))
-                    .foregroundStyle(agendaDim)
+                    .foregroundStyle(dim)
                     .lineLimit(1)
                     .frame(height: rowHeight)
             }

@@ -11,8 +11,6 @@ import UIKit
 
 // MARK: - Shared bits
 
-private let timerWidgetSub = Color.white.opacity(0.78)
-
 /// Milliseconds since 1970 for a timeline date (TimerStore keeps instants in this unit).
 private func timerWidgetMs(_ date: Date) -> Int64 { Int64((date.timeIntervalSince1970 * 1000).rounded()) }
 
@@ -26,24 +24,25 @@ private func timerWidgetTickStart(endAt: Int64, now: Int64) -> Date {
 /// Seconds left, rounded up, like the timer page.
 private func timerWidgetSeconds(_ ms: Int64) -> Int { Int((max(ms, 0) + 999) / 1000) }
 
-/// One line of white text.
+/// One line of adaptive card text.
 private struct TimerWidgetText: View {
     let text: String
     let size: CGFloat
-    var color: Color = .white
+    var sub: Bool = false
     var weight: Font.Weight = .semibold
+    @Environment(\.homeCardInk) private var ink
 
-    init(_ text: String, _ size: CGFloat, color: Color = .white, weight: Font.Weight = .semibold) {
+    init(_ text: String, _ size: CGFloat, sub: Bool = false, weight: Font.Weight = .semibold) {
         self.text = text
         self.size = size
-        self.color = color
+        self.sub = sub
         self.weight = weight
     }
 
     var body: some View {
         Text(text)
             .font(.system(size: size, weight: weight))
-            .foregroundStyle(color)
+            .foregroundStyle(sub ? ink.sub : ink.primary)
             .lineLimit(1)
     }
 }
@@ -54,33 +53,35 @@ private struct TimerWidgetClock: View {
     let size: CGFloat
     let cell: CGFloat
     @Environment(\.isPixel) private var isPixel
+    @Environment(\.homeCardInk) private var ink
 
     var body: some View {
         if isPixel {
-            PixelDigits(text, color: .white, cell: cell)
+            PixelDigits(text, color: ink.primary, cell: cell)
         } else {
             Text(text)
                 .font(.system(size: size, weight: .bold))
                 .monospacedDigit()
-                .foregroundStyle(.white)
+                .foregroundStyle(ink.primary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
         }
     }
 }
 
-/// Ring with a white arc for `progress` (0...1) over a faint track.
+/// Ring with an arc for `progress` (0...1) over a faint track.
 private struct TimerWidgetRing: View {
     let progress: Double
     let stroke: CGFloat
     @Environment(\.isPixel) private var isPixel
+    @Environment(\.homeCardInk) private var ink
 
     var body: some View {
         ZStack {
-            Circle().stroke(Color.white.opacity(0.28), lineWidth: stroke)
+            Circle().stroke(ink.track, lineWidth: stroke)
             Circle()
                 .trim(from: 0, to: min(max(progress, 0), 1))
-                .stroke(Color.white, style: StrokeStyle(lineWidth: stroke, lineCap: isPixel ? .butt : .round))
+                .stroke(ink.primary, style: StrokeStyle(lineWidth: stroke, lineCap: isPixel ? .butt : .round))
                 .rotationEffect(.degrees(-90))
         }
         .padding(stroke / 2)
@@ -92,15 +93,16 @@ private struct TimerWidgetBar: View {
     let progress: Double
     var height: CGFloat = 4
     @Environment(\.isPixel) private var isPixel
+    @Environment(\.homeCardInk) private var ink
 
     var body: some View {
         let p = min(max(progress, 0), 1)
         let shape = RoundedRectangle(cornerRadius: isPixel ? 0 : height / 2, style: .continuous)
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                shape.fill(Color.white.opacity(0.28))
+                shape.fill(ink.track)
                 if p > 0 {
-                    shape.fill(Color.white).frame(width: geo.size.width * p)
+                    shape.fill(ink.primary).frame(width: geo.size.width * p)
                 }
             }
         }
@@ -195,7 +197,7 @@ private struct TimerShortcutWidgetBody: View, Equatable {
                     TimerWidgetRing(progress: progress, stroke: 7)
                     VStack(spacing: 0) {
                         TimerWidgetClock(text: clock, size: clock.count > 5 ? 17 : 24, cell: 2)
-                        if let status { TimerWidgetText(status, 11, color: timerWidgetSub, weight: .medium) }
+                        if let status { TimerWidgetText(status, 11, sub: true, weight: .medium) }
                     }
                     .padding(.horizontal, 12)
                 }
@@ -215,7 +217,7 @@ private struct TimerShortcutWidgetBody: View, Equatable {
                     TimerWidgetText(title, 14)
                     TimerWidgetClock(text: clock, size: clock.count > 5 ? 18 : 22, cell: 2)
                         .padding(.top, 2)
-                    if let status { TimerWidgetText(status, 11, color: timerWidgetSub, weight: .medium) }
+                    if let status { TimerWidgetText(status, 11, sub: true, weight: .medium) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -229,7 +231,7 @@ private struct TimerShortcutWidgetBody: View, Equatable {
                 }
                 .frame(width: 24, height: 24)
                 Spacer(minLength: 0)
-                TimerWidgetText(title, 11, color: timerWidgetSub, weight: .medium)
+                TimerWidgetText(title, 11, sub: true, weight: .medium)
                 TimerWidgetClock(text: clock, size: clock.count > 5 ? 14 : 18, cell: 1.5)
             }
             .padding(10)
@@ -305,26 +307,37 @@ private struct IntervalWidgetBody: View, Equatable {
         let compact = size.w == 1 && size.h == 1
         let cover = compact ? nil : CountdownCoverStore.image(for: sequence.imagePath, maxPixel: 500)
         HomeWidgetSurface(argb: sequence.color ?? 0xFF007AFF, cover: cover) {
-            if let live, live.status == .running {
-                TimelineView(.periodic(from: timerWidgetTickStart(endAt: live.endAt, now: TimerClock.nowMs()), by: 1)) { context in
-                    liveContent(live, now: timerWidgetMs(context.date))
-                }
-            } else if let live {
-                liveContent(live, now: TimerClock.nowMs())
-            } else {
-                idleContent
+            IntervalWidgetSurfaceContent(sequence: sequence, size: size, live: live)
+        }
+    }
+}
+
+private struct IntervalWidgetSurfaceContent: View {
+    let sequence: IntervalSequence
+    let size: HomeCardSize
+    let live: IntervalWidgetLive?
+    @Environment(\.homeCardInk) private var ink
+
+    var body: some View {
+        if let live, live.status == .running {
+            TimelineView(.periodic(from: timerWidgetTickStart(endAt: live.endAt, now: TimerClock.nowMs()), by: 1)) { context in
+                liveContent(live, now: timerWidgetMs(context.date))
             }
+        } else if let live {
+            liveContent(live, now: TimerClock.nowMs())
+        } else {
+            idleContent
         }
     }
 
     private var title: String { sequence.title.isEmpty ? String(localized: "Untitled") : sequence.title }
 
     /// Idle strip colours: work solid, rest faint, warm-up / cool-down in between.
-    private static func idleStripColor(_ kind: IntervalKind) -> Color {
+    private func idleStripColor(_ kind: IntervalKind) -> Color {
         switch kind {
-        case .focus: Color.white.opacity(0.95)
-        case .rest: Color.white.opacity(0.45)
-        case .warmup, .cooldown: Color.white.opacity(0.7)
+        case .focus: ink.primary.opacity(0.95)
+        case .rest: ink.primary.opacity(ink.isLight ? 0.25 : 0.45)
+        case .warmup, .cooldown: ink.primary.opacity(ink.isLight ? 0.55 : 0.70)
         }
     }
 
@@ -344,9 +357,9 @@ private struct IntervalWidgetBody: View, Equatable {
                 }
                 Spacer(minLength: 0)
                 TimerWidgetClock(text: total, size: total.count > 5 ? 28 : 34, cell: 3)
-                TimerWidgetText(summary, 12, color: timerWidgetSub, weight: .medium)
+                TimerWidgetText(summary, 12, sub: true, weight: .medium)
                     .padding(.top, 2)
-                IntervalTimelineBar(segments: segments, height: 6, colorOf: Self.idleStripColor)
+                IntervalTimelineBar(segments: segments, height: 6, colorOf: idleStripColor)
                     .padding(.top, 10)
             }
             .padding(14)
@@ -356,14 +369,14 @@ private struct IntervalWidgetBody: View, Equatable {
                     Image(systemName: sequence.icon).font(.system(size: 20, weight: .semibold))
                     VStack(alignment: .leading, spacing: 0) {
                         TimerWidgetText(title, 15)
-                        TimerWidgetText(summary, 12, color: timerWidgetSub, weight: .medium)
+                        TimerWidgetText(summary, 12, sub: true, weight: .medium)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     TimerWidgetClock(text: total, size: 24, cell: 2)
                         .padding(.leading, 8)
                 }
                 .frame(maxHeight: .infinity)
-                IntervalTimelineBar(segments: segments, height: 6, colorOf: Self.idleStripColor)
+                IntervalTimelineBar(segments: segments, height: 6, colorOf: idleStripColor)
                     .padding(.top, 6)
             }
             .padding(.horizontal, 14)
@@ -377,7 +390,7 @@ private struct IntervalWidgetBody: View, Equatable {
                 }
                 Spacer(minLength: 0)
                 TimerWidgetClock(text: total, size: total.count > 5 ? 18 : 22, cell: 2)
-                TimerWidgetText(summary, 11, color: timerWidgetSub, weight: .medium)
+                TimerWidgetText(summary, 11, sub: true, weight: .medium)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
@@ -385,7 +398,7 @@ private struct IntervalWidgetBody: View, Equatable {
             VStack(alignment: .leading, spacing: 0) {
                 Image(systemName: sequence.icon).font(.system(size: 16, weight: .semibold))
                 Spacer(minLength: 0)
-                TimerWidgetText(title, 11, color: timerWidgetSub, weight: .medium)
+                TimerWidgetText(title, 11, sub: true, weight: .medium)
                 TimerWidgetClock(text: total, size: total.count > 5 ? 14 : 18, cell: 1.5)
             }
             .padding(10)
@@ -447,7 +460,7 @@ private struct IntervalWidgetBody: View, Equatable {
 
         if size.w >= 2 && size.h >= 2 {
             VStack(alignment: .leading, spacing: 0) {
-                TimerWidgetText(title, 13, color: timerWidgetSub, weight: .medium)
+                TimerWidgetText(title, 13, sub: true, weight: .medium)
                 HStack(spacing: 6) {
                     Image(systemName: kindIcon).font(.system(size: 14, weight: .semibold))
                     TimerWidgetText(phaseName, 15)
@@ -456,10 +469,10 @@ private struct IntervalWidgetBody: View, Equatable {
                 .padding(.top, 2)
                 Spacer(minLength: 0)
                 TimerWidgetClock(text: clock, size: clock.count > 5 ? 28 : 36, cell: 3)
-                if !sub.isEmpty { TimerWidgetText(sub, 12, color: timerWidgetSub, weight: .medium) }
+                if !sub.isEmpty { TimerWidgetText(sub, 12, sub: true, weight: .medium) }
                 TimerWidgetBar(progress: overall)
                     .padding(.top, 8)
-                IntervalTimelineBar(segments: segments, height: 5, playedMs: played, colorOf: { _ in .white })
+                IntervalTimelineBar(segments: segments, height: 5, playedMs: played, colorOf: { _ in ink.primary })
                     .padding(.top, 6)
             }
             .padding(14)
@@ -470,14 +483,14 @@ private struct IntervalWidgetBody: View, Equatable {
                     VStack(alignment: .leading, spacing: 0) {
                         TimerWidgetText(phaseName, 15)
                         TimerWidgetText([title, sub].filter { !$0.isEmpty }.joined(separator: " · "), 12,
-                                        color: timerWidgetSub, weight: .medium)
+                                        sub: true, weight: .medium)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     TimerWidgetClock(text: clock, size: 24, cell: 2)
                         .padding(.leading, 8)
                 }
                 .frame(maxHeight: .infinity)
-                IntervalTimelineBar(segments: segments, height: 6, playedMs: played, colorOf: { _ in .white })
+                IntervalTimelineBar(segments: segments, height: 6, playedMs: played, colorOf: { _ in ink.primary })
                     .padding(.top, 6)
             }
             .padding(.horizontal, 14)
@@ -489,7 +502,7 @@ private struct IntervalWidgetBody: View, Equatable {
                     TimerWidgetText(phaseName, 13)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if !sub.isEmpty {
-                        TimerWidgetText(sub, 11, color: timerWidgetSub, weight: .medium)
+                        TimerWidgetText(sub, 11, sub: true, weight: .medium)
                             .padding(.leading, 4)
                     }
                 }

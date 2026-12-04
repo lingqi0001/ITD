@@ -31,7 +31,6 @@ struct CountdownRootView: View {
     @State private var resizeStartHeight: CGFloat?
     /// Height of the row being resized, following the finger; saved when the finger lifts.
     @State private var liveHeight: CGFloat?
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isPixel) private var isPixel
     @Namespace private var zoom
 
@@ -74,11 +73,8 @@ struct CountdownRootView: View {
                         .zoomDestination(id: route, in: zoom)
                 }
                 .sidebarToggleButton()
-                // Android: the countdown "+" is monochrome, black in light mode and white in dark.
-                .chromeAddAction(.countdown, id: "countdown", rootOnly: true,
-                                 tint: colorScheme == .dark ? .white : Color(argb: 0xFF1C1C1E),
-                                 iconTint: colorScheme == .dark ? .black : .white,
-                                 label: "New Countdown") {
+                // Monochrome "+" (black in light mode, white in dark) handled by ChromeAddOverlay when tint is nil.
+                .chromeAddAction(.countdown, id: "countdown", rootOnly: true, label: "New Countdown") {
                     editorTarget = CountdownEditorTarget(item: nil)
                 }
         }

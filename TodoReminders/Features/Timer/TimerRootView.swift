@@ -82,8 +82,7 @@ struct TimerRootView: View {
             }
         }
         .id(store.mode)
-        // Android timerContentTransition: the new mode fades in while rising 7 pt; the old one leaves at once.
-        .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 7)), removal: .identity))
+        .transition(.identity)
     }
 
     /// Android onOpenShortcut: start right away, or show the lifted preview card first.

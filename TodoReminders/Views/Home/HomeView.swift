@@ -480,7 +480,8 @@ struct HomeView: View {
                 title: Text(list.name),
                 count: list.isSmartList ? store.customSmartReminders(for: list).count : list.incompleteCount,
                 size: size,
-                previews: list.isSmartList || (size.w < 3 && size.h == 1) ? [] : list.reminders.filter { !$0.completed }.prefix(3).map { HomeCardPreview($0) }
+                previews: list.isSmartList || (size.w < 3 && size.h == 1) ? [] : list.reminders.filter { !$0.completed }.prefix(3).map { HomeCardPreview($0) },
+                isLight: palette.isLight
             ) {
                 ListGlyph(systemName: list.icon, size: 26, fontSize: 25).frame(width: 28, height: 28)
             }

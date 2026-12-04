@@ -42,6 +42,7 @@ struct HomePixelCardSurface: View {
 struct HomeCountLabel: View {
     let count: Int
     var compact = false
+    var color: Color = .white
     @Environment(\.isPixel) private var isPixel
 
     private var digits: Int { String(count).count }
@@ -58,7 +59,7 @@ struct HomeCountLabel: View {
 
     var body: some View {
         if isPixel {
-            PixelDigits(String(count), color: .white, cell: compact && digits >= 3 ? 2 : 3)
+            PixelDigits(String(count), color: color, cell: compact && digits >= 3 ? 2 : 3)
                 .padding(.top, 2)
                 .accessibilityHidden(true)
         } else {

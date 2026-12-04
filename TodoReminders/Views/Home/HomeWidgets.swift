@@ -410,9 +410,36 @@ func homeWidgetTitle(_ id: String, data: HomeWidgetData) -> String {
 
 // MARK: - Surface
 
+struct HomeCardInk {
+    let isLight: Bool
+
+    var primary: Color { isLight ? HomeCardPalette.darkInk : .white }
+    var unit: Color { primary.opacity(isLight ? 0.88 : 0.90) }
+    var sub: Color { primary.opacity(isLight ? 0.74 : 0.82) }
+    var dim: Color { primary.opacity(isLight ? 0.60 : 0.66) }
+    var track: Color { primary.opacity(isLight ? 0.16 : 0.28) }
+    var badgeBg: Color { primary.opacity(isLight ? 0.11 : 0.22) }
+    var divider: Color { primary.opacity(isLight ? 0.18 : 0.30) }
+}
+
+private struct HomeCardIsLightKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var homeCardIsLight: Bool {
+        get { self[HomeCardIsLightKey.self] }
+        set { self[HomeCardIsLightKey.self] = newValue }
+    }
+
+    var homeCardInk: HomeCardInk {
+        HomeCardInk(isLight: homeCardIsLight)
+    }
+}
+
 /// Widget card background, same scheme as the list cards: pastel radial gradient from the accent
 /// (HomeCardPalette.forList), pixel skin surface in the pixel theme, or a cover photo with a bottom scrim.
-/// 16 pt continuous corners (0 in pixel), white content, 12 pt padding is up to the caller.
+/// 16 pt continuous corners (0 in pixel); foreground ink flips to dark on light backgrounds without a photo.
 struct HomeWidgetSurface<Content: View>: View {
     let argb: UInt32
     var cover: UIImage? = nil
@@ -423,10 +450,13 @@ struct HomeWidgetSurface<Content: View>: View {
 
     var body: some View {
         let palette = HomeCardPalette.forList(argb)
+        let isLight = cover == nil && !transparent && palette.isLight
+        let ink = isLight ? HomeCardPalette.darkInk : Color.white
         content()
             // min 0: exactly the grid cell even when the content's natural height is larger (1×1 grew tall).
             .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
-            .foregroundStyle(.white)
+            .foregroundStyle(ink)
+            .environment(\.homeCardIsLight, isLight)
             .background {
                 if let cover {
                     ZStack {

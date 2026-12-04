@@ -109,6 +109,22 @@ struct HomeCardPalette {
     let colors: [Color]
     let centerX: CGFloat
 
+    static let darkInk = Color(argb: 0xFF0B0F14)
+
+    static func luma(of color: Color) -> Double {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        guard UIColor(color).getRed(&r, green: &g, blue: &b, alpha: &a) else { return 0 }
+        return 0.2126 * Double(r) + 0.7152 * Double(g) + 0.0722 * Double(b)
+    }
+
+    /// True when the card's middle gradient stop (also the pixel skin fill) is light enough that dark text reads better.
+    static func isLightGradient(_ colors: [Color]) -> Bool {
+        guard let mid = colors.dropFirst().first ?? colors.first else { return false }
+        return luma(of: mid) > 0.78
+    }
+
+    var isLight: Bool { Self.isLightGradient(colors) }
+
     static func forList(_ argb: UInt32) -> HomeCardPalette {
         let values: [UInt32]
         switch argb {

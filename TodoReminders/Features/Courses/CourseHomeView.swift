@@ -35,7 +35,7 @@ struct CourseNavigator: View {
                             .tint(.primary)
                             .accessibilityLabel(Text("Settings"))
                         Button { path.append(.edit(courseId: nil)) } label: { Image(systemName: "plus") }
-                            .tint(.accentColor)
+                            .tint(.primary)
                             .accessibilityLabel(Text("New Course"))
                     }
                     .pixelHidesGlass()
@@ -245,11 +245,11 @@ struct CourseHomeView: View {
                     Image(systemName: "pin.fill").font(.caption).foregroundStyle(.orange)
                 }
                 if let nextText {
-                    Text(nextText).foregroundStyle(.secondary).lineLimit(1)
+                    Text(nextText).foregroundStyle(.primary).lineLimit(1)
                 }
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.primary)
             }
         }
         .swipeActions(edge: .leading) {

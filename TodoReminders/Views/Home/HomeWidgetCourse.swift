@@ -265,12 +265,13 @@ private struct WText: View {
     let size: CGFloat
     var weight: Font.Weight = .regular
     var alpha: Double = 1
-    var color: Color = .white
+    var color: Color? = nil
     var lines: Int = 1
     var align: TextAlignment = .leading
+    @Environment(\.homeCardInk) private var ink
 
     init(_ text: String, _ size: CGFloat, weight: Font.Weight = .regular, alpha: Double = 1,
-         color: Color = .white, lines: Int = 1, align: TextAlignment = .leading) {
+         color: Color? = nil, lines: Int = 1, align: TextAlignment = .leading) {
         self.text = text
         self.size = size
         self.weight = weight
@@ -281,9 +282,11 @@ private struct WText: View {
     }
 
     var body: some View {
+        let base = color ?? ink.primary
+        let adjustedAlpha = (color == nil && ink.isLight && alpha < 1) ? max(alpha - 0.08, 0.55) : alpha
         Text(verbatim: text)
             .font(.system(size: size, weight: weight))
-            .foregroundStyle(color.opacity(alpha))
+            .foregroundStyle(base.opacity(adjustedAlpha))
             .lineLimit(lines)
             .truncationMode(.tail)
             .multilineTextAlignment(align)
@@ -296,10 +299,11 @@ private struct BigNumber: View {
     let size: CGFloat
     let cell: CGFloat
     @Environment(\.isPixel) private var isPixel
+    @Environment(\.homeCardInk) private var ink
 
     var body: some View {
         if isPixel && !text.isEmpty && text.allSatisfy({ PixelDigitGlyphs[$0] != nil }) {
-            PixelDigits(text, color: .white, cell: cell).padding(.vertical, 2)
+            PixelDigits(text, color: ink.primary, cell: cell).padding(.vertical, 2)
         } else {
             WText(text, size, weight: .semibold)
         }
@@ -308,12 +312,13 @@ private struct BigNumber: View {
 
 private struct ProgressLine: View {
     let progress: Double
+    @Environment(\.homeCardInk) private var ink
 
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
-                Rectangle().fill(Color.white.opacity(0.3))
-                Rectangle().fill(Color.white).frame(width: g.size.width * min(max(progress, 0), 1))
+                Rectangle().fill(ink.track)
+                Rectangle().fill(ink.primary).frame(width: g.size.width * min(max(progress, 0), 1))
             }
         }
         .frame(height: 3)
@@ -345,6 +350,7 @@ private struct ClassRow: View {
     var current = false
     var periodWidth: CGFloat = 44
     var showTime = false
+    @Environment(\.homeCardInk) private var ink
 
     var body: some View {
         let b = block
@@ -354,8 +360,8 @@ private struct ClassRow: View {
             let avail = max(g.size.width - hPad * 2 - 3 - 5 - periodWidth - 4, 0)
             HStack(spacing: 0) {
                 RoundedRectangle(cornerRadius: 2)
-                    .fill(current ? Color.white : b.color)
-                    .overlay { RoundedRectangle(cornerRadius: 2).strokeBorder(Color.white.opacity(0.6), lineWidth: 0.5) }
+                    .fill(current ? ink.primary : b.color)
+                    .overlay { RoundedRectangle(cornerRadius: 2).strokeBorder(ink.primary.opacity(ink.isLight ? 0.25 : 0.6), lineWidth: 0.5) }
                     .frame(width: 3, height: max(height - 6, 1))
                 Spacer().frame(width: 5)
                 WText(showTime ? tx.time(b.startAt) : tx.shortPeriod(b), 11, alpha: 0.8)
@@ -373,7 +379,7 @@ private struct ClassRow: View {
             .frame(width: g.size.width, height: height)
             .background {
                 if current {
-                    RoundedRectangle(cornerRadius: 5).fill(Color.white.opacity(0.2))
+                    RoundedRectangle(cornerRadius: 5).fill(ink.primary.opacity(ink.isLight ? 0.10 : 0.20))
                 }
             }
         }
@@ -389,6 +395,7 @@ private struct CourseTimeline: View {
     let showMarker: Bool
     let dimPast: Bool
     let tx: CourseTexts
+    @Environment(\.homeCardInk) private var ink
 
     var body: some View {
         let start = blocks.map(\.startAt).min() ?? now
@@ -402,14 +409,16 @@ private struct CourseTimeline: View {
                     let bw = max(w * CGFloat(b.endAt.timeIntervalSince(b.startAt) / span) - 2, 4)
                     let current = showMarker && now >= b.startAt && now < b.endAt
                     let past = dimPast && now >= b.endAt
+                    let idleBlockText: Color = HomeCardPalette.luma(of: b.color) > 0.72 ? HomeCardPalette.darkInk : .white
+                    let blockText: Color = current ? b.color : idleBlockText
                     ZStack {
-                        RoundedRectangle(cornerRadius: 4).fill(current ? Color.white : b.color)
-                        RoundedRectangle(cornerRadius: 4).strokeBorder(Color.white.opacity(current ? 1 : 0.55), lineWidth: 1)
+                        RoundedRectangle(cornerRadius: 4).fill(current ? ink.primary : b.color)
+                        RoundedRectangle(cornerRadius: 4).strokeBorder(ink.primary.opacity(current ? 1 : 0.55), lineWidth: 1)
                         if bw > 26 {
-                            WText(b.name, 10, weight: .semibold, color: current ? b.color : .white)
+                            WText(b.name, 10, weight: .semibold, color: blockText)
                                 .padding(.horizontal, 3)
                         } else if bw > 12 {
-                            WText(tx.shortPeriod(b), 9, color: current ? b.color : .white)
+                            WText(tx.shortPeriod(b), 9, color: blockText)
                         }
                     }
                     .frame(width: bw, height: 18)
@@ -418,14 +427,14 @@ private struct CourseTimeline: View {
                 }
                 if showMarker && now >= start && now <= end {
                     let x = w * CGFloat(now.timeIntervalSince(start) / span)
-                    Rectangle().fill(Color.black.opacity(0.35)).frame(width: 4, height: 18).offset(x: max(x - 2, 0))
-                    Rectangle().fill(Color.white).frame(width: 2, height: 18).offset(x: max(x - 1, 1))
+                    Rectangle().fill(ink.isLight ? Color.white.opacity(0.6) : Color.black.opacity(0.35)).frame(width: 4, height: 18).offset(x: max(x - 2, 0))
+                    Rectangle().fill(ink.primary).frame(width: 2, height: 18).offset(x: max(x - 1, 1))
                 }
             }
             .frame(width: w, height: 18, alignment: .topLeading)
         }
         .frame(height: 18)
-        .background(Color.white.opacity(0.14))
+        .background(ink.primary.opacity(ink.isLight ? 0.10 : 0.14))
         .clipShape(RoundedRectangle(cornerRadius: 5))
     }
 }
@@ -606,6 +615,7 @@ private struct Course2x2: View {
     let state: CourseWidgetState
     let tx: CourseTexts
     let todayBlocks: [ClassBlock]
+    @Environment(\.homeCardInk) private var ink
 
     private var rest: [ClassBlock] {
         switch state {
@@ -646,7 +656,7 @@ private struct Course2x2: View {
         .padding(.horizontal, 9)
         .padding(.vertical, 7)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.16)))
+        .background(RoundedRectangle(cornerRadius: 10).fill(ink.primary.opacity(ink.isLight ? 0.08 : 0.16)))
     }
 
     var body: some View {
@@ -692,6 +702,7 @@ private struct Course4x2: View {
     let now: Date
     let book: CourseBook
     let nextDay: (day: Int64, blocks: [ClassBlock])?
+    @Environment(\.homeCardInk) private var ink
 
     private var header: String {
         let today = tx.today
@@ -732,7 +743,7 @@ private struct Course4x2: View {
                     todayColumn(height: g.size.height)
                         .frame(width: total * 1.6 / 2.6, height: g.size.height, alignment: .topLeading)
                     Spacer().frame(width: 10)
-                    Rectangle().fill(Color.white.opacity(0.3)).frame(width: 1, height: g.size.height)
+                    Rectangle().fill(ink.divider).frame(width: 1, height: g.size.height)
                     Spacer().frame(width: 10)
                     nextColumn(height: g.size.height)
                         .frame(width: total * 1 / 2.6, height: g.size.height, alignment: .topLeading)

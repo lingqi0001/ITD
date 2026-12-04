@@ -321,6 +321,7 @@ struct HomeCardBody<Icon: View>: View {
     let count: Int?
     let size: HomeCardSize
     let previews: [HomeCardPreview]
+    var isLight: Bool = false
     @ViewBuilder let icon: () -> Icon
 
     private var showsTitle: Bool { size.w > 1 || size.h == 2 || count == nil }
@@ -331,12 +332,14 @@ struct HomeCardBody<Icon: View>: View {
         size.w == 1 ? (size.h == 2 ? 13 : (count == nil ? 16 : 12)) : 16
     }
 
+    private var ink: HomeCardInk { HomeCardInk(isLight: isLight) }
+
     var body: some View {
         HomeCardBodyLayout(size: size, hasCount: count != nil, hasPreviews: !previews.isEmpty) {
             icon()
             Group {
                 if let count {
-                    HomeCountLabel(count: count, compact: size.w == 1)
+                    HomeCountLabel(count: count, compact: size.w == 1, color: ink.primary)
                 } else {
                     Color.clear.frame(width: 0, height: 0)
                 }
@@ -356,7 +359,7 @@ struct HomeCardBody<Icon: View>: View {
         .padding(12)
         // min 0: the card is always exactly its grid cell; taller content is clipped, never grows the card.
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
-        .foregroundStyle(.white)
+        .foregroundStyle(ink.primary)
     }
 
     private func previewLines(_ items: ArraySlice<HomeCardPreview>, detail: Bool) -> some View {
@@ -364,7 +367,7 @@ struct HomeCardBody<Icon: View>: View {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 // Full-width rows so every trailing date lines up at the card's right edge.
                 HStack(spacing: 6) {
-                    Circle().strokeBorder(.white.opacity(0.85), lineWidth: 1.5).frame(width: 10, height: 10)
+                    Circle().strokeBorder(ink.primary.opacity(0.85), lineWidth: 1.5).frame(width: 10, height: 10)
                     Text(item.title).font(.system(size: 13)).lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if detail, let d = item.detail {

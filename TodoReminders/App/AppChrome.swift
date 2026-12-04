@@ -68,7 +68,7 @@ final class AppChrome: ObservableObject {
         /// Only shown while the tab sits on its root page (Android: top-level routes only).
         let rootOnly: Bool
         let tint: Color?
-        let iconTint: Color
+        let iconTint: Color?
         let label: LocalizedStringKey
         let perform: () -> Void
     }
@@ -213,7 +213,7 @@ private struct ChromeAddModifier: ViewModifier {
     let enabled: Bool
     let rootOnly: Bool
     let tint: Color?
-    let iconTint: Color
+    let iconTint: Color?
     let label: LocalizedStringKey
     let action: () -> Void
 
@@ -408,7 +408,7 @@ extension View {
         enabled: Bool = true,
         rootOnly: Bool = false,
         tint: Color? = nil,
-        iconTint: Color = .white,
+        iconTint: Color? = nil,
         label: LocalizedStringKey = "New Reminder",
         perform action: @escaping () -> Void
     ) -> some View {
@@ -470,21 +470,26 @@ private struct ChromeReserve: View {
 private struct ChromeAddOverlay: View {
     @EnvironmentObject private var chrome: AppChrome
     @Environment(\.appSkin) private var skin
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.chromeAddHidden) private var addHidden
     let tab: AppTab
 
     var body: some View {
         let add = chrome.addAction(for: tab)
+        let monoFill: Color = colorScheme == .dark ? .white : Color(argb: 0xFF1C1C1E)
+        let monoIcon: Color = colorScheme == .dark ? .black : .white
         ZStack {
             if let add {
+                let fill = add.tint ?? monoFill
+                let iconTint = add.iconTint ?? (add.tint == nil ? monoIcon : .white)
                 Group {
                     if skin == .pixel {
-                        PixelAddButton(tint: add.tint, iconTint: add.iconTint, label: add.label) {
+                        PixelAddButton(tint: fill, iconTint: iconTint, label: add.label) {
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
                             add.perform()
                         }
                     } else {
-                        FloatingAddButton(action: add)
+                        FloatingAddButton(action: add, fill: fill, iconTint: iconTint)
                     }
                 }
                     .transition(.scale(scale: 0.4).combined(with: .opacity))
@@ -504,19 +509,20 @@ private struct ChromeAddOverlay: View {
     }
 }
 
-/// Round "+" in the page's colour: native tinted Liquid Glass on iOS 26, a filled circle before.
+/// Round "+" button: monochrome on root pages, list-tinted inside detail lists.
 private struct FloatingAddButton: View {
     let action: AppChrome.AddAction
+    let fill: Color
+    let iconTint: Color
 
     var body: some View {
-        let fill = action.tint ?? Color.accentColor
         Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             action.perform()
         } label: {
             Image(systemName: "plus")
                 .font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(action.iconTint)
+                .foregroundStyle(iconTint)
                 .frame(width: AppChromeMetrics.addSize, height: AppChromeMetrics.addSize)
                 .modifier(AddButtonBackground(fill: fill))
                 .contentShape(Circle())

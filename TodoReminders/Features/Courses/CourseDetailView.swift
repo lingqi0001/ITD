@@ -98,11 +98,12 @@ struct CourseDetailView: View {
                     LabeledContent("Next class") {
                         Text(next.map { "\(CourseDay.label($0.day)) \(minuteText(CourseDay.minuteOfDay($0.start)))" }
                              ?? String(localized: "None"))
+                            .foregroundStyle(next != nil ? Color.primary : Color.secondary)
                     }
                     if let next {
                         let sub = [next.week.map { String(localized: "Week \($0)") }, next.room.isEmpty ? nil : next.room]
                             .compactMap { $0 }.joined(separator: " · ")
-                        if !sub.isEmpty { Text(sub).font(.footnote).foregroundStyle(.secondary) }
+                        if !sub.isEmpty { Text(sub).font(.footnote).foregroundStyle(.primary) }
                     }
                 }
                 VStack(alignment: .leading, spacing: 2) {
@@ -110,7 +111,8 @@ struct CourseDetailView: View {
                     Text(study.totalMs <= 0
                          ? String(localized: "No records yet")
                          : String(localized: "\(timerLogWords(study.weekMs)) this week · \(timerLogWords(study.totalMs)) total"))
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote)
+                        .foregroundStyle(study.totalMs > 0 ? Color.primary : Color.secondary)
                 }
                 Button {
                     FeatureTimerLinks.open(course.timerLink, mode: .countdown, in: timerStore)
@@ -131,7 +133,7 @@ struct CourseDetailView: View {
                                 let rules = slot.roomRules.filter { !$0.weeks.isEmpty }.map {
                                     String(localized: "Wk \(formatWeekList($0.weeks))") + " " + formatRoom($0.building, $0.room)
                                 }.joined(separator: "; ")
-                                if !rules.isEmpty { Text(rules).font(.footnote).foregroundStyle(.secondary) }
+                                if !rules.isEmpty { Text(rules).font(.footnote).foregroundStyle(.primary) }
                             }
                         }
                     }
@@ -177,7 +179,11 @@ struct CourseDetailView: View {
             LabeledContent {
                 Text(count > 0 ? "\(count)" : String(localized: "None"))
             } label: {
-                Label(kind.title, systemImage: icon)
+                Label {
+                    Text(kind.title).foregroundStyle(.primary)
+                } icon: {
+                    Image(systemName: icon).foregroundStyle(.primary)
+                }
             }
         }
     }
@@ -208,7 +214,7 @@ struct CourseDetailView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             moved == nil ? Text("Cancelled") : Text("Moved")
                             Text(moved.map { "\(from) → \(oneOffText($0, book: book))" } ?? from)
-                                .font(.footnote).foregroundStyle(.secondary)
+                                .font(.footnote).foregroundStyle(.primary)
                         }
                         Spacer()
                         Button("Undo") {
@@ -237,7 +243,7 @@ struct CourseDetailView: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                Text(oneOffText(event, book: book)).font(.footnote).foregroundStyle(.secondary)
+                Text(oneOffText(event, book: book)).font(.footnote).foregroundStyle(.primary)
             }
             Spacer()
             Button("Delete", role: .destructive) { calendarStore.deleteEvent(id: event.id) }
@@ -274,7 +280,7 @@ struct CourseDetailView: View {
                 }
             }
             HStack(spacing: 10) {
-                Image(systemName: "plus").foregroundStyle(Color.accentColor)
+                Image(systemName: "plus").foregroundStyle(.primary)
                 TextField(text: $newTask) {
                     next != nil ? Text("Add homework, due next class") : Text("Add homework")
                 }
