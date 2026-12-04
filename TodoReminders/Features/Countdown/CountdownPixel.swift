@@ -45,6 +45,12 @@ struct PixelCountdownRowContent: View {
                     .font(.body)
                     .foregroundStyle(ink)
                     .lineLimit(1)
+                if item.hasDescription {
+                    Text(item.descriptionText)
+                        .font(.system(size: 13))
+                        .foregroundStyle(dim.opacity(0.85))
+                        .lineLimit(1)
+                }
                 HStack(spacing: 6) {
                     Text(CountdownFormat.rowDate(for: item, now: now))
                         .font(.system(size: 14))
@@ -57,12 +63,6 @@ struct PixelCountdownRowContent: View {
                     }
                 }
                 .foregroundStyle(dim)
-                if item.hasDescription {
-                    Text(item.descriptionText)
-                        .font(.system(size: 13))
-                        .foregroundStyle(dim.opacity(0.85))
-                        .lineLimit(1)
-                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Spacer().frame(width: 8)

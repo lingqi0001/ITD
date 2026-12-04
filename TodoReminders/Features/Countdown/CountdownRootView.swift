@@ -29,6 +29,8 @@ struct CountdownRootView: View {
     /// Row whose height handle is being dragged (edit mode), and its height when the press began.
     @State private var resizingId: String?
     @State private var resizeStartHeight: CGFloat?
+    /// Height of the row being resized, following the finger; saved when the finger lifts.
+    @State private var liveHeight: CGFloat?
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isPixel) private var isPixel
     @Namespace private var zoom
@@ -250,8 +252,10 @@ struct CountdownRootView: View {
     }
 
     private func list(_ s: Sections) -> some View {
-        // Long-press enters edit mode; rows are dragged (across lists, cards and Pinned / Upcoming) only there.
-        let actions = gestureReorderEnabled && editing && resizingId == nil
+        // Long-press enters edit mode and the same press can go on to drag the row (across lists, cards and
+        // Pinned / Upcoming), like the home cards. The rows have no context menu here: a menu would take the
+        // long press from the drag.
+        let actions = gestureReorderEnabled && resizingId == nil
             ? countdownDragActions(accepting: Set((s.pinned + s.upcoming).map(\.id)), adoptsDetach: true)
             : nil
         return ScrollView {
@@ -293,7 +297,7 @@ struct CountdownRootView: View {
             header(title)
                 .padding(.leading, 4)
             VStack(spacing: 10) {
-                ForEach(groups(entries), id: \.first?.id) { group in
+                ForEach(Array(groups(entries).enumerated()), id: \.offset) { _, group in
                     VStack(spacing: 0) {
                         ForEach(Array(group.enumerated()), id: \.element.id) { index, entry in
                             let shape = Self.groupRowShape(index: index, count: group.count)
@@ -352,9 +356,10 @@ struct CountdownRootView: View {
         groupCount: Int,
         open: @escaping () -> Void,
         togglePin: @escaping () -> Void,
+        menu: AnyView,
         @ViewBuilder background: () -> Background
     ) -> some View {
-        CountdownItemRow(item: item, now: now, height: store.rowHeight(item.id))
+        CountdownItemRow(item: item, now: now, height: resizingId == item.id ? liveHeight : store.rowHeight(item.id))
             // Keeps the number clear of the height handle while editing.
             .padding(.trailing, editing ? 30 : 0)
             .opacity(hidden ? 0.5 : 1)
@@ -373,7 +378,7 @@ struct CountdownRootView: View {
             )
             .overlay {
                 if editing {
-                    rowEditControls(item, hidden: hidden, pinned: pinned, groupCount: groupCount, togglePin: togglePin)
+                    rowEditControls(item, hidden: hidden, pinned: pinned, groupCount: groupCount, togglePin: togglePin, menu: menu)
                         .transition(.scale(scale: 0.4).combined(with: .opacity))
                 }
             }
@@ -382,7 +387,7 @@ struct CountdownRootView: View {
     }
 
     private func rowEditControls(_ item: CountdownItem, hidden: Bool, pinned: Bool, groupCount: Int,
-                                 togglePin: @escaping () -> Void) -> some View {
+                                 togglePin: @escaping () -> Void, menu: AnyView) -> some View {
         let detached = store.isDetached(item.id)
         return ZStack {
             HStack(spacing: 4) {
@@ -399,6 +404,20 @@ struct CountdownRootView: View {
                         withAnimation(Self.editSpring) { store.setDetached(item.id, !detached) }
                     }
                 }
+                // The rest of the old long-press menu (Edit, Share, Add to Home, Delete).
+                Menu {
+                    menu
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 22, height: 22)
+                        .modifier(HomeCornerGlass())
+                        .contentShape(Circle())
+                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("More"))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 
@@ -421,14 +440,8 @@ struct CountdownRootView: View {
         .accessibilityLabel(Text(label))
     }
 
-    /// Heights a row can snap to: its natural height, then taller card-like steps.
-    private func heightSteps(_ item: CountdownItem) -> [CGFloat] {
-        let natural = CountdownItemRow.height(for: item)
-        return [natural] + [116, 160, 210, 260].filter { $0 > natural + 20 }
-    }
-
-    /// Hold the corner and slide up / down: the row's height follows, snapping to the nearest step.
-    /// Only the height changes; the row keeps the full width of its list.
+    /// Hold the corner and slide up / down: the row's height follows the finger smoothly (no steps), from
+    /// its natural height up to `CountdownItemRow.maxHeight`. Only the height changes.
     private func heightHandle(_ item: CountdownItem) -> some View {
         HomeResizeCornerGlyph()
             .stroke(.primary, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
@@ -440,25 +453,29 @@ struct CountdownRootView: View {
             .highPriorityGesture(
                 DragGesture(minimumDistance: 0, coordinateSpace: .global)
                     .onChanged { value in
+                        let natural = CountdownItemRow.height(for: item)
                         if resizingId != item.id {
+                            let start = store.rowHeight(item.id) ?? natural
+                            resizeStartHeight = start
+                            liveHeight = start
                             resizingId = item.id
-                            resizeStartHeight = store.rowHeight(item.id) ?? CountdownItemRow.height(for: item)
-                        }
-                        guard let start = resizeStartHeight else { return }
-                        let target = start + value.translation.height
-                        let steps = heightSteps(item)
-                        guard let best = steps.min(by: { abs($0 - target) < abs($1 - target) }) else { return }
-                        let current = store.rowHeight(item.id) ?? steps[0]
-                        if best != current {
-                            withAnimation(Self.editSpring) {
-                                store.setRowHeight(item.id, best == steps[0] ? nil : best)
-                            }
                             HomeHaptics.tick()
                         }
+                        guard let start = resizeStartHeight else { return }
+                        let next = min(max(start + value.translation.height, natural), CountdownItemRow.maxHeight)
+                        if let old = liveHeight, (old > natural) != (next > natural) || (old < CountdownItemRow.maxHeight) != (next < CountdownItemRow.maxHeight) {
+                            HomeHaptics.tick()
+                        }
+                        liveHeight = next
                     }
                     .onEnded { _ in
+                        let natural = CountdownItemRow.height(for: item)
+                        if let h = liveHeight {
+                            store.setRowHeight(item.id, h <= natural + 1 ? nil : h)
+                        }
                         resizingId = nil
                         resizeStartHeight = nil
+                        liveHeight = nil
                     }
             )
             .accessibilityLabel(Text("Resize"))
@@ -471,7 +488,7 @@ struct CountdownRootView: View {
         return ScrollSwipeRow(
             rowId: item.id,
             activeId: $activeSwipeId,
-            dragDisabled: countdownReorder.source != nil || editing,
+            dragDisabled: countdownReorder.source != nil || resizingId != nil,
             leading: ScrollSwipeAction(
                 title: item.pinned ? "Unpin" : "Pin",
                 systemImage: item.pinned ? "pin.slash.fill" : "pin.fill",
@@ -507,16 +524,14 @@ struct CountdownRootView: View {
             // (a Button kept the long press, so the row never lifted).
             rowContent(item, hidden: hidden, pinned: item.pinned, groupCount: groupCount,
                        open: { navigate(.own(item.id)) },
-                       togglePin: { store.togglePin(id: item.id) }) {
+                       togglePin: { store.togglePin(id: item.id) },
+                       menu: AnyView(ownMenu(item, hidden: hidden))) {
                 CountdownRowBackground(item: item, ended: ended)
             }
             .listRowDrag(countdownReorder, id: item.id, actions: dragActions)
         }
         .zoomSource(id: CountdownRoute.own(item.id), in: zoom, shape: shape)
         .opacity(countdownReorder.source == item.id ? 0 : 1)
-        .contentShape(.contextMenuPreview, shape)
-        // Outside edit mode a long press enters edit mode instead of opening this menu.
-        .countdownEditMenu(editing && resizingId == nil) { ownMenu(item, hidden: hidden) }
     }
 
     private func importedRow(_ imp: CountdownImportedItem, shape: UnevenRoundedRectangle, groupCount: Int) -> some View {
@@ -525,7 +540,7 @@ struct CountdownRootView: View {
         return ScrollSwipeRow(
             rowId: item.id,
             activeId: $activeSwipeId,
-            dragDisabled: countdownReorder.source != nil || editing,
+            dragDisabled: countdownReorder.source != nil || resizingId != nil,
             leading: ScrollSwipeAction(
                 title: item.pinned ? "Unpin" : "Pin",
                 systemImage: item.pinned ? "pin.slash.fill" : "pin.fill",
@@ -545,13 +560,12 @@ struct CountdownRootView: View {
         ) {
             rowContent(item, hidden: hidden, pinned: item.pinned, groupCount: groupCount,
                        open: { navigate(.imported(item.id)) },
-                       togglePin: { store.toggleImportedPin(id: item.id) }) {
+                       togglePin: { store.toggleImportedPin(id: item.id) },
+                       menu: AnyView(importedMenu(imp, hidden: hidden))) {
                 CountdownPalette.rowBackground
             }
         }
         .zoomSource(id: CountdownRoute.imported(item.id), in: zoom, shape: shape)
-        .contentShape(.contextMenuPreview, shape)
-        .countdownEditMenu(editing && resizingId == nil) { importedMenu(imp, hidden: hidden) }
     }
 
     @ViewBuilder
@@ -739,6 +753,7 @@ struct CountdownRootView: View {
                 Button("Done") {
                     resizingId = nil
                     resizeStartHeight = nil
+                    liveHeight = nil
                     withAnimation(Self.editSpring) { editMode = .inactive }
                 }
                     .fontWeight(.semibold)
@@ -840,17 +855,6 @@ struct CountdownRootView: View {
         store.delete(id: item.id, linkedReminderIds: linkedIds)
         pathBinding.wrappedValue.removeAll { $0 == .own(item.id) }
         pendingDelete = nil
-    }
-}
-
-private extension View {
-    /// The row menu only has items in edit mode; outside it the long press belongs to entering edit mode.
-    /// The menu stays installed either way (empty = no menu) so switching modes never rebuilds the row
-    /// in the middle of a press, like the home card grid.
-    func countdownEditMenu<Items: View>(_ enabled: Bool, @ViewBuilder _ items: @escaping () -> Items) -> some View {
-        appContextMenu {
-            if enabled { items() }
-        }
     }
 }
 
