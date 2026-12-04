@@ -69,10 +69,8 @@ jobs:
         run: |
           set -o pipefail
           # Tolerate values pasted with <…> placeholders or stray whitespace.
-          TEAM=$(printf '%s' "$TEAM" | tr -d '<> 
-	'); KEY_ID=$(printf '%s' "$KEY_ID" | tr -d '<> 
-	'); ISSUER=$(printf '%s' "$ISSUER" | tr -d '<> 
-	')
+          clean() { printf '%s' "$1" | tr -d '<>[:space:]'; }
+          TEAM=$(clean "$TEAM"); KEY_ID=$(clean "$KEY_ID"); ISSUER=$(clean "$ISSUER")
           xcodebuild archive \
             -project TodoReminders.xcodeproj \
             -scheme TodoReminders \
@@ -99,10 +97,8 @@ jobs:
           ISSUER: ${{ secrets.ASC_ISSUER_ID }}
         run: |
           set -o pipefail
-          TEAM=$(printf '%s' "$TEAM" | tr -d '<> 
-	'); KEY_ID=$(printf '%s' "$KEY_ID" | tr -d '<> 
-	'); ISSUER=$(printf '%s' "$ISSUER" | tr -d '<> 
-	')
+          clean() { printf '%s' "$1" | tr -d '<>[:space:]'; }
+          TEAM=$(clean "$TEAM"); KEY_ID=$(clean "$KEY_ID"); ISSUER=$(clean "$ISSUER")
           cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
