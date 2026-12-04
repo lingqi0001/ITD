@@ -282,7 +282,7 @@ struct CalendarCountdownRow: View {
             CalendarCountdownCardContent(item: item, elevatedOnPlain: elevatedOnPlain)
         }
         .buttonStyle(.plain)
-        .zoomSourceIfAvailable(id: CalendarRoute.countdown(id: item.id), in: zoom)
+        .zoomSourceIfAvailable(id: CalendarRoute.countdown(id: item.id), in: zoom, cornerRadius: 18)
         .padding(.horizontal, 16)
         .padding(.vertical, 4)
         .listRowInsets(EdgeInsets())

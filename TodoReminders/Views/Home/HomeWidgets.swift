@@ -430,7 +430,7 @@ struct HomeWidgetSurface<Content: View>: View {
                     ZStack {
                         Color.clear.overlay { Image(uiImage: cover).resizable().scaledToFill() }.clipped()
                         LinearGradient(
-                            stops: [.init(color: .black.opacity(0.05), location: 0), .init(color: .black.opacity(0.5), location: 1)],
+                            stops: [.init(color: .black.opacity(0.24), location: 0), .init(color: .black.opacity(0.52), location: 1)],
                             startPoint: .top, endPoint: .bottom
                         )
                     }
@@ -466,11 +466,12 @@ struct HomeWidgetPlaceholder: View {
 struct HomeWidgetZoomSource: ViewModifier {
     let key: String?
     let namespace: Namespace.ID
+    var cornerRadius: CGFloat = 16
 
     @ViewBuilder
     func body(content: Content) -> some View {
         if let key {
-            content.zoomSource(id: key, in: namespace)
+            content.zoomSource(id: key, in: namespace, cornerRadius: cornerRadius)
         } else {
             content
         }

@@ -23,7 +23,7 @@ struct HomeCardSize: Hashable, Identifiable {
         self.init(w: parts[0], h: parts[1])
     }
 
-    var name: LocalizedStringResource {
+    var name: LocalizedStringKey {
         switch key {
         case "1x1": "Small"
         case "2x1": "Medium"

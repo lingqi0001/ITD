@@ -7,9 +7,11 @@ import SwiftUI
 extension View {
     /// Marks the row a zoom transition starts from.
     @ViewBuilder
-    func zoomSource<ID: Hashable>(id: ID, in namespace: Namespace.ID) -> some View {
+    func zoomSource<ID: Hashable>(id: ID, in namespace: Namespace.ID, cornerRadius: CGFloat = 16) -> some View {
         if #available(iOS 18.0, *) {
-            self.matchedTransitionSource(id: id, in: namespace)
+            self.matchedTransitionSource(id: id, in: namespace) { source in
+                source.clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            }
         } else {
             self
         }
@@ -26,20 +28,24 @@ extension View {
     }
 }
 
-/// Smoothstep-shaped entrance used by the lifted cards: the card glides up from where the row was
-/// and fades in slightly after the container (Android CoverDetailScreen cardLayerTransform).
+/// Smoothstep-shaped entrance used by the lifted cards on pre-iOS 18 fallback (iOS 18+ uses the native zoom transition).
 struct LiftedCardEntrance: ViewModifier {
     @State private var shown = false
     var distance: CGFloat = 90
 
+    @ViewBuilder
     func body(content: Content) -> some View {
-        content
-            .opacity(shown ? 1 : 0)
-            .offset(y: shown ? 0 : distance)
-            .scaleEffect(shown ? 1 : 0.96, anchor: .top)
-            .onAppear {
-                withAnimation(.spring(response: 0.52, dampingFraction: 0.86).delay(0.05)) { shown = true }
-            }
+        if #available(iOS 18.0, *) {
+            content
+        } else {
+            content
+                .opacity(shown ? 1 : 0)
+                .offset(y: shown ? 0 : distance)
+                .scaleEffect(shown ? 1 : 0.96, anchor: .top)
+                .onAppear {
+                    withAnimation(.spring(response: 0.52, dampingFraction: 0.86).delay(0.05)) { shown = true }
+                }
+        }
     }
 }
 
@@ -64,9 +70,9 @@ extension EnvironmentValues {
 extension View {
     /// `zoomSource` using the namespace from the environment (no-op without one).
     @ViewBuilder
-    func zoomSourceIfAvailable<ID: Hashable>(id: ID, in namespace: Namespace.ID?) -> some View {
+    func zoomSourceIfAvailable<ID: Hashable>(id: ID, in namespace: Namespace.ID?, cornerRadius: CGFloat = 16) -> some View {
         if let namespace {
-            zoomSource(id: id, in: namespace)
+            zoomSource(id: id, in: namespace, cornerRadius: cornerRadius)
         } else {
             self
         }

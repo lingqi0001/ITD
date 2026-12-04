@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 /// Root screen: smart list grid, "My Lists", search, and the bottom New Reminder / Add List bar.
 struct HomeView: View {
@@ -507,20 +506,24 @@ struct HomeView: View {
             .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
             .modifier(HomeCardAnimatedFrame(width: frame.width, height: frame.height))
             .clipShape(shape)
-            .modifier(HomeWidgetZoomSource(key: homeWidgetZoomKey(id), namespace: widgetZoom))
+            .modifier(HomeWidgetZoomSource(key: homeWidgetZoomKey(id), namespace: widgetZoom, cornerRadius: isPixel ? 0 : 16))
             .contentShape(shape)
             .overlay {
                 HomeCardTouchSurface(
                     cardId: id,
                     isEditing: adjust.active,
                     allowsEditingGestures: adjust.active && !holdEnteringAdjust && adjust.dragId == nil && !resizing,
-                    previewCornerRadius: isPixel ? 0 : 16,
-                    makeMenu: { cardNativeMenu(id) },
                     onTap: { if !adjust.active { openCard(id) } },
                     onHold: { cardHold(id) },
                     onDrag: { cardDrag(id, translation: $0, frame: frame, unit: unit, rowH: rowH, spacing: spacing, rows: rows) },
                     onEnd: { cardRelease(id) }
                 )
+            }
+            .contentShape(.contextMenuPreview, shape)
+            .contextMenu {
+                if adjust.active && !holdEnteringAdjust && adjust.dragId == nil && !resizing {
+                    cardNativeMenuItems(id)
+                }
             }
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { if !adjust.active { openCard(id) } }
@@ -636,49 +639,58 @@ struct HomeView: View {
         .padding(4)
     }
 
-    private func cardNativeMenu(_ id: String) -> UIMenu {
-        DiagLog.shared.log("HomeView.cardNativeMenu id=\(id) size=\(adjust.size(id).key)")
-        func localized(_ resource: LocalizedStringResource) -> String {
-            var resource = resource
-            resource.locale = locale
-            return String(localized: resource)
-        }
-
-        let sizeActions = homeCardSupportedSizes(id).map { size in
-            UIAction(title: "\(size.label)  \(localized(size.name))", state: adjust.size(id) == size ? .on : .off) { _ in
-                DiagLog.shared.log("HomeView.menu.resize id=\(id) -> \(size.key)")
-                withAnimation(Self.cardSpring) { adjust.resize(id, to: size) }
+    @ViewBuilder
+    private func cardNativeMenuItems(_ id: String) -> some View {
+        let _ = DiagLog.shared.log("HomeView.cardNativeMenu id=\(id) size=\(adjust.size(id).key)")
+        Picker(selection: Binding(get: { adjust.size(id) }, set: { size in
+            DiagLog.shared.log("HomeView.menu.resize id=\(id) -> \(size.key)")
+            withAnimation(Self.cardSpring) { adjust.resize(id, to: size) }
+        })) {
+            ForEach(homeCardSupportedSizes(id)) { option in
+                (Text(verbatim: "\(option.label)  ") + Text(option.name)).tag(option)
             }
+        } label: {
+            Label("Card Size", systemImage: "square.grid.2x2")
         }
-        let isWidget = isHomeWidgetId(id)
-        var items: [UIMenuElement] = [
-            UIMenu(title: localized("Card Size"), image: UIImage(systemName: "square.grid.2x2"), children: sizeActions),
-            UIAction(
-                title: isWidget ? localized("Remove Widget") : localized("Move to My Lists"),
-                image: UIImage(systemName: isWidget ? "minus.circle" : "pin.slash"),
-                attributes: isWidget ? .destructive : []
-            ) { _ in
+        .pickerStyle(.menu)
+
+        if isHomeWidgetId(id) {
+            Button(role: .destructive) {
                 DiagLog.shared.log("HomeView.menu.moveToMyLists id=\(id)")
                 withAnimation(Self.cardSpring) { adjust.moveToMyLists(id) }
+            } label: {
+                Label("Remove Widget", systemImage: "minus.circle")
             }
-        ]
+        } else {
+            Button {
+                DiagLog.shared.log("HomeView.menu.moveToMyLists id=\(id)")
+                withAnimation(Self.cardSpring) { adjust.moveToMyLists(id) }
+            } label: {
+                Label("Move to My Lists", systemImage: "pin.slash")
+            }
+        }
 
         if SmartListKind(rawValue: id) != nil {
-            items.append(UIAction(title: localized("Hide"), image: UIImage(systemName: "eye.slash")) { _ in
+            Button {
                 DiagLog.shared.log("HomeView.menu.hide id=\(id)")
                 withAnimation(Self.cardSpring) { adjust.hide(id) }
-            })
+            } label: {
+                Label("Hide", systemImage: "eye.slash")
+            }
         } else if id.hasPrefix("pinned:"), let list = store.list(id: String(id.dropFirst(7))) {
-            items.append(UIAction(title: localized("Show List Info"), image: UIImage(systemName: "info.circle")) { _ in
+            Button {
                 DiagLog.shared.log("HomeView.menu.showInfo id=\(id)")
                 sheet = list.isSmartList ? .smartListEditor(list.id) : .listInfo(list.id)
-            })
-            items.append(UIAction(title: localized("Delete List"), image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
+            } label: {
+                Label("Show List Info", systemImage: "info.circle")
+            }
+            Button(role: .destructive) {
                 DiagLog.shared.log("HomeView.menu.deleteList id=\(id)")
                 pendingDelete = list
-            })
+            } label: {
+                Label("Delete List", systemImage: "trash")
+            }
         }
-        return UIMenu(children: items)
     }
 
     private func cornerButton(_ symbol: String, _ label: LocalizedStringKey, size: CGFloat = 24, fontSize: CGFloat = 13, action: @escaping () -> Void) -> some View {
@@ -1348,8 +1360,13 @@ struct HomeView: View {
 
     @ToolbarContentBuilder
     private var homeToolbar: some ToolbarContent {
-        // Android home pill: New List · More · Search. Hidden while the search bar is open.
+        // Android home pill: Add Widget · New List · More · Search. Hidden while the search bar is open.
         ToolbarItemGroup(placement: .topBarTrailing) {
+            Button { showWidgetGallery = true } label: {
+                AddWidgetToolbarIcon()
+            }
+            .tint(.primary)
+            .accessibilityLabel("Add Widget")
             Button { sheet = .newList } label: {
                 NewListToolbarIcon()
             }
@@ -2056,6 +2073,53 @@ private struct NewListToolbarIcon: View {
             clearCtx.stroke(
                 plusPath,
                 with: .color(.white),
+                style: StrokeStyle(lineWidth: plusStroke, lineCap: .round)
+            )
+        }
+        .frame(width: 22, height: 22)
+        .compositingGroup()
+    }
+}
+
+/// Add-widget toolbar icon: 2x2 grid, top-left filled, top-right/bottom-left hollow, bottom-right a plus.
+private struct AddWidgetToolbarIcon: View {
+    var body: some View {
+        Canvas { context, size in
+            let w = size.width
+            let stroke = w * 0.088
+            let pad = w * 0.06
+            let gap = w * 0.12
+            let cell = (w - pad * 2 - gap) / 2
+            let corner = cell * 0.3
+            let fg: GraphicsContext.Shading = .foreground
+
+            context.fill(
+                Path(roundedRect: CGRect(x: pad, y: pad, width: cell, height: cell), cornerRadius: corner),
+                with: fg
+            )
+            context.stroke(
+                Path(roundedRect: CGRect(x: pad + cell + gap, y: pad, width: cell, height: cell), cornerRadius: corner),
+                with: fg,
+                lineWidth: stroke
+            )
+            context.stroke(
+                Path(roundedRect: CGRect(x: pad, y: pad + cell + gap, width: cell, height: cell), cornerRadius: corner),
+                with: fg,
+                lineWidth: stroke
+            )
+
+            let cx = pad + cell + gap + cell / 2
+            let cy = pad + cell + gap + cell / 2
+            let half = cell * 0.46
+            let plusStroke = stroke * 1.05
+            var plusPath = Path()
+            plusPath.move(to: CGPoint(x: cx - half, y: cy))
+            plusPath.addLine(to: CGPoint(x: cx + half, y: cy))
+            plusPath.move(to: CGPoint(x: cx, y: cy - half))
+            plusPath.addLine(to: CGPoint(x: cx, y: cy + half))
+            context.stroke(
+                plusPath,
+                with: fg,
                 style: StrokeStyle(lineWidth: plusStroke, lineCap: .round)
             )
         }

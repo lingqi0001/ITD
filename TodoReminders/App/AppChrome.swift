@@ -308,17 +308,11 @@ private struct InteractivePopObserver: UIViewControllerRepresentable {
             super.viewWillDisappear(animated)
             guard let coordinator = transitionCoordinator,
                   isPoppingFromNavigationStack(via: coordinator) else { return }
-            if coordinator.isInteractive {
-                coordinator.notifyWhenInteractionChanges { [weak self] context in
-                    guard let self, !context.isCancelled else { return }
-                    self.commitPop()
-                }
-                coordinator.animate(alongsideTransition: nil) { [weak self] context in
-                    guard let self, context.isCancelled else { return }
-                    self.cancelPop()
-                }
-            } else {
-                commitPop()
+            // Wait until the transition finishes (including interactive zoom dismiss) before restoring the
+            // bottom bar & safe-area reserve, so RootTabView never re-layouts the source page mid-zoom.
+            coordinator.animate(alongsideTransition: nil) { [weak self] context in
+                guard let self, !context.isCancelled else { return }
+                self.commitPop()
             }
         }
 

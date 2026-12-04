@@ -337,9 +337,9 @@ struct CountdownRootView: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
-            .zoomSource(id: CountdownRoute.own(item.id), in: zoom)
             .listRowDrag(countdownReorder, id: item.id, actions: dragActions)
         }
+        .zoomSource(id: CountdownRoute.own(item.id), in: zoom, cornerRadius: 12)
         .opacity(countdownReorder.source == item.id ? 0 : 1)
         .appContextMenu { ownMenu(item, hidden: hidden) }
     }
@@ -381,8 +381,8 @@ struct CountdownRootView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .zoomSource(id: CountdownRoute.imported(item.id), in: zoom)
         }
+        .zoomSource(id: CountdownRoute.imported(item.id), in: zoom, cornerRadius: 12)
         .appContextMenu { importedMenu(imp, hidden: hidden) }
     }
 
@@ -552,7 +552,7 @@ struct CountdownRootView: View {
             case .own(let own): return CountdownRoute.own(own.id)
             case .imported(let imp): return CountdownRoute.imported(imp.id)
             }
-        }(), in: zoom)
+        }(), in: zoom, cornerRadius: 18)
         .appContextMenu {
             switch cell {
             case .own(let own): ownMenu(own, hidden: hidden)

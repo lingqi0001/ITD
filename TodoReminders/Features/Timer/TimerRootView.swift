@@ -1123,25 +1123,41 @@ struct TimerPresetPreview: View {
                 .padding(.top, 16)
                 .padding(.bottom, 26)
                 .liftedCardEntrance()
-                .scaleEffect(1 - min(dragDown, 400) / 2000, anchor: .top)
-                .offset(y: dragDown)
             }
         }
-        .gesture(
-            DragGesture(minimumDistance: 12)
-                .onChanged { value in
-                    guard value.translation.height > 0, abs(value.translation.height) > abs(value.translation.width) else { return }
-                    dragDown = value.translation.height
-                }
-                .onEnded { value in
-                    if value.translation.height > 140 || value.predictedEndTranslation.height > 420 {
-                        onClose()
-                    } else {
-                        withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { dragDown = 0 }
-                    }
-                }
-        )
+        .modifier(TimerPresetDragDismissModifier(dragDown: $dragDown, onClose: onClose))
         .preferredColorScheme(.dark)
+    }
+
+    private struct TimerPresetDragDismissModifier: ViewModifier {
+        @Binding var dragDown: CGFloat
+        let onClose: () -> Void
+
+        @ViewBuilder
+        func body(content: Content) -> some View {
+            if #available(iOS 18.0, *) {
+                // iOS 18+ uses native interactive zoom dismiss on fullScreenCover.
+                content
+            } else {
+                content
+                    .scaleEffect(1 - min(dragDown, 400) / 2000, anchor: .top)
+                    .offset(y: dragDown)
+                    .gesture(
+                        DragGesture(minimumDistance: 12)
+                            .onChanged { value in
+                                guard value.translation.height > 0, abs(value.translation.height) > abs(value.translation.width) else { return }
+                                dragDown = value.translation.height
+                            }
+                            .onEnded { value in
+                                if value.translation.height > 140 || value.predictedEndTranslation.height > 420 {
+                                    onClose()
+                                } else {
+                                    withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { dragDown = 0 }
+                                }
+                            }
+                    )
+            }
+        }
     }
 }
 

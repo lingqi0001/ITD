@@ -100,16 +100,17 @@ struct CountdownItemDetailView: View {
     private func content(_ item: CountdownItem) -> some View {
         let cover = CountdownCoverStore.image(for: item.imagePath, maxPixel: 1400)
         let pageDark = cover != nil || CountdownPalette.pageIsDark(item.resolvedArgb)
-        return ZStack {
-            CountdownDetailBackdrop(argb: item.resolvedArgb, cover: cover)
-                .ignoresSafeArea()
-            CountdownDetailCard(item: item, now: now, cover: cover)
-                .measurePreviewCard($cardSize)
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 26)
-                .liftedCardEntrance()
-        }
+        return CountdownDetailCard(item: item, now: now, cover: cover)
+            .measurePreviewCard($cardSize)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 26)
+            .liftedCardEntrance()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                CountdownDetailBackdrop(argb: item.resolvedArgb, cover: cover)
+                    .ignoresSafeArea()
+            }
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbarColorScheme(pageDark ? .dark : .light, for: .navigationBar)

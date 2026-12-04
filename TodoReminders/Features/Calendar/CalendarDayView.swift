@@ -214,7 +214,7 @@ struct CalendarAllDayRow: View {
                             }
                         }
                         .buttonStyle(.plain)
-                        .zoomSourceIfAvailable(id: CalendarRoute.countdown(id: item.id), in: zoom)
+                        .zoomSourceIfAvailable(id: CalendarRoute.countdown(id: item.id), in: zoom, cornerRadius: isPixel ? 0 : 18)
                     }
                     ForEach(occurrences) { occ in
                         let color = calendarStore.color(for: occ.event)
@@ -620,7 +620,7 @@ private struct CalendarTimeline: View {
                 .calendarChipBackground(color: countdown.badgeColor, opacity: 0.20)
             }
             .buttonStyle(.plain)
-            .zoomSourceIfAvailable(id: CalendarRoute.countdown(id: countdown.id), in: zoom)
+            .zoomSourceIfAvailable(id: CalendarRoute.countdown(id: countdown.id), in: zoom, cornerRadius: 8)
         }
     }
 

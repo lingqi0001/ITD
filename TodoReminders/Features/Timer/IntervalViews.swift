@@ -99,8 +99,8 @@ private struct IntervalSequenceList: View {
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
-                                .zoomSourceIfAvailable(id: seq.id, in: zoom)
                             }
+                            .zoomSourceIfAvailable(id: seq.id, in: zoom, cornerRadius: 12)
                             .listRowDrag(sequenceReorder, id: seq.id, actions: seqs.count > 1 ? actions : nil)
                             .opacity(sequenceReorder.source == seq.id ? 0 : 1)
                             .appContextMenu {
@@ -373,17 +373,18 @@ struct IntervalDetailView: View {
                 .padding(.bottom, 30)
             }
             .clipShape(shape)
-        return ZStack {
-            CountdownDetailBackdrop(argb: argb, cover: cover)
-                .ignoresSafeArea()
-            card
-                .measurePreviewCard($cardSize)
+        return card
+            .measurePreviewCard($cardSize)
             .shadow(color: gradient[0].opacity(0.7), radius: 30)
             .padding(.horizontal, 16)
             .padding(.top, 8)
             .padding(.bottom, 26)
             .liftedCardEntrance()
-        }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                CountdownDetailBackdrop(argb: argb, cover: cover)
+                    .ignoresSafeArea()
+            }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)

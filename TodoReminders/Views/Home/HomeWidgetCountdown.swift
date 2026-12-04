@@ -203,7 +203,7 @@ struct CountdownHomeWidget: View {
     private var large: Bool { size.h >= 2 && size.w >= 2 }
 
     var body: some View {
-        let cover = large ? CountdownCoverStore.image(for: item.imagePath, maxPixel: 900) : nil
+        let cover = CountdownCoverStore.image(for: item.imagePath, maxPixel: large ? 900 : 500)
         HomeWidgetSurface(argb: item.resolvedArgb, cover: cover) {
             content
         }

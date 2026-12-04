@@ -593,8 +593,8 @@ struct IntervalPixelList: View {
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .zoomSourceIfAvailable(id: seq.id, in: zoom)
                         }
+                        .zoomSourceIfAvailable(id: seq.id, in: zoom, cornerRadius: 0)
                         .padding(.horizontal, 4)
                         .listRowDrag(sequenceReorder, id: seq.id, actions: seqs.count > 1 ? actions : nil)
                         .opacity(sequenceReorder.source == seq.id ? 0 : 1)
