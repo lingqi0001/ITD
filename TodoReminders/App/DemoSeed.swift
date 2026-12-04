@@ -1,0 +1,154 @@
+import UIKit
+
+/// First-launch starter content (Android DemoSeed / HomeLayoutDefaults):
+///  - countdowns: "2027" on the fireworks photo and the finished gaokao as a past record;
+///  - two "Try Timer" calendar events on the first-open day: one all-day, one hour from the first-open minute;
+///  - a 35-minute interval: 5 warm-up + (25 work + 5 rest) x1 (last rest skipped) + 5 cool-down;
+///  - the default home layout below.
+/// Each part is written once, so deleting it sticks. The quadrant view starts empty for the user to fill in.
+@MainActor
+enum DemoSeed {
+    static let newYearId = "demo-countdown-2027"
+    static let gaokaoId = "demo-countdown-gaokao"
+    static let intervalId = "demo-interval-35"
+
+    private enum Keys {
+        static let firstOpen = "demo.firstOpenAt"
+        static let countdowns = "demo.countdownsSeeded"
+        static let events = "demo.eventsSeeded"
+        static let interval = "demo.intervalSeeded"
+        static let layout = "demo.layoutSeeded"
+    }
+
+    private static var zh: Bool { Bundle.main.preferredLocalizations.first?.hasPrefix("zh") ?? false }
+
+    static func apply(reminders: ReminderStore, countdowns: CountdownStore, calendars: CalendarStore, timer: TimerStore) {
+        let d = UserDefaults.standard
+        if d.object(forKey: Keys.firstOpen) == nil { d.set(Date().timeIntervalSince1970, forKey: Keys.firstOpen) }
+        let firstOpen = Date(timeIntervalSince1970: d.double(forKey: Keys.firstOpen))
+
+        if !d.bool(forKey: Keys.countdowns) {
+            seedCountdowns(countdowns)
+            d.set(true, forKey: Keys.countdowns)
+        }
+        if !d.bool(forKey: Keys.events) {
+            seedEvents(calendars, firstOpen: firstOpen)
+            d.set(true, forKey: Keys.events)
+        }
+        if !d.bool(forKey: Keys.interval) {
+            if timer.sequences.isEmpty { timer.saveSequence(interval()) }
+            d.set(true, forKey: Keys.interval)
+        }
+        if !d.bool(forKey: Keys.layout) {
+            HomeLayoutDefaults.apply(reminders: reminders)
+            d.set(true, forKey: Keys.layout)
+        }
+    }
+
+    private static func day(_ y: Int, _ m: Int, _ dd: Int) -> Date {
+        Calendar.current.date(from: DateComponents(year: y, month: m, day: dd)) ?? Date()
+    }
+
+    private static func coverPath() -> String? {
+        let url = CountdownCoverStore.directory.appendingPathComponent("demo_firework.jpg")
+        if FileManager.default.fileExists(atPath: url.path) { return url.path }
+        guard let data = UIImage(named: "demo_firework")?.jpegData(compressionQuality: 0.9),
+              (try? data.write(to: url, options: .atomic)) != nil else { return nil }
+        return url.path
+    }
+
+    private static func seedCountdowns(_ store: CountdownStore) {
+        func reminder(_ id: String, _ title: String, _ due: Date) -> Reminder {
+            var r = Reminder(title: title)
+            r.id = id
+            r.dueAt = due
+            r.dateEnabled = true
+            return r
+        }
+        if !store.items.contains(where: { $0.id == newYearId }) {
+            store.save(CountdownItem(
+                reminder: reminder(newYearId, "2027", day(2027, 1, 1)),
+                descriptionText: zh ? "新年烟花" : "New Year fireworks",
+                pinned: true,
+                colorArgb: 0xFFFF_A000,
+                imagePath: coverPath()
+            ))
+        }
+        if !store.items.contains(where: { $0.id == gaokaoId }) {
+            store.save(CountdownItem(
+                reminder: reminder(gaokaoId, zh ? "高考结束" : "Gaokao finished", day(2026, 6, 8)),
+                descriptionText: zh ? "过往记录" : "Past record",
+                colorArgb: 0xFF34_C759
+            ))
+        }
+    }
+
+    private static func seedEvents(_ store: CalendarStore, firstOpen: Date) {
+        let cal = Calendar.current
+        let title = zh ? "体验计时器" : "Try Timer"
+        let start = cal.startOfDay(for: firstOpen)
+        let end = cal.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86_400)
+        let minute = cal.dateInterval(of: .minute, for: firstOpen)?.start ?? firstOpen
+        store.saveEvent(CalendarEvent(id: "demo-event-first-day", title: title, startAt: start, endAt: end, allDay: true))
+        store.saveEvent(CalendarEvent(id: "demo-event-first-open", title: title, startAt: minute, endAt: minute.addingTimeInterval(3600)))
+    }
+
+    static func interval() -> IntervalSequence {
+        let stage = IntervalStage(
+            id: "\(intervalId):stage",
+            warmupSeconds: 5 * 60,
+            focusSeconds: 25 * 60,
+            restSeconds: 5 * 60,
+            rounds: 1,
+            cooldownSeconds: 5 * 60,
+            skipLastRest: true
+        ).withEditableSteps()
+        return IntervalSequence(id: intervalId, title: zh ? "专注 35 分钟" : "Focus 35 min", stages: [stage])
+    }
+}
+
+/// Default home grid (4 columns), same as Android:
+///
+///     [ Urgent 2x1      ][Done][All ]
+///     [ Agenda 4x1                  ]
+///     [Today][Flag][ 2027        ]
+///     [ 1x2 ][Intv][ countdown 2x2]
+@MainActor
+enum HomeLayoutDefaults {
+    static let countdownWidget = HomeWidgetKind.countdown.id(DemoSeed.newYearId)
+    static let intervalWidget = HomeWidgetKind.interval.id(DemoSeed.intervalId)
+    static let agendaWidget = HomeWidgetKind.agenda.id()
+
+    static func apply(reminders: ReminderStore) {
+        let d = UserDefaults.standard
+        let keys = [HomeCardSizeStore.defaultsKey, HomeCardAnchorStore.defaultsKey, HomeWidgetStore.defaultsKey]
+        guard keys.allSatisfy({ (d.string(forKey: $0) ?? "").isEmpty }) else { return }
+        let sizes: [String: HomeCardSize] = [
+            "urgent": HomeCardSize(w: 2, h: 1),
+            "completed": HomeCardSize(w: 1, h: 1),
+            "all": HomeCardSize(w: 1, h: 1),
+            agendaWidget: HomeCardSize(w: 4, h: 1),
+            "today": HomeCardSize(w: 1, h: 2),
+            "flagged": HomeCardSize(w: 1, h: 1),
+            intervalWidget: HomeCardSize(w: 1, h: 1),
+            countdownWidget: HomeCardSize(w: 2, h: 2),
+        ]
+        let anchors: [String: HomeGridCell] = [
+            "urgent": HomeGridCell(col: 0, row: 0),
+            "completed": HomeGridCell(col: 2, row: 0),
+            "all": HomeGridCell(col: 3, row: 0),
+            agendaWidget: HomeGridCell(col: 0, row: 1),
+            "today": HomeGridCell(col: 0, row: 2),
+            "flagged": HomeGridCell(col: 1, row: 2),
+            intervalWidget: HomeGridCell(col: 1, row: 3),
+            countdownWidget: HomeGridCell(col: 2, row: 2),
+        ]
+        d.set(HomeCardSizeStore.encode(sizes), forKey: HomeCardSizeStore.defaultsKey)
+        d.set(HomeCardAnchorStore.encode(anchors), forKey: HomeCardAnchorStore.defaultsKey)
+        d.set(HomeWidgetStore.encode([agendaWidget, intervalWidget, countdownWidget]), forKey: HomeWidgetStore.defaultsKey)
+        if reminders.smartListPreferences.isEmpty {
+            reminders.reorderSmartLists(["urgent", "completed", "all", "today", "flagged", "scheduled"])
+            reminders.setSmartListVisible(.scheduled, visible: false)
+        }
+    }
+}

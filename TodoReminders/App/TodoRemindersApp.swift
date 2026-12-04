@@ -24,6 +24,7 @@ struct TodoRemindersApp: App {
         let calendars = CalendarStore()
         let timer = TimerStore()
         let courses = CourseStore()
+        DemoSeed.apply(reminders: reminders, countdowns: countdowns, calendars: calendars, timer: timer)
         let backup = TodoBackupService(reminders: reminders, calendar: calendars, countdown: countdowns, timer: timer, courses: courses)
         _store = StateObject(wrappedValue: reminders)
         _countdownStore = StateObject(wrappedValue: countdowns)
