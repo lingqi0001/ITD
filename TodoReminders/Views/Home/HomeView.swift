@@ -1305,11 +1305,13 @@ struct HomeView: View {
                 Button { sheet = HomeSheet.navigation } label: { Image(systemName: "sidebar.left") }
                     .accessibilityLabel(Text("Show Sidebar"))
             }
+            .pixelHidesGlass()
         }
         ToolbarItem(placement: .principal) {
             // Apple Reminders shows no title on the home screen; "Lists" is kept for the back button.
             Text(verbatim: "")
         }
+        .pixelHidesGlass()
     }
 
     @ToolbarContentBuilder
@@ -1331,11 +1333,13 @@ struct HomeView: View {
                 .tint(.primary)
                 .accessibilityLabel("Cancel")
         }
+        .pixelHidesGlass()
         ToolbarItem(placement: .confirmationAction) {
             Button { commitAdjust() } label: { Image(systemName: "checkmark").foregroundStyle(doneCheckColor) }
                 .modifier(HomeDoneButtonStyle())
                 .accessibilityLabel("Done")
         }
+        .pixelHidesGlass()
     }
 
     @ToolbarContentBuilder
@@ -1349,6 +1353,7 @@ struct HomeView: View {
                 .tint(.primary)
                 .accessibilityLabel("Add List")
         }
+        .pixelHidesGlass()
         ToolbarItem(placement: .confirmationAction) {
             Button { withAnimation { isEditingLists = false } } label: {
                 Image(systemName: "checkmark").foregroundStyle(doneCheckColor)
@@ -1356,6 +1361,7 @@ struct HomeView: View {
             .modifier(HomeDoneButtonStyle())
             .accessibilityLabel("Done")
         }
+        .pixelHidesGlass()
     }
 
     @ToolbarContentBuilder
@@ -1401,6 +1407,7 @@ struct HomeView: View {
             .tint(.primary)
             .accessibilityLabel("Search")
         }
+        .pixelHidesGlass()
     }
 
     // MARK: - Sheets

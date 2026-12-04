@@ -540,6 +540,7 @@ struct ReminderDateTimeSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                .pixelHidesGlass()
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
                         var updated = reminder
@@ -550,6 +551,7 @@ struct ReminderDateTimeSheet: View {
                         dismiss()
                     }
                 }
+                .pixelHidesGlass()
             }
         }
         .presentationDetents([.large])

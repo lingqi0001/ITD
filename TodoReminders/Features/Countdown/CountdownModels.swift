@@ -15,7 +15,7 @@ struct CountdownItem: Identifiable, Equatable, Hashable {
     var descriptionText: String = ""
     var pinned: Bool = false
     var icon: String = CountdownItem.defaultIcon
-    /// ARGB badge color; nil keeps the automatic color (pinned orange / blue).
+    /// ARGB badge color; nil is "Automatic" (taken from the cover photo, see `resolvedArgb`).
     var colorArgb: UInt32? = nil
     /// Absolute path of the cover photo copied into app storage.
     var imagePath: String? = nil
@@ -62,9 +62,18 @@ struct CountdownItem: Identifiable, Equatable, Hashable {
         isEnded(now: now) ? reminder.dueAt : targetDate(now: now)
     }
 
-    /// Explicit color, else pinned orange, else blue (same rule as Android CountdownRow).
+    /// "Transparent": no card color at all, only a light neutral glass over the photo or backdrop.
+    /// Stored as ARGB 0 (fully transparent), which no palette or picker color can produce.
+    var isTransparent: Bool { colorArgb == CountdownPalette.transparentArgb }
+
+    /// Explicit color; "Automatic" (nil) takes the cover photo's dominant color, and only without a
+    /// photo falls back to pinned orange / blue (Android CountdownRow's rule).
+    /// Transparent items get a neutral gray wherever a solid color is still needed (badge, links).
     var resolvedArgb: UInt32 {
-        colorArgb ?? (pinned ? CountdownPalette.orangeArgb : CountdownPalette.blueArgb)
+        if isTransparent { return CountdownPalette.neutralArgb }
+        if let colorArgb { return colorArgb }
+        if let photo = CountdownCoverStore.autoArgb(for: imagePath) { return photo }
+        return pinned ? CountdownPalette.orangeArgb : CountdownPalette.blueArgb
     }
 
     var badgeColor: Color { Color(argb: resolvedArgb) }
@@ -204,6 +213,9 @@ enum CountdownPalette {
     static let orangeArgb: UInt32 = 0xFFFF9500
     static let blueArgb: UInt32 = 0xFF007AFF
     static let redArgb: UInt32 = 0xFFFF3B30
+    /// Sentinel for the "Transparent" choice (alpha 0).
+    static let transparentArgb: UInt32 = 0x0000_0000
+    static let neutralArgb: UInt32 = 0xFF8E8E93
 
     static let orange = Color(argb: orangeArgb)
     static let blue = Color(argb: blueArgb)

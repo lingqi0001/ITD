@@ -28,6 +28,7 @@ struct CourseNavigator: View {
                             Button { dismiss() } label: { Image(systemName: "xmark") }
                                 .accessibilityLabel(Text("Close"))
                         }
+                        .pixelHidesGlass()
                     }
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         Button { path.append(.settings) } label: { Image(systemName: "gearshape") }
@@ -37,6 +38,7 @@ struct CourseNavigator: View {
                             .tint(.accentColor)
                             .accessibilityLabel(Text("New Course"))
                     }
+                    .pixelHidesGlass()
                 }
                 .navigationDestination(for: CourseRoute.self) { route in
                     CourseDestination(route: route, path: $path)

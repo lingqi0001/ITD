@@ -49,6 +49,7 @@ struct CourseRescheduleView: View {
             }
         }
         .navigationTitle("Reschedule")
+        .menusPixelPage(title: "Reschedule")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(hasChanges)
         .interactiveDismissDisabled(hasChanges)
@@ -59,12 +60,14 @@ struct CourseRescheduleView: View {
                         .accessibilityLabel(Text("Cancel"))
                         .discardChangesPopover(isPresented: $confirmDiscard) { dismiss() }
                 }
+                .pixelHidesGlass()
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button { save() } label: { Image(systemName: "checkmark") }
                     .accessibilityLabel(Text("Save"))
                     .disabled(event == nil)
             }
+            .pixelHidesGlass()
         }
         .onAppear(perform: load)
     }

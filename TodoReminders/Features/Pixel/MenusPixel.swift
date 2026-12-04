@@ -29,6 +29,7 @@ private struct MenusPixelPageModifier: ViewModifier {
                         ToolbarItem(placement: .principal) {
                             PixelChromeText(title, color: px.ink, rows: 12, cell: 2, fit: true)
                         }
+                        .pixelHidesGlass()
                     }
                 }
         } else {

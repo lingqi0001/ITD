@@ -117,11 +117,13 @@ struct ListEditorView: View {
                     .accessibilityLabel("Close")
                     .discardChangesPopover(isPresented: $showDiscard) { dismiss() }
                 }
+                .pixelHidesGlass()
                 ToolbarItem(placement: .confirmationAction) {
                     Button { save() } label: { Image(systemName: "checkmark") }
                         .disabled(tab != .newList || trimmedName.isEmpty)
                         .accessibilityLabel("Done")
                 }
+                .pixelHidesGlass()
             }
             .onAppear(perform: loadIfNeeded)
             .interactiveDismissDisabled(isDirty)

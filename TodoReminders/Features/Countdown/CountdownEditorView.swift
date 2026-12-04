@@ -78,6 +78,7 @@ struct CountdownItemEditor: View {
                 }
             }
             .navigationTitle(original == nil ? "New Countdown" : "Edit Countdown")
+            .menusPixelPage()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -89,11 +90,13 @@ struct CountdownItemEditor: View {
                     .accessibilityLabel(Text("Close"))
                     .discardChangesPopover(isPresented: $confirmDiscard) { close() }
                 }
+                .pixelHidesGlass()
                 ToolbarItem(placement: .confirmationAction) {
                     Button(original == nil ? "Add" : "Done") { save() }
                         .fontWeight(.semibold)
                         .disabled(!canSave)
                 }
+                .pixelHidesGlass()
             }
         }
         .interactiveDismissDisabled(hasChanges)
@@ -180,22 +183,9 @@ struct CountdownItemEditor: View {
     }
 
     private var colorSection: some View {
-        Section("Color") {
-            Button {
-                draft.colorArgb = nil
-            } label: {
-                HStack {
-                    Text("Automatic")
-                        .foregroundStyle(Color.primary)
-                    Spacer()
-                    if draft.colorArgb == nil {
-                        Image(systemName: "checkmark")
-                            .fontWeight(.semibold)
-                            .foregroundStyle(Color.accentColor)
-                    }
-                }
-                .contentShape(Rectangle())
-            }
+        Section {
+            colorChoiceRow("Automatic", subtitle: "Picks a color from the cover photo", value: nil)
+            colorChoiceRow("Transparent", subtitle: "No color, only a light glass effect", value: CountdownPalette.transparentArgb)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 6), spacing: 14) {
                 ForEach(ListPalette.colors, id: \.self) { argb in
                     let selected = draft.colorArgb == argb
@@ -219,6 +209,31 @@ struct CountdownItemEditor: View {
             }
             .padding(.vertical, 6)
             ColorPicker("Custom", selection: customColor, supportsOpacity: false)
+        } header: {
+            Text("Color")
+        }
+    }
+
+    private func colorChoiceRow(_ title: LocalizedStringKey, subtitle: LocalizedStringKey, value: UInt32?) -> some View {
+        Button {
+            draft.colorArgb = value
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .foregroundStyle(Color.primary)
+                    Text(subtitle)
+                        .font(.footnote)
+                        .foregroundStyle(Color.secondary)
+                }
+                Spacer()
+                if draft.colorArgb == value {
+                    Image(systemName: "checkmark")
+                        .fontWeight(.semibold)
+                        .foregroundStyle(Color.accentColor)
+                }
+            }
+            .contentShape(Rectangle())
         }
     }
 

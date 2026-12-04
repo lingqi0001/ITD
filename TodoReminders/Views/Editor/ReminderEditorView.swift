@@ -131,6 +131,7 @@ struct ReminderEditorView: View {
                         dismiss()
                     }
                 }
+                .pixelHidesGlass()
                 ToolbarItem(placement: .confirmationAction) {
                     if locked {
                         Button("Edit") {
@@ -144,6 +145,7 @@ struct ReminderEditorView: View {
                         .accessibilityLabel("Done")
                     }
                 }
+                .pixelHidesGlass()
             }
         }
         .interactiveDismissDisabled(isDirty)
@@ -769,6 +771,7 @@ struct ReminderScheduleSections: View {
                             Button { showCustomRepeat = false } label: { Image(systemName: "checkmark") }
                                 .accessibilityLabel("Done")
                         }
+                        .pixelHidesGlass()
                     }
             }
         }

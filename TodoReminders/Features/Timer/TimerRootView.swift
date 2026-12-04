@@ -140,6 +140,7 @@ struct TimerRootView: View {
                 .accessibilityLabel(Text(store.mode == .interval ? "New Interval Timer" : "New Timer Shortcut"))
             }
         }
+        .pixelHidesGlass()
         ToolbarItem(placement: .topBarTrailing) {
             Button {
                 isFullscreen = true
@@ -150,6 +151,7 @@ struct TimerRootView: View {
             .accessibilityLabel("Enter Full Screen")
             .disabled(store.mode == .interval && !store.interval.active)
         }
+        .pixelHidesGlass()
     }
 
     private var forcedScheme: ColorScheme? {
@@ -444,7 +446,7 @@ private struct TimerTrailingGlassBar: View {
             .buttonStyle(.plain)
             .opacity(fullscreenDisabled ? 0.38 : 1)
             .disabled(fullscreenDisabled)
-            .glassEffect(.regular.interactive(!fullscreenDisabled), in: Circle())
+            .glassOrPixel(in: Circle(), interactive: !fullscreenDisabled)
             .accessibilityLabel("Enter Full Screen")
         }
         .onAppear {
@@ -530,7 +532,7 @@ private struct TimerTrailingGlassBar: View {
         .padding(.horizontal, pillPadding)
         .frame(height: barHeight)
         .clipShape(Capsule())
-        .glassEffect(.regular.interactive(), in: Capsule())
+        .glassOrPixel(in: Capsule())
         // Hold the expanded slot width while shrinking so UIKit doesn't clip the left edge mid-animation.
         .frame(minWidth: reservePlusSlot ? expandedPillWidth : nil, alignment: .trailing)
         .animation(nil, value: reservePlusSlot)
@@ -700,21 +702,10 @@ private struct CountdownPage: View {
 
     var body: some View {
         TimerStage(mode: .countdown, fullscreen: fullscreen, dial: dial) {
-            if showsShortcuts {
-                if store.presets.isEmpty {
-                    Button(action: onAddPreset) {
-                        Label("New Timer Shortcut", systemImage: "plus")
-                            .font(.subheadline.weight(.medium))
-                            .frame(minHeight: 44)
-                            .padding(.horizontal, 16)
-                            .modifier(TimerTileBackground())
-                    }
-                    .buttonStyle(TimerPressStyle())
-                    .padding(.vertical, 8)
-                } else {
-                    TimerShortcutGrid(onOpen: onOpenPreset, onEdit: onEditPreset, page: $shortcutPage)
-                        .transition(.opacity)
-                }
+            // No shortcuts → show nothing; new shortcuts are added from the top bar "+".
+            if showsShortcuts && !store.presets.isEmpty {
+                TimerShortcutGrid(onOpen: onOpenPreset, onEdit: onEditPreset, page: $shortcutPage)
+                    .transition(.opacity)
             }
         } controls: {
             controls
@@ -1324,6 +1315,7 @@ struct TimerPresetEditor: View {
                     .accessibilityLabel(Text("Cancel"))
                     .discardChangesPopover(isPresented: $confirmDiscard) { dismiss() }
                 }
+                .pixelHidesGlass()
                 ToolbarItem(placement: .confirmationAction) {
                     Button {
                         var p = draft
@@ -1335,6 +1327,7 @@ struct TimerPresetEditor: View {
                     }
                     .accessibilityLabel(Text("Save"))
                 }
+                .pixelHidesGlass()
             }
             .alert("Delete Timer Shortcut?", isPresented: $confirmDelete) {
                 Button("Cancel", role: .cancel) {}

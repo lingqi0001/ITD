@@ -165,6 +165,7 @@ struct ListDetailView: View {
                     .tint(.primary)
             }
         }
+        .pixelHidesGlass()
         ToolbarItemGroup(placement: .bottomBar) {
             if selecting {
                 Button("Select All") { selectedIds = Set(visible.map(\.id)) }
@@ -199,6 +200,7 @@ struct ListDetailView: View {
                 .disabled(selectedIds.isEmpty)
             }
         }
+        .pixelHidesGlass()
     }
 
     private func decorated<V: View>(_ base: V, list: ReminderList, completedCount: Int) -> some View {

@@ -26,6 +26,9 @@ struct CountdownRootView: View {
     @State private var width: CGFloat = 0
     @State private var searchText = ""
     @State private var searchPresented = false
+    /// Row whose height handle is being dragged (edit mode), and its height when the press began.
+    @State private var resizingId: String?
+    @State private var resizeStartHeight: CGFloat?
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isPixel) private var isPixel
     @Namespace private var zoom
@@ -189,11 +192,16 @@ struct CountdownRootView: View {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    private func countdownDragActions(accepting ids: Set<String>) -> ListRowDragActions {
+    /// `adoptsDetach`: the dropped row takes the target's shape — beside a lone card it becomes a card,
+    /// inside a list it joins that list (one-column edit mode).
+    private func countdownDragActions(accepting ids: Set<String>, adoptsDetach: Bool = false) -> ListRowDragActions {
         ListRowDragActions(
             accepts: { ids.contains($0) },
             commit: { drop in
-                store.moveActiveCountdown(drop.source, beside: drop.target, after: drop.position == .after)
+                store.moveActiveCountdown(
+                    drop.source, beside: drop.target, after: drop.position == .after,
+                    detached: adoptsDetach ? store.isDetached(drop.target) : nil
+                )
             }
         )
     }
@@ -217,9 +225,34 @@ struct CountdownRootView: View {
         return preview
     }
 
+    private var editing: Bool { editMode.isEditing }
+
+    /// Drop-preview aware: while a row hovers over a drop spot it already shows the shape it will land in.
+    private func isDetached(_ id: String) -> Bool {
+        if let drop = countdownReorder.landing, drop.source == id { return store.isDetached(drop.target) }
+        return store.isDetached(id)
+    }
+
+    /// Splits a section into its lists: a detached row is a card of its own and cuts the list around it.
+    private func groups(_ entries: [GridCell]) -> [[GridCell]] {
+        var result: [[GridCell]] = []
+        var current: [GridCell] = []
+        for entry in entries {
+            if isDetached(entry.id) {
+                if !current.isEmpty { result.append(current); current = [] }
+                result.append([entry])
+            } else {
+                current.append(entry)
+            }
+        }
+        if !current.isEmpty { result.append(current) }
+        return result
+    }
+
     private func list(_ s: Sections) -> some View {
-        let actions = gestureReorderEnabled
-            ? countdownDragActions(accepting: Set((s.pinned + s.upcoming).map(\.id)))
+        // Long-press enters edit mode; rows are dragged (across lists, cards and Pinned / Upcoming) only there.
+        let actions = gestureReorderEnabled && editing && resizingId == nil
+            ? countdownDragActions(accepting: Set((s.pinned + s.upcoming).map(\.id)), adoptsDetach: true)
             : nil
         return ScrollView {
             VStack(alignment: .leading, spacing: 20) {
@@ -245,43 +278,200 @@ struct CountdownRootView: View {
         .safeAreaPadding(.bottom, searchPresented ? 72 : 0)
         .animation(.spring(response: 0.3, dampingFraction: 0.86), value: countdownReorder.landing)
         .animation(.default, value: store.items)
+        .animation(Self.editSpring, value: store.detachedIds)
+        .animation(Self.editSpring, value: store.rowHeights)
+        .animation(Self.editSpring, value: editing)
         .simultaneousGesture(TapGesture().onEnded {
             if activeSwipeId != nil { activeSwipeId = nil }
         })
     }
 
+    private static let editSpring = Animation.spring(response: 0.32, dampingFraction: 0.82)
+
     private func listSection(_ title: LocalizedStringKey, entries: [GridCell], dragActions: ListRowDragActions?) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             header(title)
                 .padding(.leading, 4)
-            VStack(spacing: 0) {
-                ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-                    switch entry {
-                    case .own(let item):
-                        ownRow(item, dragActions: dragActions)
-                    case .imported(let imp):
-                        importedRow(imp)
+            VStack(spacing: 10) {
+                ForEach(groups(entries), id: \.first?.id) { group in
+                    VStack(spacing: 0) {
+                        ForEach(Array(group.enumerated()), id: \.element.id) { index, entry in
+                            let shape = Self.groupRowShape(index: index, count: group.count)
+                            switch entry {
+                            case .own(let item):
+                                ownRow(item, shape: shape, groupCount: group.count, dragActions: dragActions)
+                            case .imported(let imp):
+                                importedRow(imp, shape: shape, groupCount: group.count)
+                            }
+                            if index < group.count - 1 && entry.item.imagePath == nil {
+                                Color(uiColor: .separator)
+                                    .opacity(0.55)
+                                    .frame(height: 0.5)
+                                    .padding(.leading, 60)
+                            }
+                        }
                     }
-                    if index < entries.count - 1 && entry.item.imagePath == nil {
-                        Color(uiColor: .separator)
-                            .opacity(0.55)
-                            .frame(height: 0.5)
-                            .padding(.leading, 60)
-                    }
+                    .background(CountdownPalette.rowBackground)
+                    .clipShape(RoundedRectangle(cornerRadius: Self.groupCornerRadius, style: .continuous))
                 }
             }
-            .background(CountdownPalette.rowBackground)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
     }
 
-    private func ownRow(_ item: CountdownItem, dragActions: ListRowDragActions? = nil) -> some View {
+    private static let groupCornerRadius: CGFloat = 18
+
+    /// A row's own outline inside the rounded group: the first row keeps the group's top corners, the
+    /// last row its bottom corners, middle rows are square, and a lone row is rounded all round.
+    /// Used for the zoom source and the long-press preview, so the lifted row matches what is on screen.
+    private static func groupRowShape(index: Int, count: Int) -> UnevenRoundedRectangle {
+        let r = groupCornerRadius
+        let top: CGFloat = index == 0 ? r : 0
+        let bottom: CGFloat = index == count - 1 ? r : 0
+        return UnevenRoundedRectangle(
+            topLeadingRadius: top,
+            bottomLeadingRadius: bottom,
+            bottomTrailingRadius: bottom,
+            topTrailingRadius: top,
+            style: .continuous
+        )
+    }
+
+    private func enterEditMode() {
+        guard !editing, columns == 1 else { return }
+        activeSwipeId = nil
+        HomeHaptics.lift()
+        withAnimation(Self.editSpring) { editMode = .active }
+    }
+
+    /// Row body shared by own and imported rows: tap opens, long-press enters edit mode, and in edit mode
+    /// the corner controls sit on top (pin / hide / detach at top-left, height handle at bottom-right).
+    private func rowContent<Background: View>(
+        _ item: CountdownItem,
+        hidden: Bool,
+        pinned: Bool,
+        groupCount: Int,
+        open: @escaping () -> Void,
+        togglePin: @escaping () -> Void,
+        @ViewBuilder background: () -> Background
+    ) -> some View {
+        CountdownItemRow(item: item, now: now, height: store.rowHeight(item.id))
+            // Keeps the number clear of the height handle while editing.
+            .padding(.trailing, editing ? 30 : 0)
+            .opacity(hidden ? 0.5 : 1)
+            .background(background())
+            .contentShape(Rectangle())
+            .onTapGesture {
+                if activeSwipeId != nil {
+                    activeSwipeId = nil
+                } else if !editing {
+                    open()
+                }
+            }
+            .simultaneousGesture(
+                LongPressGesture(minimumDuration: 0.4).onEnded { _ in enterEditMode() },
+                including: editing ? .subviews : .all
+            )
+            .overlay {
+                if editing {
+                    rowEditControls(item, hidden: hidden, pinned: pinned, groupCount: groupCount, togglePin: togglePin)
+                        .transition(.scale(scale: 0.4).combined(with: .opacity))
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityAction(named: Text("Edit")) { enterEditMode() }
+    }
+
+    private func rowEditControls(_ item: CountdownItem, hidden: Bool, pinned: Bool, groupCount: Int,
+                                 togglePin: @escaping () -> Void) -> some View {
+        let detached = store.isDetached(item.id)
+        return ZStack {
+            HStack(spacing: 4) {
+                editButton(pinned ? "pin.slash.fill" : "pin.fill", pinned ? "Unpin" : "Pin") {
+                    withAnimation(Self.editSpring) { togglePin() }
+                }
+                editButton(hidden ? "eye" : "eye.slash", hidden ? "Unhide" : "Hide") {
+                    withAnimation(Self.editSpring) { store.toggleHidden(id: item.id) }
+                }
+                if detached || groupCount > 1 {
+                    editButton(detached ? "rectangle.stack" : "square.split.1x2",
+                               detached ? "Merge into List" : "Detach from List") {
+                        HomeHaptics.tick()
+                        withAnimation(Self.editSpring) { store.setDetached(item.id, !detached) }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+
+            heightHandle(item)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+        }
+        .padding(4)
+    }
+
+    private func editButton(_ symbol: String, _ label: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.primary)
+                .frame(width: 22, height: 22)
+                .modifier(HomeCornerGlass())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(label))
+    }
+
+    /// Heights a row can snap to: its natural height, then taller card-like steps.
+    private func heightSteps(_ item: CountdownItem) -> [CGFloat] {
+        let natural = CountdownItemRow.height(for: item)
+        return [natural] + [116, 160, 210, 260].filter { $0 > natural + 20 }
+    }
+
+    /// Hold the corner and slide up / down: the row's height follows, snapping to the nearest step.
+    /// Only the height changes; the row keeps the full width of its list.
+    private func heightHandle(_ item: CountdownItem) -> some View {
+        HomeResizeCornerGlyph()
+            .stroke(.primary, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+            .frame(width: 10, height: 10)
+            .frame(width: 22, height: 22)
+            .modifier(HomeCornerGlass())
+            .padding([.top, .leading], 14)
+            .contentShape(Rectangle())
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                    .onChanged { value in
+                        if resizingId != item.id {
+                            resizingId = item.id
+                            resizeStartHeight = store.rowHeight(item.id) ?? CountdownItemRow.height(for: item)
+                        }
+                        guard let start = resizeStartHeight else { return }
+                        let target = start + value.translation.height
+                        let steps = heightSteps(item)
+                        guard let best = steps.min(by: { abs($0 - target) < abs($1 - target) }) else { return }
+                        let current = store.rowHeight(item.id) ?? steps[0]
+                        if best != current {
+                            withAnimation(Self.editSpring) {
+                                store.setRowHeight(item.id, best == steps[0] ? nil : best)
+                            }
+                            HomeHaptics.tick()
+                        }
+                    }
+                    .onEnded { _ in
+                        resizingId = nil
+                        resizeStartHeight = nil
+                    }
+            )
+            .accessibilityLabel(Text("Resize"))
+    }
+
+    private func ownRow(_ item: CountdownItem, shape: UnevenRoundedRectangle, groupCount: Int,
+                        dragActions: ListRowDragActions? = nil) -> some View {
         let ended = item.isEnded(now: now)
         let hidden = store.isHidden(item.id)
         return ScrollSwipeRow(
             rowId: item.id,
             activeId: $activeSwipeId,
-            dragDisabled: countdownReorder.source != nil || editMode.isEditing,
+            dragDisabled: countdownReorder.source != nil || editing,
             leading: ScrollSwipeAction(
                 title: item.pinned ? "Unpin" : "Pin",
                 systemImage: item.pinned ? "pin.slash.fill" : "pin.fill",
@@ -313,44 +503,29 @@ struct CountdownRootView: View {
                 },
             ]
         ) {
-            // Laid out like the Reminders rows, whose long-press drag works: the drag anchor sits on
-            // the row content inside the swipe row, and the row is not a Button (a Button kept the
-            // long press, so the row opened its menu but never lifted).
-            HStack(spacing: 0) {
-                CountdownItemRow(item: item, now: now)
-                if editMode.isEditing && dragActions != nil {
-                    Image(systemName: "line.3.horizontal")
-                        .font(.body)
-                        .foregroundStyle(.secondary)
-                        .padding(.trailing, 16)
-                }
+            // The drag anchor sits on the row content inside the swipe row, and the row is not a Button
+            // (a Button kept the long press, so the row never lifted).
+            rowContent(item, hidden: hidden, pinned: item.pinned, groupCount: groupCount,
+                       open: { navigate(.own(item.id)) },
+                       togglePin: { store.togglePin(id: item.id) }) {
+                CountdownRowBackground(item: item, ended: ended)
             }
-            .opacity(hidden ? 0.5 : 1)
-            .background(CountdownRowBackground(item: item, ended: ended))
-            .contentShape(Rectangle())
-            .onTapGesture {
-                if activeSwipeId != nil {
-                    activeSwipeId = nil
-                } else if !editMode.isEditing {
-                    navigate(.own(item.id))
-                }
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isButton)
             .listRowDrag(countdownReorder, id: item.id, actions: dragActions)
         }
-        .zoomSource(id: CountdownRoute.own(item.id), in: zoom, cornerRadius: 12)
+        .zoomSource(id: CountdownRoute.own(item.id), in: zoom, shape: shape)
         .opacity(countdownReorder.source == item.id ? 0 : 1)
-        .appContextMenu { ownMenu(item, hidden: hidden) }
+        .contentShape(.contextMenuPreview, shape)
+        // Outside edit mode a long press enters edit mode instead of opening this menu.
+        .countdownEditMenu(editing && resizingId == nil) { ownMenu(item, hidden: hidden) }
     }
 
-    private func importedRow(_ imp: CountdownImportedItem) -> some View {
+    private func importedRow(_ imp: CountdownImportedItem, shape: UnevenRoundedRectangle, groupCount: Int) -> some View {
         let item = imp.item
         let hidden = store.isHidden(item.id)
         return ScrollSwipeRow(
             rowId: item.id,
             activeId: $activeSwipeId,
-            dragDisabled: countdownReorder.source != nil || editMode.isEditing,
+            dragDisabled: countdownReorder.source != nil || editing,
             leading: ScrollSwipeAction(
                 title: item.pinned ? "Unpin" : "Pin",
                 systemImage: item.pinned ? "pin.slash.fill" : "pin.fill",
@@ -368,22 +543,15 @@ struct CountdownRootView: View {
                 },
             ]
         ) {
-            Button {
-                if activeSwipeId != nil {
-                    activeSwipeId = nil
-                } else if !editMode.isEditing {
-                    navigate(.imported(item.id))
-                }
-            } label: {
-                CountdownItemRow(item: item, now: now)
-                    .opacity(hidden ? 0.5 : 1)
-                    .background(CountdownPalette.rowBackground)
-                    .contentShape(Rectangle())
+            rowContent(item, hidden: hidden, pinned: item.pinned, groupCount: groupCount,
+                       open: { navigate(.imported(item.id)) },
+                       togglePin: { store.toggleImportedPin(id: item.id) }) {
+                CountdownPalette.rowBackground
             }
-            .buttonStyle(.plain)
         }
-        .zoomSource(id: CountdownRoute.imported(item.id), in: zoom, cornerRadius: 12)
-        .appContextMenu { importedMenu(imp, hidden: hidden) }
+        .zoomSource(id: CountdownRoute.imported(item.id), in: zoom, shape: shape)
+        .contentShape(.contextMenuPreview, shape)
+        .countdownEditMenu(editing && resizingId == nil) { importedMenu(imp, hidden: hidden) }
     }
 
     @ViewBuilder
@@ -568,7 +736,11 @@ struct CountdownRootView: View {
     private var toolbarContent: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
             if editMode.isEditing {
-                Button("Done") { withAnimation { editMode = .inactive } }
+                Button("Done") {
+                    resizingId = nil
+                    resizeStartHeight = nil
+                    withAnimation(Self.editSpring) { editMode = .inactive }
+                }
                     .fontWeight(.semibold)
             } else {
                 Menu {
@@ -585,6 +757,7 @@ struct CountdownRootView: View {
                 .tint(.primary)
             }
         }
+        .pixelHidesGlass()
     }
 
     @ViewBuilder
@@ -597,7 +770,7 @@ struct CountdownRootView: View {
         Button {
             withAnimation { editMode = .active }
         } label: {
-            Label("Reorder", systemImage: "arrow.up.arrow.down")
+            Label(isPixel ? "Reorder" : "Edit Countdowns", systemImage: isPixel ? "arrow.up.arrow.down" : "rectangle.and.pencil.and.ellipsis")
         }
         .disabled(columns > 1 || store.items.isEmpty)
 
@@ -667,6 +840,17 @@ struct CountdownRootView: View {
         store.delete(id: item.id, linkedReminderIds: linkedIds)
         pathBinding.wrappedValue.removeAll { $0 == .own(item.id) }
         pendingDelete = nil
+    }
+}
+
+private extension View {
+    /// The row menu only has items in edit mode; outside it the long press belongs to entering edit mode.
+    /// The menu stays installed either way (empty = no menu) so switching modes never rebuilds the row
+    /// in the middle of a press, like the home card grid.
+    func countdownEditMenu<Items: View>(_ enabled: Bool, @ViewBuilder _ items: @escaping () -> Items) -> some View {
+        appContextMenu {
+            if enabled { items() }
+        }
     }
 }
 

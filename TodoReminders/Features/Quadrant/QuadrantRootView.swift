@@ -74,6 +74,7 @@ private struct QuadrantOverview: View {
                 .tint(.primary)
                 .accessibilityLabel(Text("Matrix Options"))
             }
+            .pixelHidesGlass()
         }
     }
     private func quadrantRow(_ leading: Quadrant, _ trailing: Quadrant, _ groups: [Quadrant: [QuadrantItem]]) -> some View {
@@ -376,6 +377,7 @@ private struct QuadrantDetailView: View {
     @ToolbarContentBuilder private func toolbarContent(_ rows: [QuadrantItem]) -> some ToolbarContent {
         if editMode.isEditing {
             ToolbarItem(placement: .topBarTrailing) { Button("Done") { editMode = .inactive; selection = [] }.fontWeight(.semibold) }
+            .pixelHidesGlass()
             ToolbarItemGroup(placement: .bottomBar) {
                 Menu {
                     ForEach(Quadrant.allCases) { q in Button(q.title) {
@@ -389,6 +391,7 @@ private struct QuadrantDetailView: View {
                 Spacer()
                 Button(role: .destructive) { confirmBulkDelete = true } label: { Label("Delete", systemImage: "trash") }
             }
+            .pixelHidesGlass()
         } else {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -398,6 +401,7 @@ private struct QuadrantDetailView: View {
                 .tint(.primary)
                 .accessibilityLabel(Text("Matrix Options"))
             }
+            .pixelHidesGlass()
         }
     }
     @ViewBuilder private func selectionMenu(_ ids: Set<String>, rows: [QuadrantItem]) -> some View {
@@ -672,7 +676,8 @@ private struct QuadrantPresentations: ViewModifier {
                     NavigationStack {
                         ActivityView(items: [QuadrantExportFile.text(controller.printableText(items, reminders: store, calendars: calendarStore))])
                             .navigationTitle("Print").navigationBarTitleDisplayMode(.inline)
-                            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { controller.printItems = nil } } }
+                            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { controller.printItems = nil } }
+                            .pixelHidesGlass() }
                     }
                 }
             }
@@ -709,7 +714,9 @@ private struct QuadrantScheduleSheet: View {
             }.navigationTitle("Set Date and Time").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                .pixelHidesGlass()
                 ToolbarItem(placement: .confirmationAction) { Button("Set") { onSet(date); dismiss() }.fontWeight(.semibold) }
+                .pixelHidesGlass()
             }
         }
     }

@@ -10,6 +10,7 @@ struct CalendarEventRow: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.openCourse) private var openCourse
+    @Environment(\.countdownStoreRef) private var countdownStore
 
     let occurrence: EventOccurrence
     /// Day the row is listed under (for "Starts…/Ends…" on multi-day events).
@@ -18,17 +19,63 @@ struct CalendarEventRow: View {
     let onDelete: (EventOccurrence) -> Void
     /// Android "Details" (swipe + menu header): opens the event editor.
     var onDetails: ((EventOccurrence) -> Void)? = nil
-    /// Android tap: opens the event sheet read-only ("Event" + Edit). Without it the row pushes details.
+    /// Read-only subscriptions: opens the event sheet. With it set, a tap on a writable event turns
+    /// the row into Android's inline edit card. Without it the row pushes details.
     var onOpen: ((EventOccurrence) -> Void)? = nil
     @State private var showingTimer = false
 
+    /// Android CalendarEventRow inline card: editable title and notes, an info button and quick actions.
+    @State private var isEditing = false
+    @State private var draftTitle = ""
+    @State private var draftNotes = ""
+    @State private var presentingSheet = false
+    @FocusState private var focus: EditField?
+    @ObservedObject private var coordinator = InlineEditCoordinator.shared
+    @State private var countdownDraft: CountdownDraft?
+    /// Id of the prefilled countdown, kept past dismissal (`countdownDraft` is cleared first).
+    @State private var pendingCountdownId: String?
+
+    private enum EditField: Hashable { case title, notes }
+
+    /// Per row: a repeating or multi-day event is listed under several days.
+    private var inlineKey: String {
+        "event:\(occurrence.event.id):\(occurrence.start.timeIntervalSince1970):\(day?.timeIntervalSince1970 ?? 0)"
+    }
+    /// Live copy, so the card and menus show edits made since the occurrence was built.
+    private var liveEvent: CalendarEvent { calendarStore.event(id: occurrence.event.id) ?? occurrence.event }
+
     var body: some View {
-        let event = occurrence.event
+        Group {
+            if isEditing {
+                editCard
+                    .transition(.scale(scale: 0.94).combined(with: .opacity))
+            } else {
+                displayRow
+                    .transition(.opacity)
+            }
+        }
+        .onChange(of: focus) { _, newFocus in
+            // Android collapses the card when the keyboard goes away (scroll, tap elsewhere).
+            guard isEditing, newFocus == nil else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                if isEditing && focus == nil && !presentingSheet { finishEditing() }
+            }
+        }
+        .onChange(of: coordinator.activeId) { _, active in
+            if isEditing && active != inlineKey { finishEditing() }
+        }
+        .sheet(item: $countdownDraft, onDismiss: linkNewCountdown) { draft in
+            CountdownItemEditor(original: nil, prefill: draft.item)
+        }
+    }
+
+    private var displayRow: some View {
+        let event = liveEvent
         let color = calendarStore.color(for: event)
         let readOnly = calendarStore.isReadOnly(event)
         // Android CalendarEventRow: no leading circle or colour bar; 17pt title, 14pt notes, then a
         // metadata line "● Calendar  9:00 – 10:00  ↻ Weekly  🔔  ⚑".
-        EventRowLink(occurrence: occurrence, onOpen: onOpen) {
+        return EventRowLink(occurrence: occurrence, onTap: tapAction(readOnly: readOnly)) {
             VStack(alignment: .leading, spacing: 3) {
                 // Pixel skin: the title and notes are bitmap text that wraps like normal text (Android CalendarText).
                 CalendarSkinText(event.title.isEmpty ? String(localized: "New Event") : event.title,
@@ -82,6 +129,9 @@ struct CalendarEventRow: View {
                     ContextMenuDeleteButton { onDelete(occurrence) }
                 }
             }
+            if !readOnly {
+                countdownMenu
+            }
             eventTimerMenu
             // Android: a class event's menu adds Course info / Cancel / Move / Make-up.
             if let slot = event.courseSlot {
@@ -107,6 +157,160 @@ struct CalendarEventRow: View {
         .linkedTimerScreen(isPresented: $showingTimer)
     }
 
+    /// Tap: inline card for writable events in sheet-based lists, the read-only sheet for
+    /// subscriptions, and a details push where the list gave no `onOpen`.
+    private func tapAction(readOnly: Bool) -> (() -> Void)? {
+        guard let onOpen else { return nil }
+        if readOnly { return { onOpen(occurrence) } }
+        return { beginEditing() }
+    }
+
+    // MARK: Inline edit card
+
+    private var editCard: some View {
+        let event = liveEvent
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: 8) {
+                TextField("Title", text: $draftTitle)
+                    .font(.system(size: 17))
+                    .focused($focus, equals: .title)
+                    .submitLabel(.done)
+                    .onSubmit { finishEditing() }
+                Button(action: openInfo) {
+                    Image(systemName: "info.circle")
+                        .font(.system(size: 20))
+                        .frame(width: 30, height: 30)
+                }
+                .buttonStyle(.borderless)
+                .tint(.primary)
+                .accessibilityLabel(Text("Show Details"))
+            }
+            .padding(.horizontal, 16)
+
+            VStack(alignment: .leading, spacing: 3) {
+                TextField("Add Note", text: $draftNotes, axis: .vertical)
+                    .font(.system(size: 14))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1...6)
+                    .focused($focus, equals: .notes)
+                    .padding(.top, 2)
+                metadataLine(color: calendarStore.color(for: event))
+                if !event.location.isEmpty {
+                    Label(event.location, systemImage: "location")
+                        .font(.system(size: 14))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 16)
+
+            EventQuickActionBar(
+                event: event,
+                apply: applyChange,
+                openDetails: openInfo,
+                presentingSheet: $presentingSheet
+            )
+        }
+        .padding(.vertical, 10)
+        .background { ListPixelCardBackground(fill: InlineEditCardStyle.background(colorScheme)) }
+    }
+
+    private func beginEditing() {
+        let event = liveEvent
+        draftTitle = event.title
+        draftNotes = event.notes
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) { isEditing = true }
+        coordinator.activeId = inlineKey
+        // Focus the title. With a hardware keyboard iOS keeps the software keyboard hidden on its own.
+        DispatchQueue.main.async { focus = .title }
+    }
+
+    /// Saves the title / notes and closes the card.
+    private func finishEditing() {
+        guard isEditing else { return }
+        applyChange { _ in }
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.9)) { isEditing = false }
+        focus = nil
+        if coordinator.activeId == inlineKey { coordinator.activeId = nil }
+    }
+
+    private func openInfo() {
+        finishEditing()
+        if let onDetails { onDetails(occurrence) } else { onOpen?(occurrence) }
+    }
+
+    /// Writes the typed title / notes plus `change` to the stored event. An emptied title keeps the old one.
+    private func applyChange(_ change: (inout CalendarEvent) -> Void) {
+        guard let stored = calendarStore.event(id: occurrence.event.id) else { return }
+        var updated = stored
+        if isEditing {
+            let title = draftTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !title.isEmpty { updated.title = title }
+            updated.notes = draftNotes.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        change(&updated)
+        if updated != stored { calendarStore.saveEvent(updated) }
+    }
+
+    // MARK: Add to Countdown
+
+    /// Same menu as a reminder's: New Countdown, or Link Countdown with the countdown list.
+    private var countdownMenu: some View {
+        let linked = liveEvent.countdownId.flatMap { id in countdownStore?.item(id: id)?.id }
+        return Menu {
+            Button {
+                let item = prefilledCountdown()
+                pendingCountdownId = item.id
+                countdownDraft = CountdownDraft(item: item)
+            } label: {
+                Label("New Countdown", systemImage: "plus")
+            }
+            Menu {
+                Button { setCountdown(nil) } label: {
+                    if linked == nil { Label("None", systemImage: "checkmark") } else { Text("None") }
+                }
+                ForEach(countdownStore?.items ?? []) { item in
+                    Button { setCountdown(item.id) } label: {
+                        if linked == item.id {
+                            Label(item.reminder.title, systemImage: "checkmark")
+                        } else {
+                            Text(item.reminder.title)
+                        }
+                    }
+                }
+            } label: {
+                Label("Link Countdown", systemImage: "link")
+            }
+        } label: {
+            Label("Add to Countdown", systemImage: "hourglass")
+        }
+    }
+
+    private func setCountdown(_ countdownId: String?) {
+        calendarStore.setCountdown(eventId: occurrence.event.id, countdownId: countdownId)
+    }
+
+    /// Countdown seeded from the event: title, notes and the occurrence's start.
+    private func prefilledCountdown() -> CountdownItem {
+        let e = liveEvent
+        var seed = Reminder(title: e.title)
+        seed.notes = e.notes
+        seed.url = e.url
+        seed.dateEnabled = true
+        seed.timeEnabled = !e.allDay
+        seed.timeZoneId = e.allDay ? TimeZone.current.identifier : (e.timeZoneId ?? TimeZone.current.identifier)
+        seed.dueAt = occurrence.start
+        if let rule = e.repeatRule, rule.isActive { seed.repeatRule = rule }
+        return CountdownItem(reminder: seed)
+    }
+
+    /// Links the event once the prefilled countdown was actually saved.
+    private func linkNewCountdown() {
+        defer { pendingCountdownId = nil }
+        guard let id = pendingCountdownId, countdownStore?.item(id: id) != nil else { return }
+        setCountdown(id)
+    }
+
     private var eventTimerMenu: some View {
         let link = FeatureTimerLinks.event(occurrence, colorArgb: calendarStore.calendar(id: occurrence.event.calendarId)?.colorArgb ?? EventCalendar.personalArgb)
         return Menu {
@@ -130,7 +334,7 @@ struct CalendarEventRow: View {
     }
 
     private func metadataLine(color: Color) -> some View {
-        let event = occurrence.event
+        let event = liveEvent
         let calendarName = calendarStore.calendar(id: event.calendarId)?.name ?? String(localized: "Calendar")
         let timeText: String = {
             if showsDate {
@@ -563,15 +767,15 @@ struct CalendarSearchView: View {
     .environmentObject(TimerStore())
 }
 
-/// Tap target of `CalendarEventRow`: a sheet button when `onOpen` is set, otherwise a details push.
+/// Tap target of `CalendarEventRow`: runs `onTap` when set, otherwise pushes the details page.
 private struct EventRowLink<Label: View>: View {
     let occurrence: EventOccurrence
-    let onOpen: ((EventOccurrence) -> Void)?
+    let onTap: (() -> Void)?
     @ViewBuilder let label: () -> Label
 
     var body: some View {
-        if let onOpen {
-            Button { onOpen(occurrence) } label: { label() }
+        if let onTap {
+            Button(action: onTap) { label() }
                 .buttonStyle(.plain)
         } else {
             NavigationLink(value: CalendarRoute.event(id: occurrence.event.id, occurrenceStart: occurrence.start)) {

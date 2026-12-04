@@ -39,6 +39,7 @@ struct CalendarManagerSheet: View {
             }
             .listStyle(.insetGrouped)
             .navigationTitle("Calendars")
+            .menusPixelPage(title: "Calendars")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(item: $editingId) { id in
                 CalendarEditView(calendarId: id)
@@ -49,9 +50,11 @@ struct CalendarManagerSheet: View {
                         calendarStore.setAllVisible(!allVisible)
                     }
                 }
+                .pixelHidesGlass()
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }.fontWeight(.semibold)
                 }
+                .pixelHidesGlass()
                 ToolbarItem(placement: .bottomBar) {
                     Menu {
                         Button { importingFile = true } label: { Label("Import .ics File", systemImage: "square.and.arrow.down") }
@@ -71,6 +74,7 @@ struct CalendarManagerSheet: View {
                         Text("Import, Export & Add")
                     }
                 }
+                .pixelHidesGlass()
             }
             .fileImporter(isPresented: $importingFile, allowedContentTypes: [CalendarICSInterchange.fileType, .plainText, .data]) { result in
                 switch result {
@@ -279,6 +283,7 @@ struct CalendarEditView: View {
             }
         }
         .navigationTitle("Edit Calendar")
+        .menusPixelPage(title: "Edit Calendar")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             if draft == nil { draft = calendarStore.calendar(id: calendarId) }
@@ -347,6 +352,7 @@ struct CalendarNewView: View {
                 }
             }
             .navigationTitle("Add Calendar")
+            .menusPixelPage(title: "Add Calendar")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -354,6 +360,7 @@ struct CalendarNewView: View {
                         .accessibilityLabel(Text("Close"))
                         .discardChangesPopover(isPresented: $confirmDiscard) { dismiss() }
                 }
+                .pixelHidesGlass()
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
                         calendarStore.addCalendar(name: name, colorArgb: colorArgb, eventAlerts: eventAlerts)
@@ -362,6 +369,7 @@ struct CalendarNewView: View {
                     .fontWeight(.semibold)
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
+                .pixelHidesGlass()
             }
         }
         .interactiveDismissDisabled(hasChanges)
@@ -415,6 +423,7 @@ struct CalendarSubscriptionView: View {
                 }
             }
             .navigationTitle("Add Subscription")
+            .menusPixelPage(title: "Add Subscription")
             .navigationBarTitleDisplayMode(.inline)
             .disabled(checking)
             .toolbar {
@@ -423,6 +432,7 @@ struct CalendarSubscriptionView: View {
                         .accessibilityLabel(Text("Close"))
                         .discardChangesPopover(isPresented: $confirmDiscard) { dismiss() }
                 }
+                .pixelHidesGlass()
                 ToolbarItem(placement: .confirmationAction) {
                     if checking {
                         ProgressView()
@@ -432,6 +442,7 @@ struct CalendarSubscriptionView: View {
                             .disabled(url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
+                .pixelHidesGlass()
             }
         }
         .interactiveDismissDisabled(hasChanges || checking)
@@ -484,11 +495,13 @@ struct CalendarHolidaySheet: View {
             }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Search countries or regions"))
             .navigationTitle("Add Holiday Calendar")
+            .menusPixelPage(title: "Add Holiday Calendar")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                 }
+                .pixelHidesGlass()
             }
         }
     }
@@ -545,6 +558,7 @@ struct CalendarHolidayPreview: View {
             }
         }
         .navigationTitle(country.displayName)
+        .menusPixelPage()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
@@ -560,6 +574,7 @@ struct CalendarHolidayPreview: View {
                 }
                 .fontWeight(.semibold)
             }
+            .pixelHidesGlass()
         }
         .onAppear { if title.isEmpty { title = defaultTitle } }
         .task { await loadPreview() }

@@ -152,6 +152,11 @@ final class CrossScreenDrag: ObservableObject {
     private weak var floatingCard: UIView?
     private var floatingGrab: CGPoint = .zero
     private(set) var didCommitExternally = false
+    /// `begin` runs while the row is still lifting (or when a SwiftUI drag preview is built), before
+    /// any drag session exists. If the press turns into a context menu or the finger lifts early, no
+    /// end callback ever arrives and `active` would stick: Timer kept showing "Drop to Link" and the
+    /// drop bridges kept eating taps. This flag is set once a real session is seen moving.
+    private(set) var sessionLive = false
 
     private init() {}
 
@@ -159,6 +164,18 @@ final class CrossScreenDrag: ObservableObject {
         if active != payload { active = payload }
         activeReorder = reorder
         didCommitExternally = false
+        sessionLive = false
+    }
+
+    /// A drag session has actually begun / is being delivered to a drop target.
+    func noteSessionLive() {
+        if active != nil { sessionLive = true }
+    }
+
+    /// Clears drag state left behind by a press that never became a drag. Called on a real tap.
+    func healIfStale() {
+        guard active != nil, !sessionLive else { return }
+        end()
     }
 
     func attachFloatingCard(_ card: UIView?, grab: CGPoint) {
@@ -234,6 +251,7 @@ final class CrossScreenDrag: ObservableObject {
     private func resetState() {
         stopTracking()
         if active != nil { active = nil }
+        sessionLive = false
         windowPoint = nil
     }
 
@@ -469,7 +487,14 @@ private struct CrossScreenDropBridge: UIViewRepresentable {
             // Only participate in hit-testing during an active cross-screen drag so normal taps,
             // swipes, and context menus pass straight through to the SwiftUI content underneath.
             MainActor.assumeIsolated {
-                guard CrossScreenDrag.shared.active != nil, self.point(inside: point, with: event) else {
+                let drag = CrossScreenDrag.shared
+                guard drag.active != nil, self.point(inside: point, with: event) else {
+                    return nil
+                }
+                // A real finger tap while no drag session is live means the drag state is stale
+                // (press ended without a drag): clear it and let the tap through.
+                if let event, event.type == .touches, !drag.sessionLive {
+                    DispatchQueue.main.async { CrossScreenDrag.shared.healIfStale() }
                     return nil
                 }
                 return self
@@ -488,6 +513,7 @@ private struct CrossScreenDropBridge: UIViewRepresentable {
         }
 
         func dropInteraction(_ interaction: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
+            CrossScreenDrag.shared.noteSessionLive()
             if let payload = CrossScreenDrag.shared.active {
                 return parent.accepts(payload)
             }
@@ -593,10 +619,12 @@ struct CrossScreenRootWindowDropOverlay: UIViewRepresentable {
         }
 
         func dropInteraction(_ interaction: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
-            CrossScreenDrag.shared.active != nil || session.canLoadObjects(ofClass: NSString.self)
+            CrossScreenDrag.shared.noteSessionLive()
+            return CrossScreenDrag.shared.active != nil || session.canLoadObjects(ofClass: NSString.self)
         }
 
         func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal {
+            CrossScreenDrag.shared.noteSessionLive()
             if let window = (attachedView as? UIWindow) ?? attachedView?.window {
                 CrossScreenDrag.shared.updatePoint(session.location(in: window))
             }

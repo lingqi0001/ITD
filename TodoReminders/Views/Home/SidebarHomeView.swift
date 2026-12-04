@@ -66,6 +66,7 @@ struct SidebarHomeView: View {
                     .tint(.primary)
                     .accessibilityLabel("More")
                 }
+                .pixelHidesGlass()
             }
         }
     }

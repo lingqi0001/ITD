@@ -252,6 +252,7 @@ struct CalendarEventEditorView: View {
                 }
             }
             .navigationTitle(isNew ? Text("New Event") : locked ? Text("Event") : Text("Edit Event"))
+            .menusPixelPage()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -264,6 +265,7 @@ struct CalendarEventEditorView: View {
                     .disabled(importingImages)
                     .discardChangesPopover(isPresented: $confirmDiscard) { dismiss() }
                 }
+                .pixelHidesGlass()
                 ToolbarItem(placement: .confirmationAction) {
                     if locked {
                         Button("Edit") {
@@ -277,6 +279,7 @@ struct CalendarEventEditorView: View {
                         .accessibilityLabel(isNew ? Text("Add") : Text("Done"))
                     }
                 }
+                .pixelHidesGlass()
             }
             .calendarDeleteConfirmation($pendingDelete) { dismiss() }
             .onChange(of: draft.start) { oldStart, newStart in
@@ -424,6 +427,7 @@ struct CalendarEventDetailView: View {
             }
         }
         .navigationTitle("Event Details")
+        .menusPixelPage(title: "Event Details")
         .navigationBarTitleDisplayMode(.inline)
         .calendarSheets($sheet)
         .calendarDeleteConfirmation($pendingDelete) { dismiss() }
@@ -538,6 +542,7 @@ struct CalendarEventDetailView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Edit") { sheet = .editEvent(id: event.id) }.tint(.primary)
                 }
+                .pixelHidesGlass()
                 #if compiler(>=6.2)
                 if #available(iOS 26.0, *) {
                     ToolbarSpacer(.fixed, placement: .topBarTrailing)
@@ -557,6 +562,7 @@ struct CalendarEventDetailView: View {
                 .tint(.primary)
                 .accessibilityLabel(Text("Share and Timer"))
             }
+            .pixelHidesGlass()
         }
     }
 }

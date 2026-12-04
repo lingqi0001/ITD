@@ -19,22 +19,24 @@ struct CountdownBadgeView: View {
 struct CountdownRemainingView: View {
     let phrase: CountdownPhrase
     var onPhoto: Bool = false
+    /// Tall rows show the number big, like a card.
+    var large: Bool = false
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 0) {
             Text(phrase.value)
-                .font(.title2.weight(.heavy))
+                .font(large ? .system(size: 44, weight: .heavy) : .title2.weight(.heavy))
                 .foregroundStyle(onPhoto ? Color.white : Color.primary)
                 .shadow(color: onPhoto ? Color.black.opacity(0.45) : Color.clear, radius: 3, x: 0, y: 1)
                 .lineLimit(1)
                 .fixedSize()
             if !phrase.unit.isEmpty {
                 Text(phrase.unit)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: large ? 15 : 12, weight: .semibold))
                     .foregroundStyle(onPhoto ? Color.white.opacity(0.9) : Color.secondary)
                     .lineLimit(1)
                     .fixedSize()
-                    .offset(y: -3)
+                    .offset(y: large ? -6 : -3)
             }
         }
     }
@@ -49,6 +51,9 @@ struct CountdownItemRow: View {
     var height: CGFloat? = nil
 
     static func height(for item: CountdownItem) -> CGFloat { item.hasDescription ? 92 : 68 }
+
+    /// A row made taller than it needs turns into a card: details on top, the number big at the bottom.
+    private var expanded: Bool { (height ?? 0) > Self.height(for: item) + 20 }
 
     @Environment(\.isPixel) private var isPixel
 
@@ -66,48 +71,72 @@ struct CountdownItemRow: View {
 
     private var glassRow: some View {
         let onPhoto = CountdownCoverStore.url(for: item.imagePath) != nil
-        let titleColor = onPhoto ? Color.white : Color.primary
-        let subColor = onPhoto ? Color.white.opacity(0.82) : Color.secondary
-        return HStack(spacing: 0) {
-            CountdownBadgeView(color: item.badgeColor, systemName: item.icon)
-                .padding(.trailing, 12)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(item.title)
-                    .font(.body)
-                    .foregroundStyle(titleColor)
-                    .lineLimit(1)
-                HStack(spacing: 6) {
-                    Text(CountdownFormat.rowDate(for: item, now: now))
-                        .font(.system(size: 14))
-                        .lineLimit(1)
-                    if item.isRepeating {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 11, weight: .semibold))
+        return Group {
+            if expanded {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(alignment: .top, spacing: 0) {
+                        CountdownBadgeView(color: item.badgeColor, systemName: item.icon)
+                            .padding(.trailing, 12)
+                        details(onPhoto: onPhoto)
+                        Spacer(minLength: 0)
                     }
-                    if item.hasEarlyReminder {
-                        Image(systemName: "bell")
-                            .font(.system(size: 11, weight: .semibold))
+                    Spacer(minLength: 0)
+                    HStack {
+                        Spacer(minLength: 0)
+                        CountdownRemainingView(phrase: CountdownFormat.rowPhrase(for: item, now: now), onPhoto: onPhoto, large: true)
                     }
                 }
-                .foregroundStyle(subColor)
-                if item.hasDescription {
-                    Text(item.descriptionText)
-                        .font(.system(size: 13))
-                        .foregroundStyle(onPhoto ? Color.white.opacity(0.7) : Color.secondary.opacity(0.8))
-                        .lineLimit(1)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+            } else {
+                HStack(spacing: 0) {
+                    CountdownBadgeView(color: item.badgeColor, systemName: item.icon)
+                        .padding(.trailing, 12)
+                    details(onPhoto: onPhoto)
+                    Spacer(minLength: 8)
+                    CountdownRemainingView(phrase: CountdownFormat.rowPhrase(for: item, now: now), onPhoto: onPhoto)
                 }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
             }
-            // Separators start under the title, like Android (row inset 16 + badge 32 + gap 12).
-            .alignmentGuide(.listRowSeparatorLeading) { d in d[.leading] }
-            Spacer(minLength: 8)
-            CountdownRemainingView(phrase: CountdownFormat.rowPhrase(for: item, now: now), onPhoto: onPhoto)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: height ?? Self.height(for: item))
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+
+    private func details(onPhoto: Bool) -> some View {
+        let titleColor = onPhoto ? Color.white : Color.primary
+        let subColor = onPhoto ? Color.white.opacity(0.82) : Color.secondary
+        return VStack(alignment: .leading, spacing: 1) {
+            Text(item.title)
+                .font(.body)
+                .foregroundStyle(titleColor)
+                .lineLimit(1)
+            HStack(spacing: 6) {
+                Text(CountdownFormat.rowDate(for: item, now: now))
+                    .font(.system(size: 14))
+                    .lineLimit(1)
+                if item.isRepeating {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 11, weight: .semibold))
+                }
+                if item.hasEarlyReminder {
+                    Image(systemName: "bell")
+                        .font(.system(size: 11, weight: .semibold))
+                }
+            }
+            .foregroundStyle(subColor)
+            if item.hasDescription {
+                Text(item.descriptionText)
+                    .font(.system(size: 13))
+                    .foregroundStyle(onPhoto ? Color.white.opacity(0.7) : Color.secondary.opacity(0.8))
+                    .lineLimit(1)
+            }
+        }
+        // Separators start under the title, like Android (row inset 16 + badge 32 + gap 12).
+        .alignmentGuide(.listRowSeparatorLeading) { d in d[.leading] }
     }
 }
 
@@ -116,16 +145,14 @@ struct CountdownRowBackground: View {
     let item: CountdownItem
     let ended: Bool
 
-    @Environment(\.isPixel) private var isPixel
-
     var body: some View {
-        let cover = isPixel ? CountdownPixelCover.image(for: item.imagePath) : CountdownCoverStore.image(for: item.imagePath, maxPixel: 500)
+        let cover = CountdownCoverStore.image(for: item.imagePath, maxPixel: 500)
         if let cover {
             Color.clear
                 .overlay {
                     Image(uiImage: cover)
                         .resizable()
-                        .interpolation(isPixel ? .none : .high)
+                        .interpolation(.high)
                         .scaledToFill()
                         .opacity(ended ? 0.7 : 1)
                 }

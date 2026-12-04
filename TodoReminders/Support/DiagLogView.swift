@@ -55,6 +55,7 @@ struct DiagLogView: View {
                 }
                 .accessibilityLabel(Text("Clear"))
             }
+            .pixelHidesGlass()
         }
     }
 }

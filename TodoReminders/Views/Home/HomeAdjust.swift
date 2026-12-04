@@ -245,8 +245,20 @@ final class HomeAdjustModel: ObservableObject {
 
 /// Corner control on an adjusting card: native Liquid Glass on iOS 26, a material circle before.
 struct HomeCornerGlass: ViewModifier {
+    @Environment(\.isPixel) private var isPixel
+
     @ViewBuilder
     func body(content: Content) -> some View {
+        if isPixel {
+            // The pixel panel ignores touches; keep the whole circle tappable like the glass was.
+            content.pixelPanel(.raised).contentShape(Circle())
+        } else {
+            glass(content)
+        }
+    }
+
+    @ViewBuilder
+    private func glass(_ content: Content) -> some View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             content.glassEffect(.regular.interactive(), in: Circle())
@@ -261,8 +273,20 @@ struct HomeCornerGlass: ViewModifier {
 
 /// Capsule button in the "Hidden" tray: native glass on iOS 26, material before.
 struct HomeTrayGlass: ViewModifier {
+    @Environment(\.isPixel) private var isPixel
+
     @ViewBuilder
     func body(content: Content) -> some View {
+        if isPixel {
+            // The pixel panel ignores touches; keep the whole capsule tappable like the glass was.
+            content.pixelPanel(.raised).contentShape(Capsule())
+        } else {
+            glass(content)
+        }
+    }
+
+    @ViewBuilder
+    private func glass(_ content: Content) -> some View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             content.glassEffect(.regular.interactive(), in: Capsule())
@@ -325,9 +349,19 @@ enum HomeHaptics {
 /// iOS 26, a prominent bordered circle before.
 struct HomeDoneButtonStyle: ViewModifier {
     static let blue = Color(argb: 0xFF0A84FF)
+    @Environment(\.isPixel) private var isPixel
 
     @ViewBuilder
     func body(content: Content) -> some View {
+        if isPixel {
+            content.buttonStyle(PixelButtonStyle(tone: .accent))
+        } else {
+            glass(content)
+        }
+    }
+
+    @ViewBuilder
+    private func glass(_ content: Content) -> some View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             content.buttonStyle(.glassProminent).tint(Self.blue)

@@ -68,6 +68,7 @@ struct CalendarDayView: View {
                 }
                 .accessibilityLabel(Text("New Event"))
             }
+            .pixelHidesGlass()
             ToolbarItemGroup(placement: .bottomBar) {
                 Button {
                     withAnimation(.snappy) { day = CalendarDateMath.addDays(-1, to: day) }
@@ -89,6 +90,7 @@ struct CalendarDayView: View {
                 Spacer()
                 Color.clear.frame(width: 44, height: 1)
             }
+            .pixelHidesGlass()
         }
         }
         .calendarSheets($sheet)

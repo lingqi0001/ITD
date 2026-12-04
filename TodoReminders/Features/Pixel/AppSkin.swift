@@ -59,6 +59,13 @@ final class AppSkinController {
 
     @ObservationIgnored private let defaults: UserDefaults
 
+    /// The controller the app root runs on (set by `pixelSkinRoot`), for code that cannot read the
+    /// environment, such as toolbar content.
+    fileprivate(set) static var live: AppSkinController?
+
+    /// True while the Pixel skin is active (observable through `live`).
+    static var isPixelNow: Bool { live?.current == .pixel }
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         if let stored = defaults.string(forKey: Keys.skin), let skin = AppSkin(stored: stored) {
@@ -159,7 +166,8 @@ private struct PixelSkinRootModifier: ViewModifier {
     @State private var showWelcome = false
 
     func body(content: Content) -> some View {
-        content
+        if AppSkinController.live !== controller { AppSkinController.live = controller }
+        return content
             .environment(\.appSkin, controller.current)
             .environment(\.appSkinController, controller)
             .environment(\.pixelPalette, TimerPalettes.palette(id: paletteId.isEmpty ? nil : paletteId))

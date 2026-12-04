@@ -363,6 +363,7 @@ struct CourseEditView: View {
             }
         }
         .navigationTitle(existing == nil ? "New Course" : "Edit Course")
+        .menusPixelPage()
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(hasChanges)
         .interactiveDismissDisabled(hasChanges)
@@ -373,12 +374,14 @@ struct CourseEditView: View {
                         .accessibilityLabel(Text("Cancel"))
                         .discardChangesPopover(isPresented: $confirmDiscard) { dismiss() }
                 }
+                .pixelHidesGlass()
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button { save() } label: { Image(systemName: "checkmark") }
                     .accessibilityLabel(Text("Save"))
                     .disabled(!canSave)
             }
+            .pixelHidesGlass()
         }
         .alert("Delete this course?", isPresented: $confirmDelete) {
             Button("Cancel", role: .cancel) {}

@@ -286,6 +286,18 @@ final class CalendarStore: ObservableObject {
         saveEvent(e)
     }
 
+    /// Links the event to a countdown project, or unlinks it with `nil` (Android "Add to Countdown").
+    func setCountdown(eventId: String, countdownId: String?) {
+        guard var e = event(id: eventId), e.countdownId != countdownId else { return }
+        e.countdownId = countdownId
+        saveEvent(e)
+    }
+
+    /// Events linked to a countdown, by start date.
+    func linkedEvents(countdownId: String) -> [CalendarEvent] {
+        events.filter { $0.countdownId == countdownId }.sorted { $0.startAt < $1.startAt }
+    }
+
     // MARK: - File interchange
 
     /// Imports a local .ics file into writable calendars, updating stable UIDs on re-import.

@@ -178,6 +178,7 @@ final class ListRowReorder: NSObject, ObservableObject, UIDragInteractionDelegat
     }
 
     func dragInteraction(_ interaction: UIDragInteraction, sessionWillBegin session: UIDragSession) {
+        if CrossScreenDrag.shared.activeReorder === self { CrossScreenDrag.shared.noteSessionLive() }
         source = pendingSource
         if liveIndentOverlay, let window = scrollView?.window, let card = floatingOverlay {
             window.addSubview(card)

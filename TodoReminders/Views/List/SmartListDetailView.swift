@@ -155,6 +155,7 @@ struct SmartListDetailView: View {
                     .tint(.primary)
                 }
             }
+            .pixelHidesGlass()
             if selecting {
                 ToolbarItemGroup(placement: .bottomBar) {
                     Button("Select All") { selectedIds = Set(groups.flatMap(\.refs).map(\.id)) }
@@ -183,6 +184,7 @@ struct SmartListDetailView: View {
                     Button(role: .destructive) { confirmDeleteSelected = true } label: { Label("Delete", systemImage: "trash") }
                         .disabled(selectedIds.isEmpty)
                 }
+                .pixelHidesGlass()
             }
         }
         .chromeAddAction(.reminders, id: "smart-\(kind.rawValue)", enabled: kind != .completed && !selecting, tint: kind.tint) {

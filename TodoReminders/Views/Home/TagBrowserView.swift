@@ -69,10 +69,12 @@ struct TagBrowserView: View {
                 if tags.isEmpty { ContentUnavailableView("No Tags", systemImage: "number", description: Text("Tags added to reminders appear here.")) }
             }
             .navigationTitle("Tags")
+            .menusPixelPage(title: "Tags")
             .searchable(text: $query, prompt: Text("Search Tags"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                .pixelHidesGlass()
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button { showCompleted.toggle() } label: { Label(showCompleted ? "Hide Completed" : "Show Completed", systemImage: "checkmark.circle") }
@@ -84,6 +86,7 @@ struct TagBrowserView: View {
                     } label: { Image(systemName: "ellipsis") }
                     .tint(.primary)
                 }
+                .pixelHidesGlass()
             }
             .onAppear {
                 if !selectionInitialized { if let initialTag { selectedTags.insert(initialTag) }; selectionInitialized = true }
@@ -151,9 +154,11 @@ struct TagRemindersView: View {
             .scrollContentBackground(.hidden)
             .background(ListPixelPageBackground())
             .navigationTitle("#" + tag)
+            .menusPixelPage()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                .pixelHidesGlass()
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button { showCompleted.toggle() } label: {
@@ -171,6 +176,7 @@ struct TagRemindersView: View {
                     } label: { Image(systemName: "ellipsis") }
                     .tint(.primary)
                 }
+                .pixelHidesGlass()
             }
             .sheet(isPresented: Binding(get: { editingReminder != nil }, set: { if !$0 { editingReminder = nil } })) {
                 if let id = editingReminder { ReminderEditorView(mode: .edit(reminderId: id)) }

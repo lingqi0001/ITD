@@ -66,7 +66,7 @@ struct AppSettingsSheet: View {
     @AppStorage("navigation.countdown") private var showCountdown = true
     @AppStorage("navigation.quadrant") private var showQuadrant = true
     @AppStorage("navigation.timer") private var showTimer = true
-    @AppStorage("navigation.courses") private var showCourses = false
+    @AppStorage("navigation.courses") private var showCourses = true
     @AppStorage("startup.tab") private var startupTab = "reminders"
     @AppStorage("startup.calendarMode") private var startupCalendarMode = "month"
     @AppStorage("startup.timerMode") private var startupTimerMode = "countdown"
@@ -91,10 +91,11 @@ struct AppSettingsSheet: View {
                         Text("English").tag("en")
                         Text("Simplified Chinese").tag("zh")
                     }
+                    .onChange(of: appLanguage) { _, value in AppLanguage.apply(value) }
                 } header: {
                     Text("Language")
                 } footer: {
-                    Text("Changes apply immediately to system-localized controls.")
+                    Text("Some text switches language after the app restarts.")
                 }
                 Section {
                     Toggle("Reminders", isOn: navigationToggle($showReminders))
@@ -113,7 +114,7 @@ struct AppSettingsSheet: View {
                     if sidebarMode || sizeClass == .regular {
                         Picker("Default List", selection: $sidebarRoute) {
                             ForEach(SmartListKind.defaultOrder) { kind in
-                                Text(LocalizedStringKey(kind.englishTitle)).tag("smart:\(kind.rawValue)")
+                                Text(kind.title).tag("smart:\(kind.rawValue)")
                             }
                             ForEach(store.lists.filter { !$0.isGroup }) { list in
                                 Text(list.name).tag("list:\(list.id)")

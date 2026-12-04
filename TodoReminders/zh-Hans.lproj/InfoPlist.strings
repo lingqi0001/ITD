@@ -1,0 +1,4 @@
+"NSCameraUsageDescription" = "拍摄照片并附加到提醒事项。";
+"NSContactsUsageDescription" = "从通讯录导入联系人的生日。";
+"NSLocalNetworkUsageDescription" = "Todo 会使用本地网络与附近的其他设备同步，并连接你选择的日历订阅和同步服务器。";
+"NSLocationWhenInUseUsageDescription" = "在你到达或离开某个地点时触发基于位置的提醒。";

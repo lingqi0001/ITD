@@ -64,10 +64,12 @@ struct SmartListFiltersView: View {
                     .accessibilityLabel("Close")
                     .discardChangesPopover(isPresented: $showDiscard) { dismiss() }
                 }
+                .pixelHidesGlass()
                 ToolbarItem(placement: .confirmationAction) {
                     Button { onSave(draft); dismiss() } label: { Image(systemName: "checkmark") }
                         .accessibilityLabel("Done")
                 }
+                .pixelHidesGlass()
             }
             .interactiveDismissDisabled(hasChanges)
             .alert("New Tag", isPresented: $showAddTag) {

@@ -168,6 +168,9 @@ struct CalendarEvent: Codable, Identifiable, Equatable, Hashable {
     var course: CalendarJSONValue? = nil
     /// Epoch days (local date of an occurrence's start) on which a repeating event does not occur.
     var skipDates: Set<Int64> = []
+    /// Countdown project this event is linked to (Android CalendarEvent.countdownId). A countdown that
+    /// no longer exists counts as no link, so recovering a deleted countdown restores it.
+    var countdownId: String? = nil
 
     init(
         id: String = UUID().uuidString,
@@ -241,6 +244,8 @@ struct CalendarEvent: Codable, Identifiable, Equatable, Hashable {
         createdAt = val(.createdAt, Date())
         course = opt(.course) as CalendarJSONValue?
         skipDates = Set(val(.skipDates, [Int64]()))
+        let cd: String? = opt(.countdownId) as String?
+        countdownId = (cd?.isEmpty ?? true) ? nil : cd
     }
 
     func encode(to encoder: Encoder) throws {
@@ -270,13 +275,14 @@ struct CalendarEvent: Codable, Identifiable, Equatable, Hashable {
         try c.encode(createdAt, forKey: .createdAt)
         if let course, course != .null { try c.encode(course, forKey: .course) }
         if !skipDates.isEmpty { try c.encode(skipDates.sorted(), forKey: .skipDates) }
+        if let countdownId, !countdownId.isEmpty { try c.encode(countdownId, forKey: .countdownId) }
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, calendarId, title, notes, url, startAt, endAt, allDay, timeZoneId, repeatRule
         case alertMinutes, extraAlertMinutes, flagged, travelTimeMinutes
         case locationEnabled, locationPreset, locationName, locationTrigger
-        case whenMessagingEnabled, messagingContactName, imageUris, externalUid, createdAt, course, skipDates
+        case whenMessagingEnabled, messagingContactName, imageUris, externalUid, createdAt, course, skipDates, countdownId
     }
 }
 

@@ -88,6 +88,7 @@ struct CountdownItemDetailView: View {
         }
         .calendarSheets($sourceSheet)
         .linkedTimerScreen(isPresented: $showingTimer)
+        .toolbar(.hidden, for: .tabBar)
         .restoreTabBarOnInteractivePop(clearing: "countdown-preview")
         .task {
             while !Task.isCancelled {
@@ -99,7 +100,7 @@ struct CountdownItemDetailView: View {
 
     private func content(_ item: CountdownItem) -> some View {
         let cover = CountdownCoverStore.image(for: item.imagePath, maxPixel: 1400)
-        let pageDark = cover != nil || CountdownPalette.pageIsDark(item.resolvedArgb)
+        let pageDark = cover != nil || item.isTransparent || CountdownPalette.pageIsDark(item.resolvedArgb)
         return CountdownDetailCard(item: item, now: now, cover: cover)
             .measurePreviewCard($cardSize)
             .padding(.horizontal, 16)
@@ -108,7 +109,7 @@ struct CountdownItemDetailView: View {
             .liftedCardEntrance()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background {
-                CountdownDetailBackdrop(argb: item.resolvedArgb, cover: cover)
+                CountdownDetailBackdrop(argb: item.resolvedArgb, cover: cover, transparent: item.isTransparent)
                     .ignoresSafeArea()
             }
         .navigationBarTitleDisplayMode(.inline)
@@ -123,12 +124,14 @@ struct CountdownItemDetailView: View {
                 }
                 .tint(.primary)
             }
+            .pixelHidesGlass()
             // Works from the Countdown tab and from a home widget (pushed on the Reminders stack); on the
             // home grid already, HomeView ignores the duplicate.
             ToolbarItem(placement: .topBarTrailing) {
                 CountdownAddToHomeButton(itemId: item.id, eventId: homeWidgetEventId)
                     .tint(.primary)
             }
+            .pixelHidesGlass()
             #if compiler(>=6.2)
             if #available(iOS 26.0, *) {
                 ToolbarSpacer(.fixed, placement: .topBarTrailing)
@@ -137,6 +140,7 @@ struct CountdownItemDetailView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Details", action: showDetails).tint(.primary)
             }
+            .pixelHidesGlass()
         }
     }
 }
@@ -201,7 +205,8 @@ struct CountdownDetailCard: View {
     var body: some View {
         let argb = item.resolvedArgb
         let gradient = CountdownPalette.gradient(for: argb)
-        let lightCard = cover == nil && CountdownPalette.isLight(argb)
+        let transparent = item.isTransparent
+        let lightCard = cover == nil && !transparent && CountdownPalette.isLight(argb)
         let textColor = lightCard ? Color(argb: 0xFF0B0F14) : Color.white
         let subText = textColor.opacity(0.78)
         let phrase = CountdownFormat.detailPhrase(for: item, now: now)
@@ -210,17 +215,26 @@ struct CountdownDetailCard: View {
 
         ZStack(alignment: .bottom) {
             if let cover {
-                CountdownPhotoCardBackground(image: cover, tint: gradient[2])
+                CountdownPhotoCardBackground(image: cover, tint: transparent ? nil : gradient[2])
             } else {
-                LinearGradient(
-                    stops: [
-                        .init(color: gradient[0], location: 0),
-                        .init(color: gradient[1], location: 0.55),
-                        .init(color: gradient[2], location: 1),
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
+                if transparent {
+                    // Plain layers rather than a Material so the shared image (ImageRenderer) matches.
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.16), Color.white.opacity(0.07)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                } else {
+                    LinearGradient(
+                        stops: [
+                            .init(color: gradient[0], location: 0),
+                            .init(color: gradient[1], location: 0.55),
+                            .init(color: gradient[2], location: 1),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                }
                 ZStack {
                     Circle()
                         .fill(RadialGradient(colors: [Color.white.opacity(0.28), Color.clear], center: .center, startRadius: 0, endRadius: 130))
@@ -286,7 +300,9 @@ struct CountdownDetailCard: View {
                     stops: [
                         .init(color: Color.white.opacity(0.10), location: 0),
                         .init(color: Color.white.opacity(0.06), location: 0.55),
-                        .init(color: CountdownPalette.mix(gradient[0], Color.white, 0.55).opacity(0.75), location: 1),
+                        .init(color: transparent
+                              ? Color.white.opacity(0.30)
+                              : CountdownPalette.mix(gradient[0], Color.white, 0.55).opacity(0.75), location: 1),
                     ],
                     startPoint: .top,
                     endPoint: .bottom
@@ -294,18 +310,21 @@ struct CountdownDetailCard: View {
                 lineWidth: 1.2
             )
         }
-        .shadow(color: (cover?.dominantCoverColor ?? gradient[0]).opacity(0.75), radius: 30)
+        .shadow(color: cover?.dominantCoverColor?.opacity(0.75)
+                ?? (transparent ? Color.black.opacity(0.35) : gradient[0].opacity(0.75)), radius: 30)
         .accessibilityElement(children: .combine)
     }
 }
 
 /// Full-bleed photo whose bottom third melts into a blurred, color-tinted band for the text.
+/// A nil tint (the "Transparent" color) keeps only the blur and a light neutral scrim.
 struct CountdownPhotoCardBackground: View {
     let image: UIImage
-    let tint: Color
+    let tint: Color?
 
     var body: some View {
-        let warm = CountdownPalette.mix(tint, Color(argb: 0xFF2A1408), 0.45)
+        let warm = tint.map { CountdownPalette.mix($0, Color(argb: 0xFF2A1408), 0.45) }
+            ?? Color.black.opacity(0.38)
         ZStack {
             Color.clear
                 .overlay { Image(uiImage: image).resizable().scaledToFill() }
@@ -337,13 +356,20 @@ struct CountdownPhotoCardBackground: View {
 struct CountdownDetailBackdrop: View {
     let argb: UInt32
     let cover: UIImage?
+    var transparent: Bool = false
 
     var body: some View {
         let g = CountdownPalette.gradient(for: argb)
         let hasPhoto = cover != nil
         ZStack {
             CountdownPalette.detailBackdrop
-            if let cover {
+            if transparent && cover == nil {
+                // No color: only a faint white glow on the dark page.
+                GeometryReader { geo in
+                    RadialGradient(colors: [Color.white.opacity(0.10), Color.clear], center: UnitPoint(x: 0.3, y: 0.2),
+                                   startRadius: 0, endRadius: geo.size.width * 1.1)
+                }
+            } else if let cover {
                 Color.clear
                     .overlay {
                         Image(uiImage: cover)
@@ -388,6 +414,7 @@ struct CountdownInfoSheet: View {
     @EnvironmentObject private var store: CountdownStore
     @EnvironmentObject private var reminderStore: ReminderStore
     @EnvironmentObject private var timerStore: TimerStore
+    @EnvironmentObject private var calendarStore: CalendarStore
     @Environment(\.dismiss) private var dismiss
     @State private var editing = false
     @State private var showingReminderLink = false
@@ -440,6 +467,7 @@ struct CountdownInfoSheet: View {
                 }
 
                 linkedSection
+                linkedEventsSection
                 timingSection
                 timeRecordsSection
             }
@@ -453,6 +481,7 @@ struct CountdownInfoSheet: View {
                         Label("Close", systemImage: "xmark")
                     }
                 }
+                .pixelHidesGlass()
                 ToolbarItemGroup(placement: .primaryAction) {
                     Button {
                         showingReminderLink = true
@@ -462,6 +491,7 @@ struct CountdownInfoSheet: View {
                     .tint(.primary)
                     Button("Edit") { editing = true }.tint(.primary)
                 }
+                .pixelHidesGlass()
             }
         }
         .sheet(isPresented: $showingReminderLink) {
@@ -626,6 +656,60 @@ struct CountdownInfoSheet: View {
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
+    }
+
+    /// Calendar events linked through an event's "Add to Countdown" menu.
+    @ViewBuilder
+    private var linkedEventsSection: some View {
+        let events = calendarStore.linkedEvents(countdownId: item.id)
+        if !events.isEmpty {
+            ForEach(events) { event in
+                Section {
+                    Button {
+                        reminderSheet = .viewEvent(id: event.id)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "calendar")
+                                .font(.title3)
+                                .foregroundStyle(calendarStore.color(for: event))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(event.title.isEmpty ? String(localized: "New Event") : event.title)
+                                    .foregroundStyle(Color.primary)
+                                Text(EventLabels.timeRange(EventRecurrence.occurrence(of: event, startingAt: nil), on: nil))
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                Text(event.startAt.formatted(date: .abbreviated, time: .omitted))
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .padding(.vertical, 2)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button(role: .destructive) {
+                            calendarStore.setCountdown(eventId: event.id, countdownId: nil)
+                        } label: {
+                            Label("Unlink", systemImage: "link.slash")
+                        }
+                    }
+                    Button {
+                        calendarStore.setCountdown(eventId: event.id, countdownId: nil)
+                    } label: {
+                        Label("Unlink", systemImage: "link.slash")
+                    }
+                } header: {
+                    if event.id == events.first?.id {
+                        Text("Events")
+                    }
+                }
+            }
+        }
     }
 
     private func unlink(_ reminderId: String) {

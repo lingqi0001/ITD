@@ -3,7 +3,7 @@ import UIKit
 /// First-launch starter content (Android DemoSeed / HomeLayoutDefaults):
 ///  - countdowns: "2027" on the fireworks photo, the finished gaokao as a past record, and "First met" on the
 ///    masks photo, dated the first-open day;
-///  - two "Try Timer" calendar events on the first-open day: one all-day, one hour from the first-open minute;
+///  - two calendar events on the first-open day: an all-day "Plan this week", and a one-hour "Try Timer" from the first-open minute;
 ///  - a 35-minute interval: 5 warm-up + (25 work + 5 rest) x1 (last rest skipped) + 5 cool-down;
 ///  - the default home layout below.
 /// Each part is written once, so deleting it sticks. The quadrant view starts empty for the user to fill in.
@@ -111,7 +111,7 @@ enum DemoSeed {
         let start = cal.startOfDay(for: firstOpen)
         let end = cal.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86_400)
         let minute = cal.dateInterval(of: .minute, for: firstOpen)?.start ?? firstOpen
-        store.saveEvent(CalendarEvent(id: "demo-event-first-day", title: title, startAt: start, endAt: end, allDay: true))
+        store.saveEvent(CalendarEvent(id: "demo-event-first-day", title: zh ? "规划这一周" : "Plan this week", startAt: start, endAt: end, allDay: true))
         store.saveEvent(CalendarEvent(id: "demo-event-first-open", title: title, startAt: minute, endAt: minute.addingTimeInterval(3600)))
     }
 

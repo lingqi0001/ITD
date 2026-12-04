@@ -36,12 +36,14 @@ struct CourseDetailView: View {
             }
         }
         .navigationTitle(book.course(courseId)?.displayName ?? "")
+        .menusPixelPage()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if book.course(courseId) != nil {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Edit") { path.append(.edit(courseId: courseId)) }.tint(.primary)
                 }
+                .pixelHidesGlass()
             }
         }
         .linkedTimerScreen(isPresented: $showingTimer)
@@ -349,12 +351,14 @@ struct CourseLinkPickerView: View {
         }
         .modifier(CourseLinkSearch(enabled: kind != .lists, query: $query))
         .navigationTitle(kind.title)
+        .menusPixelPage()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button { save() } label: { Image(systemName: "checkmark") }
                     .accessibilityLabel(Text("Done"))
             }
+            .pixelHidesGlass()
         }
         .onAppear {
             guard !loaded, let course = courseStore.book.course(courseId) else { return }

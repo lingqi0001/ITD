@@ -86,6 +86,7 @@ struct ReminderQuickActionBar: View {
                             Button { showTags = false } label: { Image(systemName: "xmark") }
                                 .accessibilityLabel("Close")
                         }
+                        .pixelHidesGlass()
                         ToolbarItem(placement: .confirmationAction) {
                             Button {
                                 let tags = tagDraft.map { TagsEditorView.clean($0) }.filter { !$0.isEmpty }
@@ -94,6 +95,7 @@ struct ReminderQuickActionBar: View {
                             } label: { Image(systemName: "checkmark") }
                                 .accessibilityLabel("Done")
                         }
+                        .pixelHidesGlass()
                     }
             }
         }

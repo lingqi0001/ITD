@@ -17,6 +17,19 @@ extension View {
         }
     }
 
+    /// Same as above with an explicit shape, for a row inside a grouped card whose corners depend on
+    /// where it sits in the group.
+    @ViewBuilder
+    func zoomSource<ID: Hashable, S: Shape>(id: ID, in namespace: Namespace.ID, shape: S) -> some View {
+        if #available(iOS 18.0, *) {
+            self.matchedTransitionSource(id: id, in: namespace) { source in
+                source.clipShape(shape)
+            }
+        } else {
+            self
+        }
+    }
+
     /// Makes a pushed page zoom out of the row registered with the same id.
     @ViewBuilder
     func zoomDestination<ID: Hashable>(id: ID, in namespace: Namespace.ID) -> some View {

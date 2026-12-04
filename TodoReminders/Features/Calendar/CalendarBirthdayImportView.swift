@@ -124,11 +124,13 @@ struct CalendarBirthdayImportView: View {
                 }
             }
             .navigationTitle("Import Birthdays")
+            .menusPixelPage(title: "Import Birthdays")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                 }
+                .pixelHidesGlass()
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Import") {
                         countdownStore.importContactBirthdays(candidates.filter { selectedIds.contains($0.id) })
@@ -137,6 +139,7 @@ struct CalendarBirthdayImportView: View {
                     .fontWeight(.semibold)
                     .disabled(selectedIds.isEmpty || loading)
                 }
+                .pixelHidesGlass()
             }
         }
         .task { await load() }

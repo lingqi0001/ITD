@@ -416,6 +416,8 @@ func homeWidgetTitle(_ id: String, data: HomeWidgetData) -> String {
 struct HomeWidgetSurface<Content: View>: View {
     let argb: UInt32
     var cover: UIImage? = nil
+    /// Countdown "Transparent" color: a light neutral glass instead of the colored gradient.
+    var transparent: Bool = false
     @ViewBuilder let content: () -> Content
     @Environment(\.isPixel) private var isPixel
 
@@ -434,6 +436,12 @@ struct HomeWidgetSurface<Content: View>: View {
                             startPoint: .top, endPoint: .bottom
                         )
                     }
+                } else if transparent {
+                    ZStack {
+                        Rectangle().fill(.ultraThinMaterial)
+                        Color.black.opacity(0.18)
+                    }
+                    .environment(\.colorScheme, .dark)
                 } else {
                     HomeCardGradient(colors: palette.colors, centerX: palette.centerX)
                 }
@@ -490,12 +498,14 @@ struct HomeWidgetDestination: View {
         switch route {
         case .countdown(let countdownRoute):
             CountdownItemDetailView(route: countdownRoute)
+                .chromeSuppressed(.reminders, "countdown-preview", true)
         case .interval(let id):
             IntervalDetailView(
                 sequenceId: id,
                 onEdit: { intervalEdit = IntervalEditorRequest(sequence: $0, isNew: false) },
                 originTab: .reminders
             )
+                .chromeSuppressed(.reminders, "interval-preview", true)
                 .sheet(item: $intervalEdit) { req in
                     IntervalEditorView(
                         original: req.sequence, isNew: req.isNew,

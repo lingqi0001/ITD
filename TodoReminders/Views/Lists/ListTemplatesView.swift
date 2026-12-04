@@ -29,7 +29,9 @@ struct ListTemplatesView: View {
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .topBarLeading) { Button("Done") { dismiss() } }
+                        .pixelHidesGlass()
                         ToolbarItem(placement: .topBarTrailing) { EditButton().disabled(store.templates.isEmpty) }
+                        .pixelHidesGlass()
                     }
             }
         }
@@ -229,10 +231,12 @@ private struct TemplateEditorView: View {
                         .accessibilityLabel(Text("Close"))
                         .discardChangesPopover(isPresented: $showDiscard) { dismiss() }
                 }
+                .pixelHidesGlass()
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { store.updateTemplate(draft); dismiss() }
                         .disabled(draft.snapshot.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
+                .pixelHidesGlass()
             }
             .interactiveDismissDisabled(draft != original)
             .alert("Name List", isPresented: $showCreate) {
@@ -288,10 +292,12 @@ private struct TemplateReminderEditor: View {
                         .accessibilityLabel(Text("Close"))
                         .discardChangesPopover(isPresented: $showDiscard) { dismiss() }
                 }
+                .pixelHidesGlass()
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { reminder = draft; dismiss() }
                         .disabled(draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
+                .pixelHidesGlass()
             }
             .interactiveDismissDisabled(draft != reminder)
         }

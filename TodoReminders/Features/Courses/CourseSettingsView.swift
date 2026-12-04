@@ -143,6 +143,7 @@ struct CourseSettingsView: View {
             }
         }
         .navigationTitle("Timetable Settings")
+        .menusPixelPage(title: "Timetable Settings")
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -293,6 +294,7 @@ struct CourseAddHolidayView: View {
             }
         }
         .navigationTitle("Add holiday")
+        .menusPixelPage(title: "Add holiday")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
@@ -300,6 +302,7 @@ struct CourseAddHolidayView: View {
                     .accessibilityLabel(Text("Save"))
                     .disabled(term == nil || (fromCalendar && chosen.isEmpty))
             }
+            .pixelHidesGlass()
         }
         .onAppear {
             guard !loaded, let term else { return }
@@ -448,6 +451,7 @@ struct CourseIcsImportView: View {
             }
         }
         .navigationTitle("Import from ICS")
+        .menusPixelPage(title: "Import from ICS")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
@@ -455,6 +459,7 @@ struct CourseIcsImportView: View {
                     .accessibilityLabel(Text("Import"))
                     .disabled(chosen.isEmpty)
             }
+            .pixelHidesGlass()
         }
     }
 

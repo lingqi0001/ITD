@@ -96,8 +96,6 @@ private struct CountdownWidgetNumber: View {
     let base: CGFloat
     var unitSize: CGFloat = 12
 
-    @Environment(\.isPixel) private var isPixel
-
     var body: some View {
         let fs = CountdownWidgetText.numberSize(phrase.value, base: base)
         ViewThatFits(in: .horizontal) {
@@ -111,15 +109,10 @@ private struct CountdownWidgetNumber: View {
 
     private func row(_ fs: CGFloat) -> some View {
         HStack(alignment: .lastTextBaseline, spacing: 3) {
-            if isPixel && !phrase.value.isEmpty && phrase.value.allSatisfy({ $0.isASCII && $0.isNumber }) {
-                PixelDigits(phrase.value, color: .white, cell: max(1.5, fs * 0.1))
-                    .padding(.bottom, 2)
-            } else {
-                Text(phrase.value)
-                    .font(.system(size: fs, weight: .bold))
-                    .lineLimit(1)
-                    .fixedSize()
-            }
+            Text(phrase.value)
+                .font(.system(size: fs, weight: .bold))
+                .lineLimit(1)
+                .fixedSize()
             if !phrase.unit.isEmpty {
                 Text(phrase.unit)
                     .font(.system(size: unitSize, weight: .semibold))
@@ -204,7 +197,7 @@ struct CountdownHomeWidget: View {
 
     var body: some View {
         let cover = CountdownCoverStore.image(for: item.imagePath, maxPixel: large ? 900 : 500)
-        HomeWidgetSurface(argb: item.resolvedArgb, cover: cover) {
+        HomeWidgetSurface(argb: item.resolvedArgb, cover: cover, transparent: item.isTransparent) {
             content
         }
         .accessibilityElement(children: .combine)

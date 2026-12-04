@@ -237,7 +237,8 @@ private struct AccountDiagnosticSheet: View {
             .navigationTitle("Sign-In Diagnostics")
             .menusPixelPage(title: "Sign-In Diagnostics")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            .pixelHidesGlass() }
         }
     }
 }
@@ -337,7 +338,8 @@ struct ListShareSheet: View {
             .navigationTitle("Share List")
             .menusPixelPage(title: "Share List")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            .pixelHidesGlass() }
             .disabled(busy)
             .overlay { if busy { ProgressView() } }
             .task { await load() }
@@ -516,7 +518,8 @@ struct TemplateShareSheet: View {
             .navigationTitle("Share Template")
             .menusPixelPage(title: "Share Template")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            .pixelHidesGlass() }
             .disabled(busy)
             .overlay { if busy { ProgressView() } }
             .onAppear { if let existing { config = existing.config } }

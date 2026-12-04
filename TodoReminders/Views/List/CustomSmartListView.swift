@@ -53,6 +53,7 @@ struct CustomSmartListView: View {
                     } label: { Image(systemName: "ellipsis") }
                     .tint(.primary)
                 }
+                .pixelHidesGlass()
             }
             .tint(list.color)
             .chromeAddAction(.reminders, id: "custom-smart-\(listId)", enabled: !store.reminderLists.isEmpty, tint: list.color) {

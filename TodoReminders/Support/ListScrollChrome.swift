@@ -33,6 +33,7 @@ private struct ListScrollChrome: ViewModifier {
                             .opacity(scrolled ? 1 : 0)
                             .accessibilityHidden(!scrolled)
                     }
+                    .pixelHidesGlass()
                 }
         } else {
             content

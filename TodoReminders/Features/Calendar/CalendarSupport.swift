@@ -61,6 +61,7 @@ struct CalendarSheetHost: ViewModifier {
                                             Label("Close", systemImage: "xmark")
                                         }
                                     }
+                                    .pixelHidesGlass()
                                 }
                         }
                     } else {

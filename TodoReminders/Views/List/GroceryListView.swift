@@ -108,6 +108,7 @@ struct GroceryListView: View {
                 } label: { Image(systemName: "ellipsis") }
                 .tint(.primary)
             }
+            .pixelHidesGlass()
         }
         .tint(list.color)
         .chromeAddAction(.reminders, id: "grocery-\(listId)", tint: list.color) {

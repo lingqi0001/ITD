@@ -34,7 +34,9 @@ struct SmartListSettingsView: View {
             .environment(\.editMode, $editMode)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                .pixelHidesGlass()
                 ToolbarItem(placement: .confirmationAction) { EditButton() }
+                .pixelHidesGlass()
             }
         }
     }

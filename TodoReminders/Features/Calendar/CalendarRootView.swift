@@ -444,23 +444,27 @@ struct CalendarRootView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     pixelToolbarGroup
                 }
+                .pixelHidesGlass()
                 ToolbarItem(placement: .topBarLeading) {
                     CalendarPixelTodayButton(
                         title: mode == .year ? String(localized: "This Year") : String(localized: "Today"),
                         action: goToToday
                     )
                 }
+                .pixelHidesGlass()
             }
             #else
             ToolbarItem(placement: .topBarTrailing) {
                 pixelToolbarGroup
             }
+            .pixelHidesGlass()
             ToolbarItem(placement: .topBarLeading) {
                 CalendarPixelTodayButton(
                     title: mode == .year ? String(localized: "This Year") : String(localized: "Today"),
                     action: goToToday
                 )
             }
+            .pixelHidesGlass()
             #endif
         } else {
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -508,6 +512,7 @@ struct CalendarRootView: View {
                 .tint(.primary)
                 .accessibilityLabel(Text("Search"))
             }
+            .pixelHidesGlass()
             ToolbarItem(placement: .topBarLeading) {
                 Button(action: goToToday) {
                     Text(mode == .year ? LocalizedStringKey("This Year") : LocalizedStringKey("Today"))
@@ -515,6 +520,7 @@ struct CalendarRootView: View {
                         .foregroundStyle(CalendarColors.todayRed)
                 }
             }
+            .pixelHidesGlass()
         }
     }
 

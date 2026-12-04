@@ -275,7 +275,8 @@ struct IntervalDetailView: View {
                 ContentUnavailableView("Activity Deleted", systemImage: "trash")
             }
         }
-        .restoreTabBarOnInteractivePop(originTab)
+        .toolbar(.hidden, for: .tabBar)
+        .restoreTabBarOnInteractivePop(originTab, clearing: "interval-preview")
     }
 
     /// Android IntervalDetailScreen: the same lifted portrait card as a countdown, with the cover photo
@@ -397,12 +398,14 @@ struct IntervalDetailView: View {
                 }
                 .tint(.primary)
             }
+            .pixelHidesGlass()
             ToolbarItem(placement: .topBarTrailing) {
                 PreviewCardShareButton(size: cardSize) { card } label: {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
                 .tint(.primary)
             }
+            .pixelHidesGlass()
             #if compiler(>=6.2)
             if #available(iOS 26.0, *) {
                 ToolbarSpacer(.fixed, placement: .topBarTrailing)
@@ -411,6 +414,7 @@ struct IntervalDetailView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Edit") { onEdit(seq) }.tint(.primary)
             }
+            .pixelHidesGlass()
         }
     }
 }

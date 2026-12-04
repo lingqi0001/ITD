@@ -25,6 +25,8 @@ struct TodoRemindersApp: App {
         let timer = TimerStore()
         let courses = CourseStore()
         DemoSeed.apply(reminders: reminders, countdowns: countdowns, calendars: calendars, timer: timer)
+        AppLanguage.applySaved()
+        StarterContentLocalizer.apply(countdowns: countdowns, calendars: calendars, timer: timer)
         let backup = TodoBackupService(reminders: reminders, calendar: calendars, countdown: countdowns, timer: timer, courses: courses)
         _store = StateObject(wrappedValue: reminders)
         _countdownStore = StateObject(wrappedValue: countdowns)
@@ -177,7 +179,7 @@ struct RootTabView: View {
     @AppStorage("navigation.countdown") private var showCountdown = true
     @AppStorage("navigation.quadrant") private var showQuadrant = true
     @AppStorage("navigation.timer") private var showTimer = true
-    @AppStorage("navigation.courses") private var showCourses = false
+    @AppStorage("navigation.courses") private var showCourses = true
     @AppStorage("startup.tab") private var startupTab = "reminders"
     @AppStorage("startup.timerMode") private var startupTimerMode = "countdown"
     @State private var utility: AppUtility?
@@ -610,7 +612,7 @@ struct RootTabView: View {
         (chrome.tab == .countdown && !chrome.isAtRoot(.countdown)) ||
         isIntervalPreview(chrome.tab) ||
         !(chrome.suppressed[chrome.tab] ?? []).isDisjoint(with: [
-            "timer-fullscreen", "home-search", "calendar-search", "countdown-search", "timer-search", "countdown-preview", "utility-page"
+            "timer-fullscreen", "home-search", "calendar-search", "countdown-search", "timer-search", "countdown-preview", "interval-preview", "utility-page"
         ])
     }
 

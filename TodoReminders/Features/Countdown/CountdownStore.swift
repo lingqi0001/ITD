@@ -66,6 +66,10 @@ final class CountdownStore: ObservableObject {
     /// Calendar events the user chose one by one (e.g. "Add to Reminders Home" → import): always shown as
     /// countdowns, whatever their calendar's filter or the horizon (Android SourceFilter.pinEvent).
     @Published private(set) var pinnedEventIds: Set<String> = []
+    /// Rows pulled out of their section's list: each shows as its own card and splits the list around it.
+    @Published private(set) var detachedIds: Set<String> = []
+    /// Per-row height in points chosen in edit mode (absent = the row's natural height). Per device.
+    @Published private(set) var rowHeights: [String: Int] = [:]
     /// Show hidden rows too (Android "showHidden").
     @Published var showHidden: Bool = false {
         didSet { defaults.set(showHidden, forKey: Keys.showHidden) }
@@ -85,6 +89,8 @@ final class CountdownStore: ObservableObject {
         static let calendarsOff = "countdown.sourceCalendarsOff"
         static let calendarsOn = "countdown.sourceCalendarsOn"
         static let eventsOn = "countdown.sourceEventsOn"
+        static let detached = "countdown.detached"
+        static let rowHeights = "countdown.rowHeights"
     }
 
     /// How far ahead the page looks for dated reminders (Android IMPORT_HORIZON_MILLIS).
@@ -101,6 +107,8 @@ final class CountdownStore: ObservableObject {
         excludedCalendarIds = Set(defaults.stringArray(forKey: Keys.calendarsOff) ?? [])
         includedCalendarIds = Set(defaults.stringArray(forKey: Keys.calendarsOn) ?? [])
         pinnedEventIds = Set(defaults.stringArray(forKey: Keys.eventsOn) ?? [])
+        detachedIds = Set(defaults.stringArray(forKey: Keys.detached) ?? [])
+        rowHeights = (defaults.dictionary(forKey: Keys.rowHeights) ?? [:]).compactMapValues { $0 as? Int }
         showHidden = defaults.bool(forKey: Keys.showHidden)
         load()
         loadDeleted()
@@ -439,8 +447,28 @@ final class CountdownStore: ObservableObject {
         persist()
     }
 
+    func isDetached(_ id: String) -> Bool { detachedIds.contains(id) }
+
+    func setDetached(_ id: String, _ detached: Bool) {
+        guard detachedIds.contains(id) != detached else { return }
+        if detached { detachedIds.insert(id) } else { detachedIds.remove(id) }
+        saveSet(detachedIds, Keys.detached)
+    }
+
+    func rowHeight(_ id: String) -> CGFloat? { rowHeights[id].map { CGFloat($0) } }
+
+    /// nil goes back to the row's natural height.
+    func setRowHeight(_ id: String, _ height: CGFloat?) {
+        let value = height.map { Int($0.rounded()) }
+        guard rowHeights[id] != value else { return }
+        rowHeights[id] = value
+        defaults.set(rowHeights, forKey: Keys.rowHeights)
+    }
+
     /// Reorder a local countdown and adopt the destination row's pinned state in one write.
-    func moveActiveCountdown(_ id: String, beside target: String, after: Bool) {
+    /// `detached`: whether the row lands as its own card (beside a card) or inside a list.
+    func moveActiveCountdown(_ id: String, beside target: String, after: Bool, detached: Bool? = nil) {
+        if let detached { setDetached(id, detached) }
         guard id != target, let source = items.firstIndex(where: { $0.id == id }),
               let destination = items.firstIndex(where: { $0.id == target }) else { return }
         var updated = items
@@ -635,5 +663,19 @@ enum CountdownCoverStore {
         guard let url = url(for: path), url.path.hasPrefix(directory.path) else { return }
         try? FileManager.default.removeItem(at: url)
         cache.removeAllObjects()
+        autoColorCache.removeAll()
+    }
+
+    /// "Automatic" color source: the cover photo's dominant color as opaque ARGB, nil without a photo.
+    /// Cached per path (a small 120 px decode), since rows and widgets ask on every render.
+    private static var autoColorCache: [String: UInt32?] = [:]
+
+    static func autoArgb(for path: String?) -> UInt32? {
+        guard let path, !path.isEmpty else { return nil }
+        if let hit = autoColorCache[path] { return hit }
+        let argb = image(for: path, maxPixel: 120)?.dominantCoverColor
+            .map { CountdownPalette.argb(of: $0) | 0xFF00_0000 }
+        autoColorCache[path] = argb
+        return argb
     }
 }

@@ -2,30 +2,7 @@ import SwiftUI
 import UIKit
 
 // Pixel skin for the Countdown tab (Android CountdownPixel.kt): bevelled section cards, bitmap type,
-// square badges, dotted separators, pixelated cover photos.
-
-/// Nearest-neighbour downscale of a cover photo to a small bitmap (Android pixelateCover).
-enum CountdownPixelCover {
-    private static let cache = NSCache<NSString, UIImage>()
-
-    static func image(for path: String?, longSide: Int = 96) -> UIImage? {
-        guard let path, !path.isEmpty,
-              let full = CountdownCoverStore.image(for: path, maxPixel: 500) else { return nil }
-        let key = "\(path)@\(longSide)" as NSString
-        if let hit = cache.object(forKey: key) { return hit }
-        let scale = CGFloat(longSide) / max(full.size.width * full.scale, full.size.height * full.scale)
-        let w = max(1, Int((full.size.width * full.scale * scale).rounded()))
-        let h = max(1, Int((full.size.height * full.scale * scale).rounded()))
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        format.opaque = true
-        let small = UIGraphicsImageRenderer(size: CGSize(width: w, height: h), format: format).image { _ in
-            full.draw(in: CGRect(x: 0, y: 0, width: w, height: h))
-        }
-        cache.setObject(small, forKey: key)
-        return small
-    }
-}
+// dotted separators. Row content (photo, badge, text) stays smooth; only the card is pixel.
 
 /// Square bevelled badge with a rasterised symbol (Android PixelBadge).
 struct PixelCountdownBadge: View {
@@ -49,7 +26,8 @@ struct PixelCountdownBadge: View {
     }
 }
 
-/// Badge, title, date line and remaining value of one pixel row.
+/// Badge, title, date line and remaining value of one row in a pixel card. Only the card is pixel:
+/// the badge, text and digits stay smooth (ink colours follow the pixel palette).
 struct PixelCountdownRowContent: View {
     let item: CountdownItem
     let now: Date
@@ -60,36 +38,53 @@ struct PixelCountdownRowContent: View {
         let ink = onPhoto ? Color.white : px.ink
         let dim = onPhoto ? Color.white.opacity(0.82) : px.inkDim
         HStack(spacing: 0) {
-            PixelCountdownBadge(color: item.badgeColor, systemName: item.icon)
-            Spacer().frame(width: 10)
-            VStack(alignment: .leading, spacing: 2) {
-                PixelTextFit(item.title, color: ink, rows: 13, cell: 1.5)
+            CountdownBadgeView(color: item.badgeColor, systemName: item.icon)
+                .padding(.trailing, 10)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(item.title)
+                    .font(.body)
+                    .foregroundStyle(ink)
+                    .lineLimit(1)
                 HStack(spacing: 6) {
-                    PixelText(CountdownFormat.rowDate(for: item, now: now), color: dim, rows: 11, cell: 1.5)
-                    if item.isRepeating { PixelSymbol("arrow.clockwise", color: dim, rows: 7, cell: 1.5) }
-                    if item.hasEarlyReminder { PixelSymbol("bell", color: dim, rows: 7, cell: 1.5) }
+                    Text(CountdownFormat.rowDate(for: item, now: now))
+                        .font(.system(size: 14))
+                        .lineLimit(1)
+                    if item.isRepeating {
+                        Image(systemName: "arrow.clockwise").font(.system(size: 11, weight: .semibold))
+                    }
+                    if item.hasEarlyReminder {
+                        Image(systemName: "bell").font(.system(size: 11, weight: .semibold))
+                    }
                 }
+                .foregroundStyle(dim)
                 if item.hasDescription {
-                    PixelTextFit(item.descriptionText, color: dim.opacity(0.8), rows: 11, cell: 1.5)
+                    Text(item.descriptionText)
+                        .font(.system(size: 13))
+                        .foregroundStyle(dim.opacity(0.85))
+                        .lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Spacer().frame(width: 8)
             remaining(ink: ink, dim: dim)
         }
+        .fontDesign(.default)
     }
 
-    @ViewBuilder
     private func remaining(ink: Color, dim: Color) -> some View {
         let phrase = CountdownFormat.rowPhrase(for: item, now: now)
-        VStack(alignment: .trailing, spacing: 4) {
-            if phrase.value.allSatisfy(\.isNumber) {
-                PixelDigits(phrase.value, color: ink, cell: 2.5)
-            } else {
-                PixelText(phrase.value, color: ink, rows: 13, cell: 1.5)
-            }
+        return VStack(alignment: .trailing, spacing: 0) {
+            Text(phrase.value)
+                .font(.title2.weight(.heavy))
+                .foregroundStyle(ink)
+                .shadow(color: onPhoto ? Color.black.opacity(0.45) : Color.clear, radius: 3, x: 0, y: 1)
+                .lineLimit(1)
             if !phrase.unit.isEmpty {
-                PixelText(phrase.unit, color: dim, rows: 10, cell: 1.5)
+                Text(phrase.unit)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(dim)
+                    .lineLimit(1)
+                    .offset(y: -3)
             }
         }
         .fixedSize()
@@ -104,7 +99,7 @@ private struct PixelRowPressStyle: ButtonStyle {
     }
 }
 
-/// One countdown row on the pixel grid (pressed tint, pixelated photo).
+/// One countdown row inside a pixel card (pressed tint; photo and text stay smooth).
 struct PixelCountdownRow: View {
     let item: CountdownItem
     let now: Date
@@ -115,7 +110,7 @@ struct PixelCountdownRow: View {
     let action: () -> Void
 
     var body: some View {
-        let cover = CountdownPixelCover.image(for: item.imagePath)
+        let cover = CountdownCoverStore.image(for: item.imagePath, maxPixel: 500)
         VStack(spacing: 0) {
             if showTopRule { PixelDottedRule().padding(.horizontal, 12) }
             Button(action: action) {
@@ -132,8 +127,6 @@ struct PixelCountdownRow: View {
                         .overlay {
                             Image(uiImage: cover)
                                 .resizable()
-                                .interpolation(.none)
-                                .antialiased(false)
                                 .scaledToFill()
                                 .opacity(ended ? 0.7 : 1)
                         }

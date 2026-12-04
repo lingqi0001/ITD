@@ -554,6 +554,7 @@ private struct SidebarToggleModifier: ViewModifier {
                     } label: { Image(systemName: "sidebar.left") }
                         .accessibilityLabel("Show Sidebar")
                 }
+                .pixelHidesGlass()
             }
         }
     }

@@ -11,7 +11,7 @@ enum SmartListKind: String, CaseIterable, Identifiable, Hashable {
     var title: String {
         switch self {
         case .today: String(localized: "Today")
-        case .scheduled: String(localized: "Scheduled")
+        case .scheduled: String(localized: "SmartList.Upcoming", defaultValue: "Upcoming")
         case .all: String(localized: "All")
         case .flagged: String(localized: "Starred")
         case .urgent: String(localized: "Urgent")
@@ -22,7 +22,7 @@ enum SmartListKind: String, CaseIterable, Identifiable, Hashable {
     var englishTitle: String {
         switch self {
         case .today: "Today"
-        case .scheduled: "Scheduled"
+        case .scheduled: "Upcoming"
         case .all: "All"
         case .flagged: "Starred"
         case .urgent: "Urgent"

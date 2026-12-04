@@ -65,11 +65,13 @@ struct TimerSkinSheet: View {
             .timerPixelSurface()
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("Skin")
+            .menusPixelPage(title: "Skin")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
+                .pixelHidesGlass()
             }
         }
         .presentationDetents([.medium, .large])

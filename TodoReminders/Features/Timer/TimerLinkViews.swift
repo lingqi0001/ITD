@@ -86,6 +86,8 @@ private struct TimerLinkHeaderContent: View {
         .padding(.bottom, 10)
         .animation(.easeInOut(duration: 0.2), value: current?.key)
         .animation(.snappy(duration: 0.22), value: crossDrag.active?.id)
+        // Arriving on Timer with drag state left over from a press that never became a drag.
+        .onAppear { crossDrag.healIfStale() }
         .task(id: current?.key) { await autoDismiss(current) }
         .sheet(item: $picker) { request in
             TimerLinkPickerSheet(mode: mode, current: request.target, adding: request.adding)
@@ -95,7 +97,9 @@ private struct TimerLinkHeaderContent: View {
             NavigationStack {
                 TimerLinkDetailView(link: link)
                     .navigationTitle("Logged Time").navigationBarTitleDisplayMode(.inline)
-                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { logLink = nil } } }
+                    .menusPixelPage()
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { logLink = nil } }
+                    .pixelHidesGlass() }
             }
         }
         .confirmationDialog("Choose Link to Change", isPresented: Binding(
@@ -681,17 +685,20 @@ struct TimerLinkPickerSheet: View {
             .timerPixelSurface()
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Search items"))
             .navigationTitle(title)
+            .menusPixelPage()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: { Image(systemName: "xmark") }
                         .accessibilityLabel("Close")
                 }
+                .pixelHidesGlass()
                 if allowsMultiple {
                     ToolbarItem(placement: .confirmationAction) {
                         Button { onSelect?(selected); dismiss() } label: { Image(systemName: "checkmark") }
                             .accessibilityLabel("Done")
                     }
+                    .pixelHidesGlass()
                 }
             }
         }

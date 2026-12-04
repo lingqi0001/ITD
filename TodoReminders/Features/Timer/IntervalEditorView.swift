@@ -157,6 +157,7 @@ struct IntervalEditorView: View {
             .animation(.spring(response: 0.3, dampingFraction: 0.86), value: intervalReorder.landing)
             .animation(.default, value: draft.stages)
             .navigationTitle(isNew ? LocalizedStringKey("New Interval Timer") : LocalizedStringKey("Interval Timer"))
+            .menusPixelPage()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -168,6 +169,7 @@ struct IntervalEditorView: View {
                     .accessibilityLabel(Text("Close"))
                     .discardChangesPopover(isPresented: $confirmDiscard) { dismiss() }
                 }
+                .pixelHidesGlass()
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         var seq = draft
@@ -179,6 +181,7 @@ struct IntervalEditorView: View {
                     .fontWeight(.semibold)
                     .disabled(!canSave)
                 }
+                .pixelHidesGlass()
             }
             .confirmationDialog("Delete Activity?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete", role: .destructive) {

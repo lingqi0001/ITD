@@ -275,6 +275,7 @@ struct RecentlyDeletedView: View {
                 .disabled(allSelectableIds.isEmpty)
                 .accessibilityLabel(allSelected ? "Deselect All" : "Select All")
             }
+            .pixelHidesGlass()
             ToolbarItem(placement: .confirmationAction) {
                 Button {
                     finishSelection()
@@ -284,6 +285,7 @@ struct RecentlyDeletedView: View {
                 .tint(Color(argb: 0xFF0A84FF))
                 .accessibilityLabel("Done")
             }
+            .pixelHidesGlass()
         } else if !searchPresented && trimmedQuery.isEmpty {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Menu {
@@ -322,6 +324,7 @@ struct RecentlyDeletedView: View {
                 .tint(.primary)
                 .accessibilityLabel("Search")
             }
+            .pixelHidesGlass()
         }
     }
 
@@ -677,6 +680,7 @@ struct RecentlyDeletedView: View {
                     }
                     .accessibilityLabel("Cancel")
                 }
+                .pixelHidesGlass()
                 ToolbarItem(placement: .confirmationAction) {
                     Button {
                         let ids = moveIds
@@ -693,6 +697,7 @@ struct RecentlyDeletedView: View {
                     .disabled(moveTargetListId.isEmpty)
                     .accessibilityLabel("Done")
                 }
+                .pixelHidesGlass()
             }
         }
         .presentationDetents([.medium, .large])

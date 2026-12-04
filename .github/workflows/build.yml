@@ -7,15 +7,15 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
 
-      - name: Select Xcode
+      - name: Select Xcode 27.1
         run: |
-          ls /Applications | grep Xcode || true
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          sudo xcode-select -s /Applications/Xcode_27.1.app/Contents/Developer
           xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
 
       - name: Build for iOS Simulator
         run: |
@@ -45,15 +45,18 @@ jobs:
 
   ipa:
     # Unsigned device build, packaged as .ipa for re-signing with Sideloadly / AltStore.
-    runs-on: macos-15
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
         with:
           # Full history, so each file's time can be set to its last commit (see below).
           fetch-depth: 0
 
-      - name: Select Xcode
-        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+      - name: Select Xcode 27.1
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.1.app/Contents/Developer
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
 
       # Incremental build cache. A fresh checkout stamps every file "now", which makes Xcode rebuild everything
       # even with cached build products; setting each file's time to its last commit keeps unchanged files
@@ -71,9 +74,9 @@ jobs:
           path: |
             build
             ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex
-          key: ipa-release-${{ runner.os }}-${{ github.sha }}
+          key: ipa-release-xcode-27.1-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
           restore-keys: |
-            ipa-release-${{ runner.os }}-
+            ipa-release-xcode-27.1-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Build for iPhone (unsigned)
         run: |

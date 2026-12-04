@@ -111,12 +111,14 @@ struct CountdownReminderLinkView: View {
             }
             .listStyle(.insetGrouped)
             .navigationTitle("Link Reminder")
+            .menusPixelPage(title: "Link Reminder")
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $query, prompt: Text("Search reminders"))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { dismiss() }
                 }
+                .pixelHidesGlass()
             }
         }
         .overlay {

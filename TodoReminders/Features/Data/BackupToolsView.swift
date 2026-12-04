@@ -56,7 +56,8 @@ struct BackupToolsView: View {
             .navigationTitle("Backup & Restore")
             .menusPixelPage(title: "Backup & Restore")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            .pixelHidesGlass() }
             .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json]) { result in
                 switch result {
                 case .success(let url):
@@ -89,7 +90,7 @@ struct BackupToolsView: View {
                 Text("Replace removes current reminder, calendar, countdown and timer data. A rollback snapshot is retained if the write fails.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
-            ForEach(plan.warnings, id: \.self) { Text($0).font(.footnote).foregroundStyle(.orange) }
+            ForEach(plan.warnings, id: \.self) { Text(LocalizedStringKey($0)).font(.footnote).foregroundStyle(.orange) }
             Button("Apply Import", role: .destructive) {
                 do { try service.commit(plan, expectedRevision: expectedRevision); self.plan = nil; envelope = nil }
                 catch { errorText = error.localizedDescription }
