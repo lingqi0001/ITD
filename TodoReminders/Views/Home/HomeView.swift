@@ -482,11 +482,7 @@ struct HomeView: View {
                 size: size,
                 previews: list.isSmartList || (size.w < 3 && size.h == 1) ? [] : list.reminders.filter { !$0.completed }.prefix(3).map { HomeCardPreview($0) }
             ) {
-                if list.icon == "list.bullet" {
-                    ChecklistBulletGlyph().frame(width: 24, height: 24).frame(width: 28, height: 28)
-                } else {
-                    Image(systemName: list.icon).font(.system(size: 25, weight: .semibold)).frame(width: 28, height: 28)
-                }
+                ListGlyph(systemName: list.icon, size: 26, fontSize: 25).frame(width: 28, height: 28)
             }
             .background { HomeCardGradient(colors: palette.colors, centerX: palette.centerX) }
             .clipShape(RoundedRectangle(cornerRadius: isPixel ? 0 : 16, style: .continuous))

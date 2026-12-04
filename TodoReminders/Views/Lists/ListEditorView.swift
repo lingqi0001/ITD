@@ -115,7 +115,11 @@ struct ListEditorView: View {
                         Image(systemName: "xmark")
                     }
                     .accessibilityLabel("Close")
-                    .discardChangesPopover(isPresented: $showDiscard) { dismiss() }
+                    .confirmationDialog(isEditing ? Text("Are you sure you want to discard your changes?") : Text("Are you sure you want to discard this new list?"),
+                                        isPresented: $showDiscard, titleVisibility: .visible) {
+                        Button("Discard Changes", role: .destructive) { dismiss() }
+                        Button("Keep Editing", role: .cancel) {}
+                    }
                 }
                 .pixelHidesGlass()
                 ToolbarItem(placement: .confirmationAction) {
@@ -152,8 +156,7 @@ struct ListEditorView: View {
                     .fill(color.gradient)
                     .frame(width: 96, height: 96)
                     .overlay {
-                        Image(systemName: icon)
-                            .font(.system(size: 44, weight: .semibold))
+                        ListGlyph(systemName: icon, size: 46, fontSize: 44)
                             .foregroundStyle(.white)
                             .shadow(color: .black.opacity(0.18), radius: 2, x: 0, y: 1)
                     }
@@ -292,8 +295,7 @@ struct ListEditorView: View {
                             .fill(selected ? color : Color(.secondarySystemFill))
                             .frame(width: 40, height: 40)
                             .overlay {
-                                Image(systemName: symbol)
-                                    .font(.system(size: 18, weight: .semibold))
+                                ListGlyph(systemName: symbol, size: 20, fontSize: 18)
                                     .foregroundStyle(selected ? Color.white : Color(.secondaryLabel))
                             }
                             .padding(2)
