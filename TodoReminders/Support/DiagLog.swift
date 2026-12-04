@@ -70,12 +70,17 @@ final class DiagLog: @unchecked Sendable {
 
     /// One timestamped line (any thread). Ignored outside a session.
     func log(_ message: @autoclosure () -> String) {
+        guard isActive else { return }
+        // Build the text before taking the lock: a message that itself reads the log's state (the watcher's
+        // "last step" / counters) would otherwise wait on the lock it already holds — a deadlock that froze the
+        // app (main thread then waited forever on the next log call).
+        let text = message()
         lock.lock(); defer { lock.unlock() }
         guard Date() < watchUntil, linesThisSession < Self.maxLinesPerSession else { return }
         linesThisSession += 1
         let t = Date().timeIntervalSince(sessionStart)
         let thread = Thread.isMainThread ? "main" : "bg"
-        writeLocked(String(format: "+%8.3fs [%@] ", t, thread) + message() + "\n")
+        writeLocked(String(format: "+%8.3fs [%@] ", t, thread) + text + "\n")
         if linesThisSession == Self.maxLinesPerSession { writeLocked("… line limit reached; only counters from now on\n") }
     }
 
