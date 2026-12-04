@@ -1,6 +1,8 @@
 name: TestFlight
 
-# Signed App Store build, uploaded to TestFlight. Run by hand (Actions → TestFlight → Run workflow).
+# Signed App Store build, uploaded to TestFlight. Started by pushing a tag `testflight-<anything>` from any
+# branch (e.g. `git tag testflight-1.0-b1 && git push origin testflight-1.0-b1`), or by hand once this file is
+# on the default branch (Actions → TestFlight → Run workflow).
 #
 # Signing is fully automatic: Xcode uses the App Store Connect API key to create / fetch the distribution
 # certificate and provisioning profile, so no .p12 or .mobileprovision is stored here.
@@ -14,6 +16,9 @@ name: TestFlight
 #   APP_BUNDLE_ID        Bundle ID of the app record in App Store Connect (default: the project's com.todo.app.ios)
 
 on:
+  push:
+    tags:
+      - "testflight-*"
   workflow_dispatch:
     inputs:
       version:
@@ -58,7 +63,7 @@ jobs:
           KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ISSUER: ${{ secrets.ASC_ISSUER_ID }}
           BUNDLE_ID: ${{ vars.APP_BUNDLE_ID || 'com.todo.app.ios' }}
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ inputs.version || '1.0' }}
           # Build numbers must grow with every upload; the run number does.
           BUILD_NUMBER: ${{ github.run_number }}
         run: |
@@ -113,7 +118,7 @@ jobs:
             -authenticationKeyIssuerID "$ISSUER" \
             | tee export.log | grep -E "error:|Upload succeeded|EXPORT (SUCCEEDED|FAILED)|Progress" || true
           grep -q "EXPORT SUCCEEDED" export.log
-          echo "Uploaded build ${{ github.run_number }} (version ${{ inputs.version }}). It shows in TestFlight after Apple finishes processing (usually 5–30 min)." >> "$GITHUB_STEP_SUMMARY"
+          echo "Uploaded build ${{ github.run_number }} (version ${{ inputs.version || '1.0' }}). It shows in TestFlight after Apple finishes processing (usually 5–30 min)." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Remove API key
         if: always()
