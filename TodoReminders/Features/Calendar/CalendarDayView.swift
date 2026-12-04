@@ -122,26 +122,27 @@ struct CalendarWeekStrip: View {
                 ForEach(week, id: \.self) { date in
                     let isToday = Calendar.current.isDateInToday(date)
                     let isSelected = Calendar.current.isDate(date, inSameDayAs: day)
+                    let dayNumber = String(Calendar.current.component(.day, from: date))
                     Button {
                         withAnimation(.snappy) { day = date }
                     } label: {
                         if isPixel {
                             CalendarPixelDayCanvas(progress: isSelected ? 1 : 0,
-                                                   number: String(Calendar.current.component(.day, from: date)),
+                                                   number: dayNumber,
                                                    isToday: isToday, hasItems: false)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: CalendarMetrics.cellHeight)
                                 .contentShape(Rectangle())
                         } else {
-                        Text(date.formatted(.dateTime.day()))
-                            .font(.system(size: 19, weight: isSelected || isToday ? .semibold : .regular))
-                            .foregroundStyle(isSelected ? Color(uiColor: .systemBackground) : (isToday ? CalendarColors.todayRed : Color.primary))
-                            .frame(width: 36, height: 36)
-                            .background {
-                                if isSelected { Circle().fill(isToday ? CalendarColors.todayRed : Color.primary) }
-                            }
-                            .frame(maxWidth: .infinity)
-                            .contentShape(Rectangle())
+                            Text(verbatim: dayNumber)
+                                .font(.system(size: 19, weight: isSelected || isToday ? .semibold : .regular))
+                                .foregroundStyle(isSelected ? Color(uiColor: .systemBackground) : (isToday ? CalendarColors.todayRed : Color.primary))
+                                .frame(width: 36, height: 36)
+                                .background {
+                                    if isSelected { Circle().fill(isToday ? CalendarColors.todayRed : Color.primary) }
+                                }
+                                .frame(maxWidth: .infinity)
+                                .contentShape(Rectangle())
                         }
                     }
                     .buttonStyle(.plain)

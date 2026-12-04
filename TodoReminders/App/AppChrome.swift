@@ -28,12 +28,36 @@ enum AppTab: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .reminders: "checklist"
-        case .calendar: "calendar"
+        // SF Symbols' dated page ("4.calendar"), like the system Calendar app icon.
+        case .calendar: "\(Calendar.current.component(.day, from: Date())).calendar"
         case .countdown: "clock"
         case .timer: "stopwatch"
         case .quadrant: "square.grid.2x2"
         case .courses: "book"
         }
+    }
+}
+
+/// Publishes when the calendar day changes so tab bars redraw the dated Calendar icon.
+@MainActor
+final class TodayClock: ObservableObject {
+    static let shared = TodayClock()
+    @Published private(set) var day = Calendar.current.component(.day, from: Date())
+    private var observers: [NSObjectProtocol] = []
+
+    private init() {
+        let names: [Notification.Name] = [.NSCalendarDayChanged, UIApplication.significantTimeChangeNotification,
+                                          UIApplication.didBecomeActiveNotification]
+        observers = names.map { name in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { TodayClock.shared.refresh() }
+            }
+        }
+    }
+
+    private func refresh() {
+        let now = Calendar.current.component(.day, from: Date())
+        if now != day { day = now }
     }
 }
 

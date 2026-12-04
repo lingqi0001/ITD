@@ -701,12 +701,13 @@ struct CalendarDayCircleCell: View {
 
     var body: some View {
         let isToday = Calendar.current.isDateInToday(day)
+        let dayNumber = String(Calendar.current.component(.day, from: day))
         Button(action: onTap) {
             ZStack {
                 if isPixel {
                     // Android pixel: notched tiles instead of circles, 5 x 7 digits instead of text.
                     CalendarPixelDayCanvas(progress: isSelected ? 1 : 0,
-                                           number: String(Calendar.current.component(.day, from: day)),
+                                           number: dayNumber,
                                            isToday: isToday, hasItems: hasItems)
                 } else if isToday {
                     Circle()
@@ -725,7 +726,7 @@ struct CalendarDayCircleCell: View {
                         .opacity(isSelected ? 1 : 0)
                 }
                 if !isPixel {
-                    Text(day.formatted(.dateTime.day()))
+                    Text(verbatim: dayNumber)
                         .font(.system(size: 17, weight: isToday ? .bold : (hasItems || isSelected ? .semibold : .regular)))
                         .foregroundStyle(isToday ? Color.white : (hasItems ? CalendarColors.taskBlue : Color.primary))
                 }

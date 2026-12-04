@@ -278,10 +278,7 @@ struct CourseBook: Equatable {
 
 let courseCalendarId = "courses"
 
-let courseColorChoices: [UInt32] = [
-    0xFF007AFF, 0xFF34C759, 0xFFFF9500, 0xFFFF3B30, 0xFFAF52DE,
-    0xFF5856D6, 0xFFFF2D55, 0xFF00C7BE, 0xFFA2845E, 0xFF30B0C7,
-]
+let courseColorChoices: [UInt32] = ListPalette.colors
 
 extension String {
     fileprivate var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }

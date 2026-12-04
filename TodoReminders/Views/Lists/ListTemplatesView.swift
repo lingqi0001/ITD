@@ -95,6 +95,8 @@ struct ListTemplatesView: View {
                         .listRowBackground(Color.clear)
                 }
             }
+            .scrollContentBackground(isPixel ? .hidden : .automatic)
+            .background { if isPixel { px.track.ignoresSafeArea() } }
             .overlay {
                 if store.templates.isEmpty {
                     if isPixel {
@@ -161,16 +163,14 @@ private struct TemplateEditorView: View {
             Form {
                 Section("Template") {
                     TextField("List Name", text: $draft.snapshot.name)
-                    Picker("Color", selection: $draft.snapshot.colorArgb) {
-                        ForEach(ListPalette.colors, id: \.self) { color in
-                            Circle().fill(Color(argb: color)).frame(width: 22, height: 22).tag(color)
-                        }
-                    }
                     Picker("Icon", selection: $draft.snapshot.icon) {
                         ForEach(ListPalette.icons, id: \.self) { icon in
                             Image(systemName: icon).tag(icon)
                         }
                     }
+                }
+                Section("Color") {
+                    UnifiedColorPickerRows(argb: $draft.snapshot.colorArgb)
                 }
                 Section("Sections") {
                     ForEach($draft.snapshot.sections) { $section in

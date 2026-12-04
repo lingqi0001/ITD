@@ -168,6 +168,8 @@ enum HomeRoute: Hashable {
 
 /// The TabView retains the section stacks while compact glass and Pixel skins supply the bar.
 struct RootTabView: View {
+    /// Redraws the dated Calendar tab icon when the day changes.
+    @ObservedObject private var todayClock = TodayClock.shared
     @EnvironmentObject private var store: ReminderStore
     @EnvironmentObject private var timerStore: TimerStore
     @StateObject private var chrome = AppChrome()

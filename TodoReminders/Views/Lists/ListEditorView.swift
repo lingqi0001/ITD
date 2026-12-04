@@ -7,13 +7,14 @@ struct ListEditorView: View {
 
     @EnvironmentObject private var store: ReminderStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.isPixel) private var isPixel
+    @PixelTheme private var px
 
     private enum Tab: Hashable { case newList, templates }
 
     @State private var tab: Tab = .newList
     @State private var name: String = ""
-    /// Android defaults a new list to Blue.
-    @State private var colorArgb: UInt32 = 0xFF007AFF
+    @State private var colorArgb: UInt32 = ListEditorView.standardColor
     @State private var icon: String = ListEditorView.standardIcon
     @State private var listType = "standard"
     @State private var smartFilters = CustomSmartFilters().normalizedForEditing()
@@ -35,6 +36,9 @@ struct ListEditorView: View {
     static let standardIcon = "list.bullet"
     static let groceriesIcon = "carrot.fill"
     static let smartIcon = "line.3.horizontal.decrease.circle.fill"
+    static let standardColor: UInt32 = 0xFFF7A23A
+    static let groceriesColor: UInt32 = 0xFF76BF4E
+    static let smartColor: UInt32 = 0xFF3A8CD6
 
     init(listId: String?, initialType: String = "standard", initialName: String = "",
          initialFilters: CustomSmartFilters? = nil) {
@@ -94,6 +98,8 @@ struct ListEditorView: View {
                         ListTemplatesView(embedded: true) { dismiss() }.tag(Tab.templates)
                     }
                     .tabViewStyle(.page(indexDisplayMode: .never))
+                    .background { if isPixel { px.track.ignoresSafeArea() } }
+                    .ignoresSafeArea(.container, edges: .bottom)
                     .animation(.snappy, value: tab)
                 }
             }
@@ -103,7 +109,7 @@ struct ListEditorView: View {
                     .padding(.horizontal, 20)
                     .padding(.top, 4)
                     .padding(.bottom, 10)
-                    .background(Color(.systemGroupedBackground))
+                    .background(isPixel ? px.track : Color(.systemGroupedBackground))
                 }
             }
             .navigationTitle(isEditing ? Text("List Info") : Text("New List"))
@@ -135,6 +141,7 @@ struct ListEditorView: View {
                 SmartListFiltersView(initial: smartFilters) { smartFilters = $0 }
             }
         }
+        .background { if isPixel { px.track.ignoresSafeArea() } }
     }
 
     private var form: some View {
@@ -144,38 +151,21 @@ struct ListEditorView: View {
             colorSection
             iconSection
         }
+        .scrollContentBackground(isPixel ? .hidden : .automatic)
+        .background { if isPixel { px.track.ignoresSafeArea() } }
+        .scrollDismissesKeyboard(.interactively)
         .animation(.snappy, value: listType)
     }
 
-    // MARK: - Header (preview + name)
+    // MARK: - Header (name)
 
     private var headerSection: some View {
         Section {
-            VStack(spacing: 20) {
-                Circle()
-                    .fill(color.gradient)
-                    .frame(width: 96, height: 96)
-                    .overlay {
-                        ListGlyph(systemName: icon, size: 46, fontSize: 44)
-                            .foregroundStyle(.white)
-                            .shadow(color: .black.opacity(0.18), radius: 2, x: 0, y: 1)
-                    }
-                    .shadow(color: color.opacity(0.45), radius: 10, x: 0, y: 4)
-                    .accessibilityHidden(true)
-
-                TextField("List Name", text: $name)
-                    .font(.title3.weight(.semibold))
-                    .multilineTextAlignment(.center)
-                    .textInputAutocapitalization(.sentences)
-                    .submitLabel(.done)
-                    .focused($nameFocused)
-                    .onSubmit { if !trimmedName.isEmpty { save() } }
-                    .frame(height: 44)
-                    .padding(.horizontal, 16)
-                    .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
+            TextField("List Name", text: $name)
+                .textInputAutocapitalization(.sentences)
+                .submitLabel(.done)
+                .focused($nameFocused)
+                .onSubmit { if !trimmedName.isEmpty { save() } }
         }
     }
 
@@ -187,6 +177,10 @@ struct ListEditorView: View {
             let defaults = [Self.standardIcon, Self.groceriesIcon, Self.smartIcon]
             if defaults.contains(icon) || icon == Self.defaultIcon(for: listType) {
                 icon = Self.defaultIcon(for: next)
+            }
+            let defaultColors = [Self.standardColor, Self.groceriesColor, Self.smartColor]
+            if !isEditing && (defaultColors.contains(colorArgb) || colorArgb == Self.defaultColor(for: listType)) {
+                colorArgb = Self.defaultColor(for: next)
             }
             listType = next
         })
@@ -200,11 +194,11 @@ struct ListEditorView: View {
         }
     }
 
-    private var typeBadgeSymbol: String {
-        switch listType {
-        case "grocery": "carrot.fill"
-        case "smart_list": "line.3.horizontal.decrease"
-        default: "list.bullet"
+    static func defaultColor(for type: String) -> UInt32 {
+        switch type {
+        case "grocery": groceriesColor
+        case "smart_list": smartColor
+        default: standardColor
         }
     }
 
@@ -224,7 +218,14 @@ struct ListEditorView: View {
                 Label {
                     Text("List Type")
                 } icon: {
-                    SettingIcon(systemName: typeBadgeSymbol, color: color)
+                    Circle()
+                        .fill(color)
+                        .frame(width: 29, height: 29)
+                        .overlay {
+                            ListGlyph(systemName: icon, size: 15, fontSize: 14)
+                                .foregroundStyle(.white)
+                        }
+                        .accessibilityHidden(true)
                 }
             }
             .pickerStyle(.menu)
@@ -255,29 +256,9 @@ struct ListEditorView: View {
 
     private var colorSection: some View {
         Section {
-            LazyVGrid(columns: gridColumns, spacing: 12) {
-                ForEach(ListPalette.colors, id: \.self) { argb in
-                    let selected = argb == colorArgb
-                    Button {
-                        colorArgb = argb
-                    } label: {
-                        Circle()
-                            .fill(Color(argb: argb))
-                            .frame(width: 36, height: 36)
-                            .padding(4)
-                            .overlay {
-                                Circle()
-                                    .strokeBorder(Color(.systemGray3), lineWidth: 3)
-                                    .opacity(selected ? 1 : 0)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                }
-            }
-            .padding(.vertical, 6)
+            UnifiedColorPickerRows(argb: $colorArgb)
+        } header: {
+            Text("Color")
         }
     }
 
@@ -332,6 +313,7 @@ struct ListEditorView: View {
         } else {
             name = initialName
             listType = initialType
+            colorArgb = Self.defaultColor(for: initialType)
             icon = Self.defaultIcon(for: initialType)
             if let initialFilters { smartFilters = initialFilters.normalizedForEditing() }
             nameFocused = initialName.isEmpty

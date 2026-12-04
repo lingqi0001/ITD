@@ -300,20 +300,7 @@ struct CourseEditView: View {
                 TextField("Notes", text: $notes, axis: .vertical)
             }
             Section {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        ForEach(courseColorChoices, id: \.self) { c in
-                            Button { color = c } label: {
-                                Circle()
-                                    .fill(Color(argb: c))
-                                    .frame(width: 30, height: 30)
-                                    .overlay(Circle().strokeBorder(Color.primary, lineWidth: c == color ? 3 : 0))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.vertical, 4)
-                }
+                UnifiedColorPickerRows(argb: $color)
             } header: {
                 Text("Colour")
             }

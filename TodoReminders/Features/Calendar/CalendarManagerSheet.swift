@@ -180,47 +180,12 @@ struct CalendarManagerSheet: View {
 
 // MARK: - Color grid
 
-/// Apple Reminders list palette (same as Android newListPalette) plus a custom color well.
+/// Unified 25-palette color picker plus a custom color well.
 struct CalendarColorGrid: View {
     @Binding var argb: UInt32
 
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 6), spacing: 12) {
-            ForEach(ListPalette.colors, id: \.self) { color in
-                Button {
-                    argb = color
-                } label: {
-                    Circle()
-                        .fill(Color(argb: color))
-                        .frame(width: 36, height: 36)
-                        .padding(4)
-                        .overlay {
-                            if argb == color {
-                                Circle().strokeBorder(Color.secondary.opacity(0.5), lineWidth: 3)
-                            }
-                        }
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(argb == color ? .isSelected : [])
-            }
-        }
-        .padding(.vertical, 6)
-        ColorPicker("Custom", selection: customColor, supportsOpacity: false)
-    }
-
-    private var customColor: Binding<Color> {
-        Binding {
-            Color(argb: argb)
-        } set: { color in
-            argb = CalendarColorGrid.argb(of: color)
-        }
-    }
-
-    static func argb(of color: Color) -> UInt32 {
-        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        UIColor(color).getRed(&r, green: &g, blue: &b, alpha: &a)
-        func byte(_ v: CGFloat) -> UInt32 { UInt32(max(0, min(255, (v * 255).rounded()))) }
-        return 0xFF00_0000 | (byte(r) << 16) | (byte(g) << 8) | byte(b)
+        UnifiedColorPickerRows(argb: $argb)
     }
 }
 

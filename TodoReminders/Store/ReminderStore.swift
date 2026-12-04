@@ -105,7 +105,7 @@ final class ReminderStore: ObservableObject {
             if let icon { lists[index].icon = icon }
             resultId = id
         } else if id == nil {
-            var list = ReminderList(name: name, colorArgb: colorArgb ?? 0xFF5856D6,
+            var list = ReminderList(name: name, colorArgb: colorArgb ?? ListEditorView.smartColor,
                                     icon: icon ?? "line.3.horizontal.decrease.circle.fill")
             list.listType = "smart_list"
             list.smartFilters = filters

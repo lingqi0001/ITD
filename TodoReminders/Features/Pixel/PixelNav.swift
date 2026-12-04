@@ -81,6 +81,8 @@ struct PixelNavBar<ID: Hashable>: View {
 /// The app shell's bottom navigation on the pixel skin: up to four tabs plus a "more" cell that expands the rest
 /// (the pixel counterpart of `GlassTabNavigation`).
 struct PixelTabNavigation: View {
+    /// Redraws the dated Calendar tab icon when the day changes.
+    @ObservedObject private var todayClock = TodayClock.shared
     var tabs: [AppTab]
     var selected: AppTab
     @Binding var moreExpanded: Bool

@@ -568,24 +568,7 @@ struct IntervalEditorView: View {
 
     private var colorSection: some View {
         formSection("Color") {
-            formRow {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 6), spacing: 12) {
-                    ForEach(ListPalette.colors, id: \.self) { argb in
-                        let selected = draft.color == argb
-                        Button {
-                            draft.color = selected ? nil : argb
-                        } label: {
-                            Circle()
-                                .fill(Color(argb: argb))
-                                .frame(width: 36, height: 36)
-                                .overlay(Circle().stroke(Color.secondary.opacity(0.45), lineWidth: 3).padding(-5).opacity(selected ? 1 : 0))
-                                .frame(width: 46, height: 46)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.vertical, 6)
-            }
+            UnifiedColorPickerCard(argb: $draft.color, allowsClear: true, fallbackCustomArgb: 0xFF007AFF)
         }
     }
 

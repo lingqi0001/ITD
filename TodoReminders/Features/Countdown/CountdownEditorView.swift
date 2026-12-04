@@ -186,29 +186,7 @@ struct CountdownItemEditor: View {
         Section {
             colorChoiceRow("Automatic", subtitle: "Picks a color from the cover photo", value: nil)
             colorChoiceRow("Transparent", subtitle: "No color, only a light glass effect", value: CountdownPalette.transparentArgb)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 6), spacing: 14) {
-                ForEach(ListPalette.colors, id: \.self) { argb in
-                    let selected = draft.colorArgb == argb
-                    Button {
-                        draft.colorArgb = argb
-                    } label: {
-                        Circle()
-                            .fill(Color(argb: argb))
-                            .frame(width: 32, height: 32)
-                            .padding(4)
-                            .overlay {
-                                if selected {
-                                    Circle().strokeBorder(Color.secondary.opacity(0.6), lineWidth: 3)
-                                }
-                            }
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                }
-            }
-            .padding(.vertical, 6)
-            ColorPicker("Custom", selection: customColor, supportsOpacity: false)
+            UnifiedColorPickerRows(argb: countdownColorBinding, fallbackCustomArgb: ColorPaletteCatalog.argb(of: draft.badgeColor))
         } header: {
             Text("Color")
         }
@@ -237,10 +215,10 @@ struct CountdownItemEditor: View {
         }
     }
 
-    private var customColor: Binding<Color> {
+    private var countdownColorBinding: Binding<UInt32?> {
         Binding(
-            get: { draft.badgeColor },
-            set: { draft.colorArgb = CountdownPalette.argb(of: $0) | 0xFF00_0000 }
+            get: { draft.colorArgb == CountdownPalette.transparentArgb ? nil : draft.colorArgb },
+            set: { draft.colorArgb = $0 }
         )
     }
 

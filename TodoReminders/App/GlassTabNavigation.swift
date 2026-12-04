@@ -25,6 +25,8 @@ struct NativeTabBarLayout: Equatable {
 /// The floating compact bar. Its two rows share one surface; the selection lens only ever
 /// travels along the bottom row (an overflow selection rests on More).
 struct GlassTabNavigation: View {
+    /// Redraws the dated Calendar tab icon when the day changes.
+    @ObservedObject private var todayClock = TodayClock.shared
     let tabs: [AppTab]
     let selected: AppTab
     let tint: [AppTab: Color]
