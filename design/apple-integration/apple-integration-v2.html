@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>苹果集成 · 第二批原型</title>
+<style>
+:root{--bg:#F2F1F6;--card:#fff;--ink:#111;--dim:#8e8e93;--line:#e5e5ea;--accent:#0A84FF;--red:#FF3B30;--orange:#FF9500;--green:#34C759}
+*{box-sizing:border-box}
+body{margin:0;background:#e9e8ee;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink)}
+h1{text-align:center;font-size:22px;margin:28px 0 4px}
+.sub{text-align:center;color:#666;font-size:13px;margin-bottom:8px}
+.page{display:flex;gap:40px;padding:24px;align-items:flex-start;flex-wrap:wrap;justify-content:center}
+.wrap{display:flex;flex-direction:column;align-items:center;gap:14px;width:390px}
+.cap{font-size:13px;color:#333;line-height:1.55;background:#fff;border-radius:12px;padding:10px 14px;width:100%}
+.cap b{display:block;font-size:14px;margin-bottom:2px}
+.phone{width:390px;height:800px;background:var(--bg);border-radius:44px;box-shadow:0 0 0 10px #1c1c1e,0 20px 60px rgba(0,0,0,.25);overflow:hidden;position:relative;flex:none}
+.nav{height:96px;padding:52px 16px 0;display:flex;align-items:center;font-size:17px;position:relative}
+.nav .t{position:absolute;left:0;right:0;text-align:center;font-weight:600;pointer-events:none}
+.nav .l,.nav .r{color:var(--accent);z-index:1}
+.nav .r{margin-left:auto;font-weight:600}
+.pill{background:#fff;border-radius:999px;padding:6px 13px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.scroll{position:absolute;inset:96px 0 0;overflow-y:auto;padding:4px 16px 40px}
+.big{font-size:32px;font-weight:700;margin:2px 4px 12px}
+.hd{font-size:13px;color:var(--dim);text-transform:uppercase;margin:18px 16px 6px}
+.ft{font-size:12.5px;color:var(--dim);margin:6px 16px 0;line-height:1.4}
+.grp{background:var(--card);border-radius:12px;overflow:hidden}
+.row{display:flex;align-items:center;gap:12px;min-height:44px;padding:10px 16px;font-size:16px;position:relative}
+.row+.row::before{content:"";position:absolute;top:0;left:16px;right:0;border-top:.5px solid var(--line)}
+.row.ind+.row.ind::before{left:56px}
+.row .v{margin-left:auto;color:var(--dim);font-size:15px;display:flex;align-items:center;gap:6px}
+.chev::after{content:"›";color:#c4c4c7;font-size:22px;margin-left:4px;line-height:1}
+.ico{width:30px;height:30px;border-radius:7px;display:grid;place-items:center;color:#fff;font-size:15px;flex:none}
+.dot{width:12px;height:12px;border-radius:50%;flex:none}
+.tog{width:51px;height:31px;border-radius:999px;background:var(--green);position:relative;flex:none;margin-left:auto}
+.tog::after{content:"";position:absolute;right:2px;top:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 2px 4px rgba(0,0,0,.2)}
+.tog.off{background:#e9e9eb}.tog.off::after{right:auto;left:2px}
+.badge{background:var(--red);color:#fff;font-size:12px;font-weight:600;border-radius:999px;padding:1px 7px}
+.blue{color:var(--accent)}.red{color:var(--red)}
+.seg{display:flex;background:#e3e3e8;border-radius:9px;padding:2px;margin-left:auto;font-size:13px}
+.seg span{padding:5px 12px;border-radius:7px}.seg .on{background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.12);font-weight:600}
+.status{background:var(--card);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.status .top{display:flex;align-items:center;gap:12px}
+.status .big2{font-size:17px;font-weight:600}
+.status .s{font-size:13px;color:var(--dim)}
+.btn{background:#e8f1ff;color:var(--accent);border-radius:10px;text-align:center;padding:10px;font-weight:600;font-size:15px}
+.warn{background:#fff4e5;color:#a05a00;border-radius:10px;padding:10px 12px;font-size:13.5px;display:flex;gap:8px;align-items:center}
+.warn .chev::after{color:#d29a4e}
+/* home lists */
+.lg{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:14px;flex:none}
+.cnt{margin-left:auto;color:var(--dim)}
+/* reminder rows */
+.rr{display:flex;gap:12px;padding:11px 16px;position:relative;font-size:16px}
+.rr+.rr::before{content:"";position:absolute;top:0;left:50px;right:0;border-top:.5px solid var(--line)}
+.circ{width:22px;height:22px;border-radius:50%;border:1.6px solid #c7c7cc;flex:none;margin-top:1px}
+.rr .m{font-size:13px;color:var(--dim);margin-top:2px}
+.rr.gone .tt{text-decoration:line-through;color:var(--dim)}
+.rr.gone .circ{border-style:dashed}
+.rr.gone .m{color:var(--orange)}
+.lt{font-size:30px;font-weight:700;margin:2px 4px 10px}
+.sec{font-weight:700;font-size:17px;margin:16px 4px 6px}
+/* sheet */
+.dim{position:absolute;inset:0;background:rgba(0,0,0,.28)}
+.sheet{position:absolute;left:8px;right:8px;bottom:10px;display:flex;flex-direction:column;gap:8px}
+.sheet .g{background:rgba(250,250,252,.97);border-radius:14px;overflow:hidden}
+.sheet .h{font-size:13px;color:var(--dim);text-align:center;padding:14px 16px;line-height:1.4}
+.sheet .a{text-align:center;padding:16px;font-size:19px;color:var(--accent);border-top:.5px solid var(--line)}
+.sheet .a.red{color:var(--red)}
+.sheet .c{background:#fff;border-radius:14px;text-align:center;padding:16px;font-size:19px;color:var(--accent);font-weight:600}
+/* toast */
+.toast{position:absolute;left:16px;right:16px;bottom:34px;background:rgba(30,30,32,.92);color:#fff;border-radius:14px;padding:13px 16px;display:flex;align-items:center;font-size:15px}
+.toast b{margin-left:auto;color:#64a9ff}
+/* editor */
+.field{font-size:16px;padding:12px 16px}
+.field.ph{color:#c4c4c7}
+.chip{display:inline-block;background:#eef0f4;border-radius:999px;padding:3px 10px;font-size:13px;margin:2px 4px 2px 0}
+/* conflict */
+.cf{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px 12px}
+.opt{border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;font-size:14px}
+.opt .w{font-size:11.5px;color:var(--dim);margin-bottom:3px}
+.opt.sel{border-color:var(--accent);background:#f0f6ff}
+.fl{font-size:12.5px;color:var(--dim);padding:10px 16px 0}
+</style></head><body>
+<style>
+.ob{position:absolute;inset:0;padding:70px 24px 30px;display:flex;flex-direction:column;gap:14px}
+.ob h2{font-size:27px;margin:0;line-height:1.25}
+.ob .lead{font-size:15px;color:#686b7a;line-height:1.5}
+.dots{display:flex;gap:6px;justify-content:center;margin-top:auto}
+.dots i{width:7px;height:7px;border-radius:50%;background:#d0d0d8}.dots i.on{background:#7463E8;width:18px;border-radius:4px}
+.pick{background:#fff;border-radius:16px;padding:14px;display:flex;gap:12px;align-items:center;border:2px solid transparent}
+.pick.on{border-color:#7463E8}
+.pick .k{font-weight:600;font-size:16px}.pick .d{font-size:13px;color:#686b7a;margin-top:2px}
+.box{width:22px;height:22px;border-radius:6px;border:2px solid #c7c7cc;margin-left:auto;flex:none}
+.box.on{background:#7463E8;border-color:#7463E8;position:relative}
+.box.on::after{content:"✓";color:#fff;position:absolute;inset:0;display:grid;place-items:center;font-size:14px;font-weight:700}
+.cta{background:#7463E8;color:#fff;border-radius:14px;text-align:center;padding:14px;font-weight:600;font-size:16px}
+.ghost{text-align:center;color:#686b7a;font-size:15px;padding:6px}
+.can{background:#fff;border-radius:14px;padding:12px 14px;font-size:14px;line-height:1.7}
+.can b{display:block;font-size:13px;margin-bottom:2px}
+.can .y::before{content:"✓ ";color:#34C759;font-weight:700}
+.can .n::before{content:"✕ ";color:#FF3B30;font-weight:700}
+.note{font-size:12.5px;color:#686b7a;line-height:1.5;background:#f0eefc;border-radius:12px;padding:10px 12px}
+.ro{background:#f2f2f7;border-radius:12px;padding:10px 14px;font-size:14px;color:#555;display:flex;gap:8px;align-items:center}
+.who{display:flex;align-items:center;gap:10px;padding:9px 16px;font-size:15px;position:relative}
+.who+.who::before{content:"";position:absolute;top:0;left:52px;right:0;border-top:.5px solid var(--line)}
+.av{width:28px;height:28px;border-radius:50%;background:#c7c7cc;color:#fff;display:grid;place-items:center;font-size:13px;font-weight:600}
+.st{margin-left:auto;font-size:13px}
+.dim2{color:var(--dim)}
+</style>
+
+<h1>苹果集成 · 第二批页面原型</h1>
+<div class="sub">新用户引导、Apple 日历、编辑器只读与重复范围、关联功能写入 Apple、跨设备同步</div>
+<div class="page">
+
+<!-- O1 -->
+<div class="wrap">
+<div class="phone"><div class="ob" style="background:#F5F5FA">
+  <h2>把 iPhone 上的提醒和日程带进来</h2>
+  <div class="lead">晨序清单可以直接显示你在苹果「提醒事项」和「日历」里的内容，不用重新输入。</div>
+  <div class="pick on"><span class="ico" style="background:#FF9500">☑︎</span><div><div class="k">Apple 提醒事项</div><div class="d">iCloud、Exchange 等账户里的所有列表</div></div><span class="box on"></span></div>
+  <div class="pick on"><span class="ico" style="background:#FF3B30">📅</span><div><div class="k">Apple 日历</div><div class="d">包括订阅、节假日和生日日历</div></div><span class="box on"></span></div>
+  <div class="note">数据只保存在这台 iPhone 上，不会自动上传。之后随时可以在「设置 → Apple 集成」里修改或断开。</div>
+  <div style="margin-top:auto" class="cta">继续</div>
+  <div class="ghost">以后再说</div>
+  <div class="dots"><i></i><i class="on"></i><i></i><i></i></div>
+</div></div>
+<div class="cap"><b>引导 ① 要不要连接</b>选完液态玻璃 / 像素风、点「继续」后出现，是引导的第 2 步。默认两项都勾选；点「以后再说」直接进 App，不再弹出。</div>
+</div>
+
+<!-- O2 -->
+<div class="wrap">
+<div class="phone"><div class="ob" style="background:#F5F5FA;gap:10px">
+  <h2>哪些内容能同步</h2>
+  <div class="can"><b>可以同步，两边改都会更新</b>
+    <div class="y">标题、备注、链接</div>
+    <div class="y">日期、时间、时区、重复规则</div>
+    <div class="y">提醒时间、到达或离开某地提醒</div>
+    <div class="y">优先级、完成状态</div>
+    <div class="y">列表 / 日历的名称和颜色</div>
+    <div class="y">日程的地点、全天、忙碌状态</div>
+  </div>
+  <div class="can"><b>只能查看</b>
+    <div class="y">会议参与者、组织者、回复状态</div>
+    <div class="y">生日、节假日、订阅日历</div>
+  </div>
+  <div class="can"><b>苹果特有，无法导入</b>
+    <div class="n">分区（Sections）</div>
+    <div class="n">子任务与主任务的层级（会变成同级事项）</div>
+    <div class="n">标签、旗标、列表分组、智能列表</div>
+    <div class="n">附件和图片、购物清单分类、列表图标</div>
+    <div class="n">日程附件和行程时间</div>
+  </div>
+  <div class="note">你可以在晨序清单里给苹果事项另外加分区、子任务、标签等，但这些只保存在晨序清单，苹果那边看不到。</div>
+  <div class="cta">我知道了</div>
+  <div class="dots"><i></i><i></i><i class="on"></i><i></i></div>
+</div></div>
+<div class="cap"><b>引导 ② 能导入什么</b>在授权之前说清楚，避免用户导入后发现分区和子任务不见了。只勾了提醒事项时，隐藏日程相关的条目。</div>
+</div>
+
+<!-- O3 -->
+<div class="wrap">
+<div class="phone"><div class="ob" style="background:#F5F5FA">
+  <h2>选择同步方式</h2>
+  <div class="pick"><div><div class="k">只读</div><div class="d">只在晨序清单里查看、关联和计时，不改动苹果的数据</div></div><span class="box"></span></div>
+  <div class="pick on"><div><div class="k">双向同步</div><div class="d">在晨序清单里的修改会写回苹果，两边保持一致</div></div><span class="box on"></span></div>
+  <div class="note">点「连接」后，iOS 会依次请求提醒事项和日历的访问权限，请选择「允许完全访问」。</div>
+  <div style="margin-top:auto" class="cta">连接</div>
+  <div class="dots"><i></i><i></i><i></i><i class="on"></i></div>
+</div></div>
+<div class="cap"><b>引导 ③ 同步方式和授权</b>点「连接」依次弹出系统授权。默认显示全部列表和日历（不在引导里逐个勾选，之后可在设置里关掉）。某一项被拒绝时，不影响另一项。</div>
+</div>
+
+<!-- O4 -->
+<div class="wrap">
+<div class="phone"><div class="ob" style="background:#F5F5FA;align-items:center;text-align:center">
+  <div style="font-size:60px;margin-top:60px">✓</div>
+  <h2>已连接</h2>
+  <div class="lead">提醒事项：5 个列表，共 86 项<br>日历：7 个日历</div>
+  <div class="can" style="text-align:left;width:100%">
+    <div class="y">首页「我的列表」下方是来自 iCloud 的列表</div>
+    <div class="y">日历页里会同时显示苹果日历的日程</div>
+    <div class="y">在苹果那边删除的事项会划线标注，由你决定怎么处理</div>
+  </div>
+  <div class="ghost">日历未获授权 · 可稍后在设置中开启</div>
+  <div style="margin-top:auto;width:100%" class="cta">开始使用</div>
+</div></div>
+<div class="cap"><b>引导 ④ 完成</b>显示读到了多少内容，并告诉用户这些内容在哪里出现。某一项没授权时显示灰色小字，不阻断。</div>
+</div>
+
+<!-- C1 calendar detail -->
+<div class="wrap">
+<div class="phone">
+  <div class="nav"><span class="l pill">‹</span><span class="t">Apple 日历</span></div>
+  <div class="scroll">
+    <div class="status">
+      <div class="top"><span class="ico" style="background:#FF3B30;width:40px;height:40px;border-radius:10px;font-size:20px">📅</span>
+        <div><div class="big2">双向同步中</div><div class="s">最近同步：刚刚 · 已加载 2025年12月 – 2027年12月</div></div></div>
+      <div class="btn">立即同步</div>
+    </div>
+    <div class="hd">Calendar From iCloud</div>
+    <div class="grp">
+      <div class="row"><span class="dot" style="background:#0A84FF"></span>家庭<span class="tog"></span></div>
+      <div class="row"><span class="dot" style="background:#FF9500"></span>工作<span class="tog"></span></div>
+      <div class="row blue">＋ 新建 iCloud 日历</div>
+    </div>
+    <div class="hd">其他</div>
+    <div class="grp">
+      <div class="row"><span class="dot" style="background:#34C759"></span>中国节假日 🔒<span class="tog"></span></div>
+      <div class="row"><span class="dot" style="background:#8e8e93"></span>生日 🔒<span class="tog off"></span></div>
+    </div>
+    <div class="hd">晨序清单内容写入 Apple 日历</div>
+    <div class="grp">
+      <div class="row">课程表<span class="v">工作 ›</span></div>
+      <div class="row">倒数日<span class="v">关闭 ›</span></div>
+      <div class="row">计时记录<span class="v">关闭 ›</span></div>
+    </div>
+    <div class="ft">打开后，这些内容会作为日程写进所选的苹果日历，并随晨序清单里的修改更新。在苹果那边对这些日程的修改不会改回晨序清单。</div>
+    <div class="hd">管理</div>
+    <div class="grp">
+      <div class="row">同步方式<span class="seg"><span>只读</span><span class="on">双向</span></span></div>
+      <div class="row">导入一份本地副本…</div>
+      <div class="row">暂停同步</div>
+      <div class="row red">断开连接</div>
+    </div>
+  </div>
+</div>
+<div class="cap"><b>Apple 日历 · 集成详情页</b>和提醒事项同一模板，其余选项（另外用晨序清单提醒、删除事项处理）同样保留。新增「晨序清单内容写入 Apple 日历」：每项点进去选写入哪个日历或「关闭」，默认都关闭。</div>
+</div>
+
+<!-- C2 event detail readonly -->
+<div class="wrap">
+<div class="phone">
+  <div class="nav"><span class="l pill">✕</span><span class="t">日程详情</span><span class="r pill">编辑</span></div>
+  <div class="scroll">
+    <div class="grp"><div class="field" style="font-weight:600;font-size:18px">产品评审会</div><div class="field dim2" style="border-top:.5px solid var(--line)">12月8日 周一 14:00 – 15:30</div><div class="field dim2" style="border-top:.5px solid var(--line)">📍 3 楼大会议室</div></div>
+    <div class="hd">参与者 · 4</div>
+    <div class="grp">
+      <div class="who"><span class="av" style="background:#5856D6">林</span>林晓（组织者）<span class="st dim2">—</span></div>
+      <div class="who"><span class="av">我</span>我<span class="st" style="color:#34C759">✓ 接受</span></div>
+      <div class="who"><span class="av">王</span>王磊<span class="st" style="color:#FF9500">? 待定</span></div>
+      <div class="who"><span class="av">陈</span>陈雨<span class="st" style="color:#FF3B30">✕ 拒绝</span></div>
+    </div>
+    <div class="ft">参与者只能在原日历应用里修改。</div>
+    <div class="grp" style="margin-top:16px">
+      <div class="row">显示为<span class="v">忙碌 ›</span></div>
+      <div class="row">日历<span class="v"><span class="dot" style="background:#FF9500"></span>工作 ›</span></div>
+      <div class="row">提醒<span class="v">提前 15 分钟、提前 1 天</span></div>
+    </div>
+  </div>
+</div>
+<div class="cap"><b>苹果日程详情</b>新增「参与者」（只读，显示回复状态）和「显示为 忙碌 / 空闲」。已取消的日程标题划线并注明「已取消」。</div>
+</div>
+
+<!-- C3 repeat scope -->
+<div class="wrap">
+<div class="phone">
+  <div class="nav"><span class="l pill">✕</span><span class="t">编辑日程</span><span class="r pill">完成</span></div>
+  <div class="scroll"><div class="grp"><div class="field">晨跑</div></div></div>
+  <div class="dim"></div>
+  <div class="sheet">
+    <div class="g">
+      <div class="h">这是一个重复日程</div>
+      <div class="a">仅此日程</div>
+      <div class="a">此日程及以后</div>
+      <div class="a">整个系列</div>
+    </div>
+    <div class="c">取消</div>
+  </div>
+</div>
+<div class="cap"><b>重复日程的修改范围</b>保存或删除重复的苹果日程时弹出。删除时按钮变红色，文字改为「仅删除此日程 / 删除此日程及以后 / 删除整个系列」。晨序清单本地的重复日程沿用现有逻辑。</div>
+</div>
+
+<!-- R1 readonly reminder editor -->
+<div class="wrap">
+<div class="phone">
+  <div class="nav"><span class="l pill">✕</span><span class="t">详细信息</span><span class="r pill">完成</span></div>
+  <div class="scroll">
+    <div class="ro">🔒 只读 · 这个列表只能查看，标签、子任务等晨序清单内容仍可编辑</div>
+    <div class="grp" style="margin-top:12px;opacity:.5"><div class="field">交季度报表</div><div class="field ph" style="border-top:.5px solid var(--line)">备注</div></div>
+    <div class="hd">日期与时间</div>
+    <div class="grp" style="opacity:.5">
+      <div class="row">开始日期<span class="v">12月4日</span></div>
+      <div class="row">截止日期<span class="v">12月10日 17:00</span></div>
+    </div>
+    <div class="hd">整理</div>
+    <div class="grp">
+      <div class="row">分区<span class="v">Others ›</span></div>
+      <div class="row">标签<span class="v"><span class="chip">#财务</span> ›</span></div>
+      <div class="row">子任务<span class="v">1 ›</span></div>
+    </div>
+  </div>
+</div>
+<div class="cap"><b>只读事项的编辑器</b>顶部灰色提示条。苹果字段变灰不可点；晨序清单自己的字段（分区、标签、子任务、旗标、紧急、图片）照常可改。只读的原因有两种：同步方式选了只读，或者共享者没给编辑权限。</div>
+</div>
+
+<!-- X1 cross device -->
+<div class="wrap">
+<div class="phone">
+  <div class="nav"><span class="l pill">‹</span><span class="t">Apple 提醒事项</span></div>
+  <div class="scroll">
+    <div class="hd">其他设备</div>
+    <div class="grp"><div class="row">同步到我的其他晨序清单设备<span class="tog"></span></div></div>
+    <div class="ft">其他 iPhone 会自动对上同一批事项，不会出现两份。在 Android 或网页上修改苹果事项后，会显示「等待苹果设备同步」，等这台 iPhone 打开晨序清单时再写入苹果。</div>
+  </div>
+  <div class="dim"></div>
+  <div class="sheet">
+    <div class="g">
+      <div class="h"><b style="color:#111;font-size:14px">同步苹果数据到其他设备？</b><br>苹果提醒事项的标题、备注等内容会上传到你的晨序清单账户，用于在 Android、网页和其他 iPhone 上显示。之后关闭开关会停止上传，已上传的内容可以在这里清除。</div>
+      <div class="a">开启同步</div>
+    </div>
+    <div class="c">取消</div>
+  </div>
+</div>
+<div class="cap"><b>跨设备同步开关</b>默认关闭，第一次打开时二次确认。关闭后下方多一行「清除已上传的苹果数据」。负责写回苹果的设备默认是第一台打开开关的 iPhone，可在这里换成本机。</div>
+</div>
+
+</div>
+
+</body></html>

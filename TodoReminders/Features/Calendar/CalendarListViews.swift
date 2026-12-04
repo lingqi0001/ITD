@@ -80,6 +80,12 @@ struct CalendarEventRow: View {
                 // Pixel skin: the title and notes are bitmap text that wraps like normal text (Android CalendarText).
                 CalendarSkinText(event.title.isEmpty ? String(localized: "New Event") : event.title,
                                  color: .primary, size: 17, lines: 2)
+                    .opacity(event.external?.removed == true || event.external?.isCanceled == true ? 0.45 : 1)
+                if event.external?.removed == true {
+                    Text(String(localized: "This event was deleted in \(String(localized: "Apple Calendar"))"))
+                        .font(.system(size: 13))
+                        .foregroundStyle(.orange)
+                }
                 if !event.notes.isEmpty {
                     CalendarSkinText(event.notes, color: .secondary, size: 14, lines: 2)
                 }
@@ -507,14 +513,27 @@ struct CalendarDeleteConfirmation: ViewModifier {
 
     func body(content: Content) -> some View {
         content.confirmationDialog(
-            occurrence?.event.isRepeating == true
+            (occurrence?.event.isRepeating == true || occurrence?.event.external?.isRecurring == true)
                 ? String(localized: "This is a repeating event.")
                 : String(localized: "Are you sure you want to delete this event?"),
             isPresented: Binding(get: { occurrence != nil }, set: { if !$0 { occurrence = nil } }),
             titleVisibility: .visible,
             presenting: occurrence
         ) { occ in
-            if occ.event.isRepeating {
+            if occ.event.external?.isRecurring == true {
+                Button("Delete This Event Only", role: .destructive) {
+                    AppleCalendarSync.shared.delete(eventId: occ.event.id, scope: .thisEvent, in: calendarStore)
+                    onDeleted()
+                }
+                Button("Delete This and Future Events", role: .destructive) {
+                    AppleCalendarSync.shared.delete(eventId: occ.event.id, scope: .futureEvents, in: calendarStore)
+                    onDeleted()
+                }
+                Button("Delete All Events", role: .destructive) {
+                    AppleCalendarSync.shared.delete(eventId: occ.event.id, scope: .series, in: calendarStore)
+                    onDeleted()
+                }
+            } else if occ.event.isRepeating {
                 Button("Delete This Event Only", role: .destructive) {
                     calendarStore.deleteOccurrence(eventId: occ.event.id, occurrenceStart: occ.start)
                     onDeleted()

@@ -535,30 +535,27 @@ struct CountdownListHomeWidget: View {
     }
 }
 
-/// Stacks rows of a minimum height, showing only whole rows. When more rows exist than fit, the shown rows
-/// are spread evenly over the full height so the card never ends in a half row or a ragged gap.
-private struct CountdownListRowsLayout: Layout {
+/// Rows of a minimum height, only as many whole rows as fit (the rest are not built at all, so nothing can
+/// spill out). When more rows exist than fit, the shown rows are spread evenly over the full height.
+private struct CountdownListRows: View {
+    let items: [CountdownItem]
+    let now: Date
     var minRowHeight: CGFloat = 26
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        CGSize(width: proposal.width ?? 160, height: proposal.height ?? minRowHeight)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let fit = max(0, Int(bounds.height / minRowHeight))
-        let count = min(fit, subviews.count)
-        let step = count > 0 && subviews.count >= fit ? bounds.height / CGFloat(count) : minRowHeight
-        for (index, subview) in subviews.enumerated() {
-            if index < count {
-                subview.place(
-                    at: CGPoint(x: bounds.minX, y: bounds.minY + step * CGFloat(index) + step / 2),
-                    anchor: .leading,
-                    proposal: ProposedViewSize(width: max(0, bounds.width), height: minRowHeight)
-                )
-            } else {
-                subview.place(at: bounds.origin, anchor: .topLeading, proposal: .zero)
+    var body: some View {
+        GeometryReader { geo in
+            let fit = max(0, Int(geo.size.height / minRowHeight))
+            let shown = Array(items.prefix(fit))
+            let step = fit > 0 && items.count >= fit ? geo.size.height / CGFloat(fit) : minRowHeight
+            VStack(spacing: 0) {
+                ForEach(shown) { item in
+                    CountdownWidgetListRow(item: item, now: now)
+                        .frame(height: step)
+                }
             }
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
         }
+        .clipped()
     }
 }
 
@@ -637,11 +634,7 @@ private struct CountdownListWidgetContent: View {
             .homeWidgetSlot(active == 3)
 
             // 4: 2×1 / 3×1 — two rows.
-            CountdownListRowsLayout(minRowHeight: 26) {
-                ForEach(Array(upcoming.prefix(2))) { item in
-                    CountdownWidgetListRow(item: item, now: now)
-                }
-            }
+            CountdownListRows(items: Array(upcoming.prefix(2)), now: now)
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .homeWidgetSlot(active == 4)
@@ -689,21 +682,21 @@ private struct CountdownListWidgetContent: View {
     @ViewBuilder private var heroTitle: some View {
         if let first = upcoming.first {
             CountdownWidgetTitle(text: CountdownWidgetText.title(first), size: 15)
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
         }
     }
 
     @ViewBuilder private func heroNumber(base: CGFloat) -> some View {
         if let first = upcoming.first {
             CountdownWidgetNumber(phrase: CountdownWidgetText.phrase(first, now: now), base: base, unitSize: 14)
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
         }
     }
 
     private var restRows: some View {
-        CountdownListRowsLayout(minRowHeight: 26) {
-            ForEach(Array(upcoming.dropFirst().prefix(8))) { item in
-                CountdownWidgetListRow(item: item, now: now)
-            }
-        }
+        CountdownListRows(items: Array(upcoming.dropFirst().prefix(8)), now: now)
     }
 }
 

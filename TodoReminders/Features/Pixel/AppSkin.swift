@@ -177,9 +177,10 @@ private struct PixelSkinRootModifier: ViewModifier {
                 if AppSkinController.shouldShowWelcome() { showWelcome = true }
             }
             .fullScreenCover(isPresented: $showWelcome) {
-                SkinWelcomeView { picked in
+                FirstRunFlow { picked in
                     controller.select(picked)
                     AppSkinController.markWelcomeComplete()
+                } onFinish: {
                     showWelcome = false
                 }
                 .interactiveDismissDisabled()

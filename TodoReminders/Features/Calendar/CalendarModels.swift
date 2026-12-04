@@ -21,6 +21,10 @@ struct EventCalendar: Codable, Identifiable, Equatable, Hashable {
     var subscriptionUrl: String? = nil
     var lastSyncedAt: Date? = nil
     var lastSyncError: String? = nil
+    /// Set for calendars mirrored from Apple Calendar (never backed up or synced elsewhere).
+    var externalSource: ExternalListSource? = nil
+
+    var isExternal: Bool { externalSource != nil }
 
     init(
         id: String = UUID().uuidString,
@@ -69,6 +73,7 @@ struct EventCalendar: Codable, Identifiable, Equatable, Hashable {
         lastSyncedAt = (try? c.decodeIfPresent(Date.self, forKey: .lastSyncedAt)) ?? nil
         let err = (try? c.decodeIfPresent(String.self, forKey: .lastSyncError)) ?? nil
         lastSyncError = (err?.isEmpty ?? true) ? nil : err
+        externalSource = (try? c.decodeIfPresent(ExternalListSource.self, forKey: .externalSource)) ?? nil
     }
 
     func encode(to encoder: Encoder) throws {
@@ -82,10 +87,11 @@ struct EventCalendar: Codable, Identifiable, Equatable, Hashable {
         if isSubscription { try c.encodeIfPresent(subscriptionUrl, forKey: .subscriptionUrl) }
         try c.encodeIfPresent(lastSyncedAt, forKey: .lastSyncedAt)
         if let lastSyncError, !lastSyncError.isEmpty { try c.encode(lastSyncError, forKey: .lastSyncError) }
+        try c.encodeIfPresent(externalSource, forKey: .externalSource)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, colorArgb, eventAlerts, isVisible, subscriptionUrl, lastSyncedAt, lastSyncError
+        case id, name, colorArgb, eventAlerts, isVisible, subscriptionUrl, lastSyncedAt, lastSyncError, externalSource
     }
 }
 
@@ -171,6 +177,8 @@ struct CalendarEvent: Codable, Identifiable, Equatable, Hashable {
     /// Countdown project this event is linked to (Android CalendarEvent.countdownId). A countdown that
     /// no longer exists counts as no link, so recovering a deleted countdown restores it.
     var countdownId: String? = nil
+    /// Link to the Apple Calendar occurrence this event mirrors.
+    var external: ExternalEventLink? = nil
 
     init(
         id: String = UUID().uuidString,
@@ -246,6 +254,7 @@ struct CalendarEvent: Codable, Identifiable, Equatable, Hashable {
         skipDates = Set(val(.skipDates, [Int64]()))
         let cd: String? = opt(.countdownId) as String?
         countdownId = (cd?.isEmpty ?? true) ? nil : cd
+        external = opt(.external) as ExternalEventLink?
     }
 
     func encode(to encoder: Encoder) throws {
@@ -276,13 +285,43 @@ struct CalendarEvent: Codable, Identifiable, Equatable, Hashable {
         if let course, course != .null { try c.encode(course, forKey: .course) }
         if !skipDates.isEmpty { try c.encode(skipDates.sorted(), forKey: .skipDates) }
         if let countdownId, !countdownId.isEmpty { try c.encode(countdownId, forKey: .countdownId) }
+        try c.encodeIfPresent(external, forKey: .external)
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, calendarId, title, notes, url, startAt, endAt, allDay, timeZoneId, repeatRule
         case alertMinutes, extraAlertMinutes, flagged, travelTimeMinutes
         case locationEnabled, locationPreset, locationName, locationTrigger
-        case whenMessagingEnabled, messagingContactName, imageUris, externalUid, createdAt, course, skipDates, countdownId
+        case whenMessagingEnabled, messagingContactName, imageUris, externalUid, createdAt, course, skipDates, countdownId, external
+    }
+}
+
+/// One occurrence of an Apple Calendar event, as mirrored into Chrono. Apple's repeating events
+/// arrive as separate occurrences (repeatRule stays nil) so Apple's exceptions are kept exactly.
+struct ExternalEventLink: Codable, Hashable {
+    /// EKEvent.eventIdentifier (shared by every occurrence of a series).
+    var seriesId: String
+    /// Original start of this occurrence (EKEvent.occurrenceDate).
+    var occurrenceDate: Date
+    var isRecurring: Bool = false
+    var isDetached: Bool = false
+    /// Human-readable repeat summary of the series, for display.
+    var seriesRule: ReminderRepeatRule? = nil
+    /// EKEventAvailability raw value (busy, free, tentative, unavailable).
+    var availability: Int? = nil
+    /// EKEventStatus raw value.
+    var status: Int? = nil
+    var organizer: String? = nil
+    var attendees: [Attendee] = []
+    /// Deleted in Apple Calendar; kept struck through until the user picks what to do.
+    var removed: Bool = false
+
+    struct Attendee: Codable, Hashable {
+        var name: String
+        var email: String? = nil
+        /// EKParticipantStatus raw value.
+        var status: Int = 0
+        var isCurrentUser: Bool = false
     }
 }
 

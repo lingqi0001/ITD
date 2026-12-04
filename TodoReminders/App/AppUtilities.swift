@@ -58,6 +58,7 @@ struct AppUtilityMenuItems: View {
 
 struct AppSettingsSheet: View {
     @EnvironmentObject private var store: ReminderStore
+    @ObservedObject private var cloudRegion = CloudServiceRegion.shared
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.openURL) private var openURL
     @Environment(\.isPixel) private var isPixel
@@ -80,7 +81,16 @@ struct AppSettingsSheet: View {
     var body: some View {
             Form {
                 Section("Account") {
-                    NavigationLink("Sign In and Sync") { AppSyncSheet() }
+                    if cloudRegion.isAvailable {
+                        NavigationLink("Sign In and Sync") { AppSyncSheet() }
+                    } else {
+                        CloudServiceAvailabilityMessage()
+                    }
+                }
+                if !cloudRegion.isAvailable {
+                    Section {
+                        NavigationLink("Local Network Sync") { AppSyncSheet() }
+                    }
                 }
                 AppleIntegrationSettingsSection()
                 Section("Appearance") {

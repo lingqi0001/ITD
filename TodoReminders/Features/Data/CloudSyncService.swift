@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import UIKit
 
 enum CloudSyncMode: String, CaseIterable, Identifiable {
@@ -191,6 +192,8 @@ private extension BackupJSON {
 
 @MainActor
 final class CloudSyncService: ObservableObject {
+    @Published private(set) var availability: CloudServiceAvailability = .checking
+    var isAvailable: Bool { availability == .available }
     @Published private(set) var session: PocketBaseSession?
     @Published private(set) var mode: CloudSyncMode { didSet { UserDefaults.standard.set(mode.storageKey, forKey: "cloud.sync.mode") } }
     @Published private(set) var enabled = false { didSet { UserDefaults.standard.set(enabled, forKey: "cloud.sync.enabled") } }
@@ -205,7 +208,8 @@ final class CloudSyncService: ObservableObject {
     private let backup: TodoBackupService
     private var client: PocketBaseClient?
     /// Authenticated transport shared with list/template sharing.
-    var activeClient: PocketBaseClient? { client }
+    var activeClient: PocketBaseClient? { isAvailable ? client : nil }
+    private var regionObservation: AnyCancellable?
     private var debounce: Task<Void, Never>?
     private var poll: Task<Void, Never>?
     private var syncing = false
@@ -226,8 +230,29 @@ final class CloudSyncService: ObservableObject {
         remoteRecordId = defaults.string(forKey: "cloud.sync.remoteRecordId")
         lastSyncedAt = defaults.object(forKey: "cloud.sync.lastSyncedAt") as? Date
         if let session { client = PocketBaseClient(session) }
-        if enabled, session != nil { startPolling() }
-        if enabled, session == nil { markSessionExpired() }
+        regionObservation = CloudServiceRegion.shared.$availability.sink { [weak self] value in
+            self?.regionDidChange(value)
+        }
+    }
+
+    private func regionDidChange(_ value: CloudServiceAvailability) {
+        availability = value
+        guard isAvailable else {
+            debounce?.cancel(); debounce = nil
+            poll?.cancel(); poll = nil
+            client?.cancelRequests(); client = nil
+            resyncRequested = false
+            endBackgroundTask()
+            status = .idle; errorMessage = nil
+            // Keep local data and the saved session, so a region change never deletes reminders.
+            return
+        }
+        if client == nil, let session { client = PocketBaseClient(session) }
+        guard enabled else { return }
+        if session == nil { markSessionExpired(); return }
+        startPolling()
+        if syncing { resyncRequested = true }
+        else { Task { await syncNow() } }
     }
 
     private static var signInAgainMessage: String {
@@ -253,18 +278,21 @@ final class CloudSyncService: ObservableObject {
     var hasSignedInBefore: Bool { defaults.bool(forKey: "cloud.sync.hasSignedInBefore") }
 
     func signIn(server: String, email: String, password: String) async throws {
+        try CloudServiceRegion.shared.requireAvailable()
         let transport = PocketBaseClient(PocketBaseSession(userId: "", email: email, server: server, token: ""))
         let newSession = try await transport.signIn(server: server, email: email, password: password)
         try applySignedInSession(newSession, transport: transport)
     }
 
     func signUp(server: String, email: String, password: String, passwordConfirm: String) async throws {
+        try CloudServiceRegion.shared.requireAvailable()
         let transport = PocketBaseClient(PocketBaseSession(userId: "", email: email, server: server, token: ""))
         let newSession = try await transport.signUp(server: server, email: email, password: password, passwordConfirm: passwordConfirm)
         try applySignedInSession(newSession, transport: transport)
     }
 
     private func applySignedInSession(_ newSession: PocketBaseSession, transport: PocketBaseClient) throws {
+        try CloudServiceRegion.shared.requireAvailable()
         guard KeychainSessionStore.save(newSession) else {
             throw PocketBaseError.diagnosed(
                 message: String(localized: "Could not save the session in Keychain."),
@@ -325,6 +353,7 @@ final class CloudSyncService: ObservableObject {
     }
 
     func setEnabled(_ value: Bool) {
+        guard !value || isAvailable else { return }
         enabled = value
         debounce?.cancel(); poll?.cancel()
         if value, session != nil {
@@ -345,7 +374,7 @@ final class CloudSyncService: ObservableObject {
     }
 
     func localChanged() {
-        guard enabled, session != nil, mode != .downloadOnly else { return }
+        guard isAvailable, enabled, session != nil, mode != .downloadOnly else { return }
         guard !applyingRemote else { return }
         defaults.set(true, forKey: pendingUploadKey)
         if syncing { changesDuringSync = true; return }
@@ -359,7 +388,7 @@ final class CloudSyncService: ObservableObject {
     }
 
     func syncNow() async {
-        guard enabled, let startingSession = session, let client else { return }
+        guard isAvailable, enabled, let startingSession = session, let client else { return }
         if syncing { return }
         let syncMode = mode
         syncing = true; debounce?.cancel(); status = .syncing; errorMessage = nil
@@ -376,7 +405,7 @@ final class CloudSyncService: ObservableObject {
             let local = backup.capture()
             var expectedLocal = local.data
             let records = try await client.list("todo_snapshots")
-            guard enabled, mode == syncMode, session?.accountKey == startingSession.accountKey else { return }
+            guard isAvailable, self.client === client, enabled, mode == syncMode, session?.accountKey == startingSession.accountKey else { return }
             var latest: (id: String, date: Date, envelope: TodoBackupEnvelope)?
             for record in records {
                 // The collection is shared with the web app (app = reminders-html) and may hold records
@@ -392,7 +421,7 @@ final class CloudSyncService: ObservableObject {
             var activeSession = startingSession
             if PocketBaseClient.expiresSoon(activeSession.token) || activeSession.userId.isEmpty {
                 activeSession = try await client.refresh()
-                guard enabled, mode == syncMode, session?.accountKey == startingSession.accountKey else { return }
+                guard isAvailable, self.client === client, enabled, mode == syncMode, session?.accountKey == startingSession.accountKey else { return }
                 session = activeSession; await client.update(activeSession); _ = KeychainSessionStore.save(activeSession)
             }
             if syncMode == .uploadOnly {
@@ -446,7 +475,7 @@ final class CloudSyncService: ObservableObject {
                     do { record = try await client.update("todo_snapshots", id: id, body) }
                     catch PocketBaseError.http(404, _) { record = try await client.create("todo_snapshots", body) }
                 } else { record = try await client.create("todo_snapshots", body) }
-                guard enabled, mode == syncMode, session?.accountKey == startingSession.accountKey else { return }
+                guard isAvailable, self.client === client, enabled, mode == syncMode, session?.accountKey == startingSession.accountKey else { return }
                 remoteRecordId = record.id
                 defaults.set(record.id, forKey: "cloud.sync.remoteRecordId")
             }
@@ -457,13 +486,16 @@ final class CloudSyncService: ObservableObject {
             if !changesDuringSync { defaults.set(false, forKey: pendingUploadKey) }
             // A 401/403 retry inside the client may have rotated the token; keep the Keychain copy current.
             let latestSession = await client.currentSession()
+            guard isAvailable, self.client === client else { return }
             if latestSession.accountKey == startingSession.accountKey, latestSession.token != session?.token {
                 session = latestSession; _ = KeychainSessionStore.save(latestSession)
             }
             status = .idle
         } catch PocketBaseError.expiredSession {
+            guard isAvailable, self.client === client else { return }
             expireSession()
         } catch {
+            guard isAvailable, self.client === client else { return }
             status = .error(error.localizedDescription); errorMessage = error.localizedDescription
         }
     }
@@ -471,17 +503,13 @@ final class CloudSyncService: ObservableObject {
     /// Scene became active (launch or return from background): catch up with the cloud and upload
     /// edits that were left pending when the app was suspended or killed.
     func appBecameActive() {
-        guard enabled, session != nil, !syncing else { return }
-        if poll == nil { startPolling() }
-        if mode != .uploadOnly || defaults.bool(forKey: pendingUploadKey) {
-            Task { await syncNow() }
-        }
+        Task { await CloudServiceRegion.shared.refresh() }
     }
 
     /// Scene moved to the background: flush a pending debounced upload now, inside a background task,
     /// instead of waiting for a timer that iOS will suspend.
     func appEnteredBackground() {
-        guard enabled, session != nil, mode != .downloadOnly, !syncing,
+        guard isAvailable, enabled, session != nil, mode != .downloadOnly, !syncing,
               debounce != nil || defaults.bool(forKey: pendingUploadKey) else { return }
         debounce?.cancel(); debounce = nil
         endBackgroundTask()
@@ -515,6 +543,7 @@ final class CloudSyncService: ObservableObject {
     }
 
     private func startPolling() {
+        guard isAvailable else { return }
         poll?.cancel()
         poll = Task { [weak self] in
             while !Task.isCancelled {

@@ -118,12 +118,23 @@ final class CalendarStore: ObservableObject {
 
     func color(for event: CalendarEvent) -> Color { calendar(id: event.calendarId)?.color ?? .gray }
 
-    func isReadOnly(_ event: CalendarEvent) -> Bool { calendar(id: event.calendarId)?.isSubscription ?? false }
+    func isReadOnly(_ event: CalendarEvent) -> Bool {
+        if event.external?.removed == true { return true }
+        return calendar(id: event.calendarId).map(isReadOnly) ?? false
+    }
+
+    /// Subscriptions, Apple calendars that do not allow changes, and every Apple calendar while
+    /// Apple Calendar is connected read-only.
+    func isReadOnly(_ calendar: EventCalendar) -> Bool {
+        if calendar.isSubscription { return true }
+        if let source = calendar.externalSource { return !source.allowsItemChanges || AppleCalendarSync.readOnlyMode }
+        return false
+    }
 
     var visibleCalendarIds: Set<String> { Set(calendars.filter(\.isVisible).map(\.id)) }
 
     /// Calendars new events can be written to (subscriptions are read-only).
-    var writableCalendars: [EventCalendar] { calendars.filter { !$0.isSubscription } }
+    var writableCalendars: [EventCalendar] { calendars.filter { !isReadOnly($0) } }
 
     /// First visible writable calendar (Android createCalendarId), else the first writable one.
     var defaultCalendarId: String {
@@ -226,6 +237,7 @@ final class CalendarStore: ObservableObject {
         guard let idx = deletedEvents.firstIndex(where: { $0.event.id == id }) else { return }
         let entry = deletedEvents.remove(at: idx)
         var restored = entry.event
+        restored.external = nil
         if calendar(id: restored.calendarId) == nil || isReadOnly(restored) {
             restored.calendarId = defaultCalendarId
         }
@@ -374,14 +386,40 @@ final class CalendarStore: ObservableObject {
 
     /// Restore as a unit so imported event calendar IDs remain valid.
     func restoreSnapshot(calendars: [EventCalendar], events: [CalendarEvent], deletedEvents: [DeletedCalendarEvent]? = nil) {
-        self.calendars = calendars.isEmpty ? EventCalendar.defaults : calendars
-        self.events = events
+        // Apple Calendar mirrors are not part of a snapshot; keep the ones on this device.
+        let mirrored = self.calendars.filter(\.isExternal)
+        let mirroredIds = Set(mirrored.map(\.id))
+        let local = calendars.filter { !$0.isExternal && !mirroredIds.contains($0.id) }
+        self.calendars = (local.isEmpty ? EventCalendar.defaults : local) + mirrored
+        self.events = events.filter { $0.external == nil && !mirroredIds.contains($0.calendarId) }
+            + self.events.filter { mirroredIds.contains($0.calendarId) }
         if let deletedEvents {
             self.deletedEvents = deletedEvents
             persistDeleted()
         }
         persist()
     }
+
+    /// Calendars and events for backups: everything except Apple Calendar mirrors.
+    var backupCalendars: [EventCalendar] { calendars.filter { !$0.isExternal } }
+    var backupEvents: [CalendarEvent] {
+        let mirrored = Set(calendars.filter(\.isExternal).map(\.id))
+        return events.filter { !mirrored.contains($0.calendarId) && $0.external == nil }
+    }
+
+    /// Replaces calendars and events in one step (Apple Calendar sync).
+    func applyExternalChanges(calendars: [EventCalendar], events: [CalendarEvent], deletedEvents: [DeletedCalendarEvent]) {
+        if self.calendars != calendars { self.calendars = calendars }
+        if self.events != events { self.events = events }
+        if self.deletedEvents != deletedEvents {
+            self.deletedEvents = deletedEvents
+            persistDeleted()
+        }
+        persist()
+    }
+
+    /// Re-plans event notifications (after the Apple "Also Remind with Chrono" setting changes).
+    func refreshAlerts() { rescheduleAlerts() }
 
     func setVisible(_ visible: Bool, calendarId: String) {
         guard let i = calendars.firstIndex(where: { $0.id == calendarId }) else { return }
@@ -396,7 +434,7 @@ final class CalendarStore: ObservableObject {
 
     /// The last writable calendar cannot be deleted (events need somewhere to go).
     func canDelete(_ calendar: EventCalendar) -> Bool {
-        calendar.isSubscription || writableCalendars.count > 1
+        calendar.isSubscription || calendar.isExternal || writableCalendars.filter { !$0.isExternal }.count > 1
     }
 
     /// Deletes a calendar and all of its events.
@@ -511,8 +549,12 @@ final class CalendarStore: ObservableObject {
         struct Pending { let fire: Date; let occ: EventOccurrence; let minutes: Int }
         var items: [Pending] = []
         let calById = Dictionary(calendars.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        // Apple Calendar already alerts for its own events; Chrono adds its own only on request.
+        let appleAlerts = AppleCalendarSync.extraAlertsEnabled
         for e in events {
             guard let cal = calById[e.calendarId], cal.eventAlerts else { continue }
+            if (cal.isExternal || e.external != nil) && !appleAlerts { continue }
+            if e.external?.removed == true { continue }
             let alerts = e.allAlertMinutes
             guard let maxLead = alerts.max() else { continue }
             let horizonEnd = now.addingTimeInterval(CalendarStore.alertHorizon + TimeInterval(max(0, maxLead) * 60))

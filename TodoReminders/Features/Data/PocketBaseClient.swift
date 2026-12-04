@@ -193,6 +193,8 @@ actor PocketBaseClient {
 
     func update(_ session: PocketBaseSession) { active = session }
 
+    nonisolated func cancelRequests() { session.invalidateAndCancel() }
+
     static func normalizeServer(_ raw: String) throws -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(),
@@ -389,6 +391,9 @@ actor PocketBaseClient {
     }
 
     private func raw(_ method: HTTPMethod, path: String, body: BackupJSON?, token: String?, server: String) async throws -> Data {
+        try Task.checkCancellation()
+        // Also covers sharing, unauthenticated template imports, refreshes, and retries.
+        try await CloudServiceRegion.shared.requireAvailable()
         guard let url = URL(string: server + path) else { throw PocketBaseError.invalidServer }
         var request = URLRequest(url: url)
         request.httpMethod = method.rawValue
@@ -397,6 +402,8 @@ actor PocketBaseClient {
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         if let body { request.httpBody = try JSONEncoder().encode(body); request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
         let (data, response) = try await session.data(for: request)
+        try Task.checkCancellation()
+        try await CloudServiceRegion.shared.requireAvailable()
         guard let http = response as? HTTPURLResponse else { throw PocketBaseError.invalidResponse }
         guard (200..<300).contains(http.statusCode) else {
             let text = String(decoding: data, as: UTF8.self)

@@ -120,6 +120,7 @@ struct CalendarEventEditorView: View {
     @State private var confirmDiscard = false
     @State private var pendingDelete: EventOccurrence?
     @State private var importingImages = false
+    @State private var askScope = false
 
     init(mode: Mode, lockUntilEdit: Bool = false) {
         self.mode = mode
@@ -161,12 +162,17 @@ struct CalendarEventEditorView: View {
                                    in: endRangeStart...,
                                    displayedComponents: draft.allDay ? [.date] : [.date, .hourAndMinute])
                         Toggle("All-day", isOn: $draft.allDay)
-                        NavigationLink {
-                            RepeatPickerView(rule: $draft.repeatRule, startDate: draft.start)
-                        } label: {
-                            LabeledContent("Repeat", value: EventLabels.repeatText(draft.repeatRule) ?? String(localized: "Never"))
+                        if let link = existing?.external, link.isRecurring {
+                            // Apple keeps the repeat of its own series; it is changed in Apple Calendar.
+                            LabeledContent("Repeat", value: EventLabels.repeatText(link.seriesRule) ?? String(localized: "Custom"))
+                        } else {
+                            NavigationLink {
+                                RepeatPickerView(rule: $draft.repeatRule, startDate: draft.start)
+                            } label: {
+                                LabeledContent("Repeat", value: EventLabels.repeatText(draft.repeatRule) ?? String(localized: "Never"))
+                            }
                         }
-                        if draft.repeatRule?.isActive == true {
+                        if draft.repeatRule?.isActive == true && existing?.external?.isRecurring != true {
                             Picker("End Repeat", selection: endRepeatType) {
                                 Text("Never").tag(RepeatEndType.never)
                                 Text("On Date").tag(RepeatEndType.onDate)
@@ -283,6 +289,12 @@ struct CalendarEventEditorView: View {
                 .pixelHidesGlass()
             }
             .calendarDeleteConfirmation($pendingDelete) { dismiss() }
+            .confirmationDialog("This is a repeating event.", isPresented: $askScope, titleVisibility: .visible) {
+                Button("Save for This Event Only") { saveApple(.thisEvent) }
+                Button("Save for Future Events") { saveApple(.futureEvents) }
+                Button("Save for All Events") { saveApple(.series) }
+                Button("Cancel", role: .cancel) {}
+            }
             .onChange(of: draft.start) { oldStart, newStart in
                 adjustEnd(oldStart: oldStart, newStart: newStart)
             }
@@ -398,7 +410,16 @@ struct CalendarEventEditorView: View {
 
     private func save() {
         guard draft.canSave, !importingImages else { return }
+        if existing?.external?.isRecurring == true, hasChanges, calendarStore.calendar(id: draft.calendarId)?.isExternal == true {
+            askScope = true
+            return
+        }
         calendarStore.saveEvent(draft.makeEvent(existing: existing))
+        dismiss()
+    }
+
+    private func saveApple(_ scope: AppleCalendarSync.Scope) {
+        AppleCalendarSync.shared.save(draft.makeEvent(existing: existing), scope: scope, in: calendarStore)
         dismiss()
     }
 }
@@ -467,6 +488,7 @@ struct CalendarEventDetailView: View {
                     HStack(alignment: .firstTextBaseline) {
                         Text(event.title.isEmpty ? String(localized: "New Event") : event.title)
                             .font(.title2.weight(.bold))
+                            .strikethrough(event.external?.removed == true || event.external?.isCanceled == true)
                         if event.flagged {
                             Image(systemName: "star.fill").foregroundStyle(.orange)
                         }
@@ -476,8 +498,11 @@ struct CalendarEventDetailView: View {
                     }
                     Text(lines.0).padding(.top, 4)
                     if let second = lines.1 { Text(second) }
-                    if let repeatText = EventLabels.repeatText(event.repeatRule) {
+                    if let repeatText = EventLabels.repeatText(event.repeatRule ?? event.external?.seriesRule) {
                         Text(repeatText).foregroundStyle(.secondary)
+                    }
+                    if event.external?.isCanceled == true {
+                        Text("Canceled").foregroundStyle(.secondary)
                     }
                     if let travel = event.travelTimeMinutes {
                         Text("Travel Time: \(EventLabels.travel(travel))").foregroundStyle(.secondary)
@@ -486,12 +511,23 @@ struct CalendarEventDetailView: View {
                 .padding(.vertical, 4)
             }
 
+            if let link = event.external, link.removed {
+                AppleRemovedEventSection(event: event, appName: String(localized: "Apple Calendar")) { dismiss() }
+            }
+
+            if let link = event.external, !link.attendees.isEmpty {
+                AppleAttendeesSection(link: link)
+            }
+
             Section {
                 LabeledContent("Calendar") {
                     HStack(spacing: 6) {
                         CalendarColorDot(color: calendar?.color ?? .gray)
                         Text(calendar?.name ?? "")
                     }
+                }
+                if let showAs = event.external?.availabilityTitle {
+                    LabeledContent("Show As", value: showAs)
                 }
                 let alerts = event.allAlertMinutes
                 if alerts.isEmpty {
@@ -530,10 +566,16 @@ struct CalendarEventDetailView: View {
                         Text("Delete Event").frame(maxWidth: .infinity)
                     }
                 }
-            } else if let calendar {
+            } else if let calendar, event.external?.removed != true {
                 Section {
                 } footer: {
-                    Text("Events in “\(calendar.name)” are read-only and updated by the subscription.")
+                    if calendar.isSubscription {
+                        Text("Events in “\(calendar.name)” are read-only and updated by the subscription.")
+                    } else if calendar.externalSource?.allowsItemChanges == false {
+                        Text("Events in “\(calendar.name)” can only be viewed in Chrono.")
+                    } else {
+                        Text("Apple Calendar is connected read only. Change this in Settings → Apple Integration.")
+                    }
                 }
             }
         }

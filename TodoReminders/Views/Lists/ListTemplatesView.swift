@@ -7,6 +7,7 @@ struct ListTemplatesView: View {
     var onCreated: (() -> Void)? = nil
 
     @EnvironmentObject private var store: ReminderStore
+    @ObservedObject private var cloudRegion = CloudServiceRegion.shared
     @EnvironmentObject private var sharing: SharingService
     @Environment(\.dismiss) private var dismiss
     @Environment(\.isPixel) private var isPixel
@@ -49,7 +50,7 @@ struct ListTemplatesView: View {
                             ListIconCircle(color: template.snapshot.color, systemImage: template.snapshot.icon, size: 32)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(template.snapshot.name).foregroundStyle(.primary).lineLimit(1)
-                                if sharing.templateStates[template.id]?.isShared == true {
+                                if cloudRegion.isAvailable, sharing.templateStates[template.id]?.isShared == true {
                                     Text("Template Shared").font(.caption).foregroundStyle(.secondary)
                                 }
                             }
@@ -60,8 +61,10 @@ struct ListTemplatesView: View {
                         if !editMode.isEditing {
                             Menu {
                                 Button { editingTemplate = template } label: { Label("Edit Template", systemImage: "pencil") }
-                                Button { sharingTemplate = template } label: {
-                                    Label(sharing.templateStates[template.id]?.isShared == true ? "Manage Link" : "Share Template", systemImage: "square.and.arrow.up")
+                                if cloudRegion.isAvailable {
+                                    Button { sharingTemplate = template } label: {
+                                        Label(sharing.templateStates[template.id]?.isShared == true ? "Manage Link" : "Share Template", systemImage: "square.and.arrow.up")
+                                    }
                                 }
                                 Button(role: .destructive) { pendingDelete = template } label: { Label("Delete Template", systemImage: "trash").foregroundStyle(.red) }
                             } label: { Image(systemName: "info.circle").foregroundStyle(.blue) }
@@ -79,8 +82,10 @@ struct ListTemplatesView: View {
                         Button { editingTemplate = template } label: {
                             Label("Edit Template", systemImage: "pencil")
                         }
-                        Button { sharingTemplate = template } label: {
-                            Label("Share Template", systemImage: "square.and.arrow.up")
+                        if cloudRegion.isAvailable {
+                            Button { sharingTemplate = template } label: {
+                                Label("Share Template", systemImage: "square.and.arrow.up")
+                            }
                         }
                         ContextMenuDeleteButton("Delete Template") { pendingDelete = template }
                     }

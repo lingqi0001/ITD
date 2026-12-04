@@ -170,22 +170,29 @@ struct ReminderEditorView: View {
 
     private var mainBody: some View {
         Form {
-            // 1. Title card
-            Section {
-                TextField("Title or Describe Reminder", text: $draft.title, axis: .vertical)
-                    .focused($titleFocused)
+            let appleLocked = !isNew && (selectedList?.isAppleReadOnly ?? false)
+            if appleLocked {
+                AppleReadOnlyBanner()
             }
+            Group {
+                // 1. Title card
+                Section {
+                    TextField("Title or Describe Reminder", text: $draft.title, axis: .vertical)
+                        .focused($titleFocused)
+                }
 
-            // 2. Notes & URL card (one placeholder row that expands into Notes + URL)
-            NotesAndURLSection(notes: $draft.notes, url: $draft.url)
+                // 2. Notes & URL card (one placeholder row that expands into Notes + URL)
+                NotesAndURLSection(notes: $draft.notes, url: $draft.url)
 
-            // 3 + 4. Date & Time card, then Repeat / End Repeat / Early Reminder when a date is set
-            ReminderScheduleSections(draft: $draft)
+                // 3 + 4. Date & Time card, then Repeat / End Repeat / Early Reminder when a date is set
+                ReminderScheduleSections(draft: $draft)
+            }
+            .disabled(appleLocked)
 
             // 5. More Options: List card
             Section {
                 NavigationLink {
-                    ReminderListChooserView(listId: $listId, lists: store.reminderLists)
+                    ReminderListChooserView(listId: $listId, lists: store.reminderLists.filter { !$0.isAppleReadOnly || $0.id == listId })
                 } label: {
                     ListRowLabel(list: selectedList)
                 }
@@ -349,26 +356,37 @@ struct ReminderDetailsPage: View {
     @Binding var draft: Reminder
     @Binding var listId: String
     let showSchedule: Bool
+    @EnvironmentObject private var store: ReminderStore
+
+    /// Apple fields locked (read-only Apple list); Chrono's own fields stay editable.
+    private var appleLocked: Bool { store.list(id: listId)?.isAppleReadOnly ?? false }
 
     var body: some View {
         Form {
-            if showSchedule {
-                Section {
-                    TextField("Title", text: $draft.title, axis: .vertical)
-                    TextField("Notes", text: $draft.notes, axis: .vertical)
-                        .lineLimit(1...8)
-                    URLTextField(url: $draft.url)
-                }
-                ReminderScheduleSections(draft: $draft)
-            } else if draft.dateEnabled {
-                Section {
-                    EarlyReminderPicker(minutes: $draft.earlyReminderMinutes)
+            if appleLocked {
+                AppleReadOnlyBanner()
+            }
+            Group {
+                if showSchedule {
+                    Section {
+                        TextField("Title", text: $draft.title, axis: .vertical)
+                        TextField("Notes", text: $draft.notes, axis: .vertical)
+                            .lineLimit(1...8)
+                        URLTextField(url: $draft.url)
+                    }
+                    ReminderScheduleSections(draft: $draft)
+                } else if draft.dateEnabled {
+                    Section {
+                        EarlyReminderPicker(minutes: $draft.earlyReminderMinutes)
+                    }
                 }
             }
+            .disabled(appleLocked)
 
             ReminderOrganizationSection(draft: $draft, listId: $listId)
             ReminderFlagPrioritySection(draft: $draft)
             ReminderLocationSection(draft: $draft, showsHeader: true)
+                .disabled(appleLocked)
             ReminderMessagingSection(draft: $draft)
             ReminderImagesSection(imageUris: $draft.imageUris)
         }
@@ -873,10 +891,11 @@ private struct ReminderOrganizationSection: View {
     var body: some View {
         Section {
             NavigationLink {
-                ReminderListChooserView(listId: $listId, lists: store.reminderLists)
+                ReminderListChooserView(listId: $listId, lists: store.reminderLists.filter { !$0.isAppleReadOnly || $0.id == listId })
             } label: {
                 ListRowLabel(list: list)
             }
+            .disabled(list?.isAppleReadOnly ?? false)
 
             NavigationLink {
                 SectionChooserView(sections: list?.sections ?? [], selection: $draft.sectionId)

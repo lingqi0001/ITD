@@ -150,6 +150,15 @@ struct ReminderList: Codable, Identifiable, Equatable, Hashable {
 }
 
 /// Where a mirrored list comes from: an Apple Reminders list on one account of this device.
+extension ReminderList {
+    /// Apple fields of this list's reminders cannot be changed in Chrono (shared without edit
+    /// permission, or Apple Reminders connected read only). Chrono's own fields stay editable.
+    var isAppleReadOnly: Bool {
+        guard let source = externalSource else { return false }
+        return !source.allowsItemChanges || AppleRemindersSync.readOnlyMode
+    }
+}
+
 struct ExternalListSource: Codable, Equatable, Hashable {
     /// EKCalendar.calendarIdentifier (local to this device).
     var calendarId: String

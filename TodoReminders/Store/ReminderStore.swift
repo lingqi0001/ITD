@@ -618,6 +618,8 @@ final class ReminderStore: ObservableObject {
     /// Completes either a top-level reminder or an independently notified subtask.
     func toggleCompleted(_ reminderId: String) {
         if let parent = reminder(id: reminderId) {
+            // Read-only Apple lists: completion belongs to Apple Reminders.
+            if list(id: parent.listId)?.isAppleReadOnly == true { return }
             var r = parent.reminder
             if r.completed {
                 r.completed = false
@@ -655,7 +657,9 @@ final class ReminderStore: ObservableObject {
         guard childId != parentId,
               let child = reminder(id: childId), let parent = reminder(id: parentId),
               child.listId == parent.listId, child.reminder.subtasks.isEmpty,
-              let index = lists.firstIndex(where: { $0.id == child.listId }) else { return }
+              let index = lists.firstIndex(where: { $0.id == child.listId }),
+              // Apple Reminders has no subtasks: indenting would remove the reminder from Apple.
+              !lists[index].isExternal else { return }
         var details = child.reminder
         details.subtasks = []
         let sub = ReminderSubtask(id: child.reminder.id, title: child.reminder.title,
@@ -670,7 +674,8 @@ final class ReminderStore: ObservableObject {
 
     func deleteReminder(_ reminderId: String) {
         guard let ref = reminder(id: reminderId),
-              let index = lists.firstIndex(where: { $0.id == ref.listId }) else { return }
+              let index = lists.firstIndex(where: { $0.id == ref.listId }),
+              !lists[index].isAppleReadOnly || ref.reminder.externalRemoved else { return }
         recentlyDeleted.removeAll { $0.id == reminderId }
         recentlyDeleted.insert(DeletedReminder(reminder: ref.reminder, deletedAt: Date(), originalListId: ref.listId), at: 0)
         lists[index].reminders.removeAll { $0.id == reminderId }

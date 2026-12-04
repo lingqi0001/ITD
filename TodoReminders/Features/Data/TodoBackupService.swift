@@ -182,8 +182,8 @@ final class TodoBackupService: ObservableObject {
            let saved = try? JSONDecoder().decode(OpaqueBackupSections.self, from: raw) {
             opaquePrefs = saved.preferences
         }
-        let data = TodoBackupData(reminders: reminders.snapshot(includingExternal: false), calendars: calendar.calendars,
-            events: calendar.events, countdowns: countdown.items, timeLogs: timer.logs.entries,
+        let data = TodoBackupData(reminders: reminders.snapshot(includingExternal: false), calendars: calendar.backupCalendars,
+            events: calendar.backupEvents, countdowns: countdown.items, timeLogs: timer.logs.entries,
             intervals: timer.sequences, timerShortcuts: timer.presets,
             deletedEvents: calendar.deletedEvents, courses: courseStore.backupValue,
             deletedCountdowns: countdown.deletedCountdowns,

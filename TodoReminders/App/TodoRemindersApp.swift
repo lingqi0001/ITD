@@ -30,6 +30,8 @@ struct TodoRemindersApp: App {
         StarterContentLocalizer.apply(countdowns: countdowns, calendars: calendars, timer: timer)
         let backup = TodoBackupService(reminders: reminders, calendar: calendars, countdown: countdowns, timer: timer, courses: courses)
         AppleRemindersSync.shared.configure(store: reminders)
+        AppleCalendarSync.shared.configure(store: calendars)
+        AppleCalendarExport.shared.configure(calendar: calendars, countdowns: countdowns, timer: timer)
         _store = StateObject(wrappedValue: reminders)
         _countdownStore = StateObject(wrappedValue: countdowns)
         _calendarStore = StateObject(wrappedValue: calendars)
@@ -70,6 +72,7 @@ struct TodoRemindersApp: App {
                     case .active:
                         cloudSync.appBecameActive()
                         AppleRemindersSync.shared.appBecameActive()
+                        AppleCalendarSync.shared.appBecameActive()
                     case .background: cloudSync.appEnteredBackground()
                     default: break
                     }

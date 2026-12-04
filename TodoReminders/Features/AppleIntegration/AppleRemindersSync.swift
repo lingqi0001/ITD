@@ -60,6 +60,17 @@ final class AppleRemindersSync: ObservableObject {
 
     var issueCount: Int { issues.count }
 
+    /// Read by models (any thread): Apple lists are locked while connected read-only.
+    nonisolated static var readOnlyMode: Bool {
+        let d = UserDefaults.standard
+        return d.bool(forKey: "apple.reminders.connected") && d.string(forKey: "apple.reminders.mode") == Mode.readOnly.rawValue
+    }
+
+    /// Reminders currently mirrored from Apple Reminders.
+    var mirroredItemCount: Int {
+        store?.lists.filter(\.isExternal).reduce(0) { $0 + $1.reminders.filter { !$0.externalRemoved }.count } ?? 0
+    }
+
     // MARK: Private
 
     let eventStore = EKEventStore()

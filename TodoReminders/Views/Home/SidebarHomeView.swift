@@ -4,6 +4,7 @@ import SwiftUI
 /// on iPad that page lives in the app sidebar, so only the content column is shown here.
 struct SidebarHomeView: View {
     @EnvironmentObject private var store: ReminderStore
+    @ObservedObject private var cloudRegion = CloudServiceRegion.shared
     @Environment(\.openAppUtility) private var openUtility
     @Environment(\.appUtilityDestination) private var utilityDestination
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -59,7 +60,9 @@ struct SidebarHomeView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Button { openUtility(.shared) } label: { Label("Join Shared List", systemImage: "square.and.arrow.up") }
+                        if cloudRegion.isAvailable {
+                            Button { openUtility(.shared) } label: { Label("Join Shared List", systemImage: "square.and.arrow.up") }
+                        }
                         Button { openUtility(.sync) } label: { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
                         Button { openUtility(.settings) } label: { Label("Settings", systemImage: "gearshape") }
                     } label: { Image(systemName: "ellipsis.circle") }

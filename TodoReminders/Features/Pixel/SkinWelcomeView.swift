@@ -43,11 +43,11 @@ struct SkinWelcomeView: View {
                 } label: {
                     Text(chinese ? "继续" : "Continue")
                         .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(ChronoBrand.cream)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(accent)
+                .modifier(ChronoProminentButtonStyle())
                 .padding(.top, 4)
             }
             .padding(.horizontal, 24)

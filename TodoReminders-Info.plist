@@ -7,6 +7,10 @@
 	     Bonjour type for local network sync; must match LanSyncService.serviceType and Android. -->
 	<key>NSAlarmKitUsageDescription</key>
 	<string>Ring an alarm when an urgent reminder is due.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Show your Apple Calendar events in Chrono and save the changes you make back to them.</string>
+	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
+	<string>Add events from Chrono to Apple Calendar.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
 	<string>Show your Apple Reminders lists in Chrono and save the changes you make back to them.</string>
 	<key>NSRemindersUsageDescription</key>

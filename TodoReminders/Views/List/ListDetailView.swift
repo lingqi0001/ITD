@@ -277,7 +277,7 @@ struct ListDetailView: View {
             Text("This will delete all reminders in this list.")
         }
         .sheet(isPresented: $showShare) { ListShareSheet(listId: listId) }
-        .task(id: "\(listId)|\(cloud.session?.accountKey ?? "")") {
+        .task(id: "\(listId)|\(cloud.session?.accountKey ?? "")|\(cloud.isAvailable)") {
             guard let session = cloud.session, let client = cloud.activeClient else { return }
             let state = sharing.listState(list, session: session)
             guard state.isShared, let remoteId = state.remoteRecordId, !remoteId.isEmpty else { return }
@@ -751,10 +751,12 @@ struct ListDetailView: View {
             } label: {
                 Label("Save as Template", systemImage: "doc.on.doc")
             }
-            Button {
-                showShare = true
-            } label: {
-                Label("Share List", systemImage: "person.crop.circle.badge.plus")
+            if cloud.isAvailable {
+                Button {
+                    showShare = true
+                } label: {
+                    Label("Share List", systemImage: "person.crop.circle.badge.plus")
+                }
             }
             Button {
                 ListPrintTools.print(list)

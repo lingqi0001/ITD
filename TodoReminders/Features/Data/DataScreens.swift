@@ -30,7 +30,7 @@ struct AppSyncSheet: View {
     var body: some View {
             Form {
                 accountSection
-                if cloud.session != nil { syncSection }
+                if cloud.isAvailable, cloud.session != nil { syncSection }
                 Section {
                     Button { showBackup = true } label: { Label("Backup & Restore", systemImage: "externaldrive") }
                 } footer: {
@@ -42,8 +42,14 @@ struct AppSyncSheet: View {
             .menusPixelPage(title: "Sync")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .tabBar)
-            .disabled(busy)
-            .overlay { if busy { ProgressView() } }
+            .disabled(busy && cloud.isAvailable)
+            .overlay { if busy && cloud.isAvailable { ProgressView() } }
+            .onChange(of: cloud.isAvailable) { _, available in
+                if !available {
+                    password = ""; confirmPassword = ""; message = nil; diagnostic = nil
+                    pendingAccountSwitch = false; confirmSignOut = false; showDiagnosticSheet = false
+                }
+            }
             .onAppear {
                 if cloud.session == nil && !cloud.hasSignedInBefore && email.isEmpty {
                     authMode = .signUp
@@ -87,7 +93,9 @@ struct AppSyncSheet: View {
     }
 
     @ViewBuilder private var accountSection: some View {
-        if let session = cloud.session {
+        if !cloud.isAvailable {
+            Section { CloudServiceAvailabilityMessage() }
+        } else if let session = cloud.session {
             Section("Account") {
                 LabeledContent("Email", value: session.email)
                 Button("Sign Out", role: .destructive) { confirmSignOut = true }
@@ -170,6 +178,7 @@ struct AppSyncSheet: View {
     }
 
     private func submitAuth() {
+        guard cloud.isAvailable else { return }
         message = nil; diagnostic = nil
         if authMode == .signUp {
             guard password.count >= 8 else {
@@ -196,9 +205,11 @@ struct AppSyncSheet: View {
                     pendingAccountSwitch = true
                 }
             } catch let pb as PocketBaseError {
+                guard cloud.isAvailable else { return }
                 message = pb.localizedDescription
                 diagnostic = pb.diagnostic
             } catch {
+                guard cloud.isAvailable else { return }
                 message = error.localizedDescription
                 diagnostic = SignInDiagnostic(
                     stage: "Unexpected Error",
@@ -254,28 +265,32 @@ struct AppSharedSheet: View {
 
     var body: some View {
         Form {
-            if cloud.session == nil {
+            if !cloud.isAvailable {
+                Section { CloudServiceAvailabilityMessage() }
+            } else {
+                if cloud.session == nil {
+                    Section {
+                        NavigationLink("Not signed in (Tap to sign in)") { AppSyncSheet() }
+                    } footer: { Text("Please sign in first to create or sync a share link.") }
+                }
                 Section {
-                    NavigationLink("Not signed in (Tap to sign in)") { AppSyncSheet() }
-                } footer: { Text("Please sign in first to create or sync a share link.") }
+                    TextField("Shared list link or token", text: $joinInput)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Button("Join Shared List") { joinList() }
+                        .disabled(joinInput.isEmpty || cloud.session == nil)
+                    TextField("Shared template link", text: $templateInput)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Button("Add Shared Template") { importTemplate() }
+                        .disabled(templateInput.isEmpty)
+                } footer: { Text("Paste a shared list link or token to join.") }
             }
-            Section {
-                TextField("Shared list link or token", text: $joinInput)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                Button("Join Shared List") { joinList() }
-                    .disabled(joinInput.isEmpty || cloud.session == nil)
-                TextField("Shared template link", text: $templateInput)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                Button("Add Shared Template") { importTemplate() }
-                    .disabled(templateInput.isEmpty)
-            } footer: { Text("Paste a shared list link or token to join.") }
         }
         .navigationTitle("Shared")
         .menusPixelPage(title: "Shared")
         .navigationBarTitleDisplayMode(.inline)
-        .disabled(busy)
-        .overlay { if busy { ProgressView() } }
-        .alert("Shared", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+        .disabled(busy && cloud.isAvailable)
+        .overlay { if busy && cloud.isAvailable { ProgressView() } }
+        .alert("Shared", isPresented: Binding(get: { cloud.isAvailable && message != nil }, set: { if !$0 { message = nil } })) {
             Button("OK") { message = nil }
         } message: { Text(message ?? "") }
     }
@@ -294,6 +309,7 @@ struct AppSharedSheet: View {
     }
 
     private func importTemplate() {
+        guard cloud.isAvailable else { return }
         busy = true
         Task {
             defer { busy = false }
@@ -325,7 +341,9 @@ struct ListShareSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                if let list = store.list(id: listId) {
+                if !cloud.isAvailable {
+                    Section { CloudServiceAvailabilityMessage() }
+                } else if let list = store.list(id: listId) {
                     if cloud.session == nil {
                         Section {
                             Button("Not signed in (Tap to sign in)") { dismiss(); openUtility(.sync) }
@@ -340,10 +358,10 @@ struct ListShareSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             .pixelHidesGlass() }
-            .disabled(busy)
-            .overlay { if busy { ProgressView() } }
+            .disabled(busy && cloud.isAvailable)
+            .overlay { if busy && cloud.isAvailable { ProgressView() } }
             .task { await load() }
-            .alert("Share List", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+            .alert("Share List", isPresented: Binding(get: { cloud.isAvailable && message != nil }, set: { if !$0 { message = nil } })) {
                 Button("OK") { message = nil }
             } message: { Text(message ?? "") }
             .confirmationDialog(state?.isOwner == false ? "Leave Shared List?" : "Stop Sharing?", isPresented: $confirmStop, titleVisibility: .visible) {
@@ -493,7 +511,9 @@ struct TemplateShareSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                if cloud.session == nil {
+                if !cloud.isAvailable {
+                    Section { CloudServiceAvailabilityMessage() }
+                } else if cloud.session == nil {
                     Section {
                         Button("Not signed in (Tap to sign in)") { dismiss(); openUtility(.sync) }
                     } footer: { Text("Please sign in first to create or sync a share link.") }
@@ -520,10 +540,10 @@ struct TemplateShareSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             .pixelHidesGlass() }
-            .disabled(busy)
-            .overlay { if busy { ProgressView() } }
+            .disabled(busy && cloud.isAvailable)
+            .overlay { if busy && cloud.isAvailable { ProgressView() } }
             .onAppear { if let existing { config = existing.config } }
-            .alert("Share Template", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+            .alert("Share Template", isPresented: Binding(get: { cloud.isAvailable && message != nil }, set: { if !$0 { message = nil } })) {
                 Button("OK") { message = nil }
             } message: { Text(message ?? "") }
         }

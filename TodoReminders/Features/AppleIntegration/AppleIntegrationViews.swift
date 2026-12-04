@@ -5,32 +5,22 @@ import UIKit
 
 /// "Apple Integration" section of Settings.
 struct AppleIntegrationSettingsSection: View {
-    @ObservedObject private var sync = AppleRemindersSync.shared
+    @ObservedObject private var reminders = AppleRemindersSync.shared
+    @ObservedObject private var calendar = AppleCalendarSync.shared
 
     var body: some View {
         Section {
-            LabeledContent {
-                Text("Coming Soon").foregroundStyle(.secondary)
+            NavigationLink {
+                AppleCalendarPage()
             } label: {
-                AppleIntegrationIconLabel(title: "Apple Calendar", systemImage: "calendar", color: .red)
+                AppleIntegrationRow(title: "Apple Calendar", status: calendar.statusTitle,
+                                    issues: calendar.connected ? calendar.issueCount : 0)
             }
             NavigationLink {
                 AppleRemindersPage()
             } label: {
-                LabeledContent {
-                    HStack(spacing: 6) {
-                        if sync.connected && sync.issueCount > 0 {
-                            Text(sync.issueCount, format: .number)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 7).padding(.vertical, 1)
-                                .background(Capsule().fill(Color.red))
-                        }
-                        Text(sync.statusTitle).foregroundStyle(.secondary)
-                    }
-                } label: {
-                    AppleIntegrationIconLabel(title: "Apple Reminders", systemImage: "checklist", color: .orange)
-                }
+                AppleIntegrationRow(title: "Apple Reminders", status: reminders.statusTitle,
+                                    issues: reminders.connected ? reminders.issueCount : 0)
             }
         } header: {
             Text("Apple Integration")
@@ -40,20 +30,35 @@ struct AppleIntegrationSettingsSection: View {
     }
 }
 
-private struct AppleIntegrationIconLabel: View {
+private struct AppleIntegrationRow: View {
     let title: LocalizedStringKey
-    let systemImage: String
-    let color: Color
+    let status: String
+    let issues: Int
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: systemImage)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 29, height: 29)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(color))
+        LabeledContent {
+            HStack(spacing: 6) {
+                if issues > 0 {
+                    Text(issues, format: .number)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 7).padding(.vertical, 1)
+                        .background(Capsule().fill(Color.red))
+                }
+                Text(status).foregroundStyle(.secondary)
+            }
+        } label: {
             Text(title)
         }
+    }
+}
+
+extension AppleCalendarSync {
+    var statusTitle: String {
+        if !connected { return String(localized: "Not Connected") }
+        if access != .full { return String(localized: "Needs Access") }
+        if paused { return String(localized: "Paused") }
+        return mode == .twoWay ? String(localized: "Two-Way Sync") : String(localized: "Read Only")
     }
 }
 
@@ -95,8 +100,8 @@ private struct AppleRemindersIntroView: View {
         ScrollView {
             VStack(spacing: 22) {
                 Image(systemName: "checklist")
-                    .font(.system(size: 54, weight: .semibold))
-                    .foregroundStyle(.orange)
+                    .font(.system(size: 54, weight: .medium))
+                    .foregroundStyle(Color.primary)
                     .padding(.top, 36)
                 Text("Connect Apple Reminders")
                     .font(.title2.weight(.bold))
@@ -163,14 +168,7 @@ private struct AppleRemindersIntroView: View {
     }
 
     private func primaryButton(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.headline)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 14)
-        }
-        .buttonStyle(.borderedProminent)
-        .tint(.accentColor)
+        ChronoPrimaryButton(title, action: action)
     }
 }
 
@@ -192,16 +190,17 @@ private struct AppleRemindersScopeView: View {
                         } label: {
                             HStack(spacing: 12) {
                                 Circle().fill(Color(argb: calendar.colorArgb)).frame(width: 12, height: 12)
-                                Text(calendar.title).foregroundStyle(.primary)
+                                Text(calendar.title).foregroundStyle(Color.primary)
                                 if !calendar.allowsItemChanges {
                                     Image(systemName: "lock.fill").font(.caption).foregroundStyle(.secondary)
                                 }
                                 Spacer()
                                 if selected.contains(calendar.id) {
-                                    Image(systemName: "checkmark").foregroundStyle(Color.accentColor).fontWeight(.semibold)
+                                    Image(systemName: "checkmark").foregroundStyle(Color.primary).fontWeight(.semibold)
                                 }
                             }
                         }
+                        .tint(Color.primary)
                     }
                 }
             }
@@ -241,11 +240,12 @@ private struct AppleRemindersScopeView: View {
     private func modeRow(_ value: AppleRemindersSync.Mode, title: LocalizedStringKey) -> some View {
         Button { mode = value } label: {
             HStack {
-                Text(title).foregroundStyle(.primary)
+                Text(title).foregroundStyle(Color.primary)
                 Spacer()
-                if mode == value { Image(systemName: "checkmark").foregroundStyle(Color.accentColor).fontWeight(.semibold) }
+                if mode == value { Image(systemName: "checkmark").foregroundStyle(Color.primary).fontWeight(.semibold) }
             }
         }
+        .tint(Color.primary)
     }
 }
 
@@ -310,7 +310,9 @@ private struct AppleRemindersDetailView: View {
                     sync.importLocalCopy()
                     showImportDone = true
                 }
-                Button(sync.paused ? "Resume Sync" : "Pause Sync") { sync.paused.toggle() }
+                .tint(Color.primary)
+                Button(sync.paused ? LocalizedStringKey("Resume Sync") : LocalizedStringKey("Pause Sync")) { sync.paused.toggle() }
+                    .tint(Color.primary)
                 Button("Disconnect", role: .destructive) { showDisconnect = true }
             } header: {
                 Text("Manage")
@@ -362,11 +364,6 @@ private struct AppleRemindersDetailView: View {
     private var statusSection: some View {
         Section {
             HStack(spacing: 12) {
-                Image(systemName: "checklist")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 40, height: 40)
-                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.orange))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(statusHeadline).font(.headline)
                     Text(lastSyncText).font(.footnote).foregroundStyle(.secondary)
@@ -415,7 +412,7 @@ private struct AppleRemindersDetailView: View {
                              set: { sync.setVisible(calendar.id, $0) })) {
             HStack(spacing: 12) {
                 Circle().fill(Color(argb: calendar.colorArgb)).frame(width: 12, height: 12)
-                Text(calendar.title)
+                Text(calendar.title).foregroundStyle(Color.primary)
                 if !calendar.allowsItemChanges {
                     Image(systemName: "lock.fill").font(.caption).foregroundStyle(.secondary)
                 }
@@ -431,11 +428,12 @@ private struct AppleRemindersDetailView: View {
     private func policyRow(_ value: AppleRemindersSync.RemovalPolicy, title: LocalizedStringKey) -> some View {
         Button { sync.removalPolicy = value } label: {
             HStack {
-                Text(title).foregroundStyle(.primary)
+                Text(title).foregroundStyle(Color.primary)
                 Spacer()
-                if sync.removalPolicy == value { Image(systemName: "checkmark").foregroundStyle(Color.accentColor).fontWeight(.semibold) }
+                if sync.removalPolicy == value { Image(systemName: "checkmark").foregroundStyle(Color.primary).fontWeight(.semibold) }
             }
         }
+        .tint(Color.primary)
     }
 }
 
@@ -558,11 +556,29 @@ struct AppleSyncIssuesView: View {
             Text(issue.message).font(.footnote).foregroundStyle(.secondary)
             HStack(spacing: 24) {
                 Button("Retry") { sync.retry(issueId: issue.id) }
+                    .tint(Color.primary)
                 Button("Discard Changes", role: .destructive) { sync.discard(issueId: issue.id) }
             }
             .buttonStyle(.borderless)
             .padding(.top, 4)
         }
         .padding(.vertical, 4)
+    }
+}
+
+// MARK: - Read-only banner
+
+/// Top of the editor for a reminder in a read-only Apple list.
+struct AppleReadOnlyBanner: View {
+    var body: some View {
+        Section {
+            Label {
+                Text("Read only. Tags, subtasks and other Chrono details can still be edited.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } icon: {
+                Image(systemName: "lock.fill").foregroundStyle(.secondary)
+            }
+        }
     }
 }

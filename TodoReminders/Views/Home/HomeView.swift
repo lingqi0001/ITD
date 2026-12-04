@@ -3,6 +3,7 @@ import SwiftUI
 /// Root screen: smart list grid, "My Lists", search, and the bottom New Reminder / Add List bar.
 struct HomeView: View {
     @EnvironmentObject private var store: ReminderStore
+    @ObservedObject private var cloudRegion = CloudServiceRegion.shared
     @Environment(\.locale) private var locale
     @Environment(\.appSkin) private var appSkin
     @Environment(\.pixelPalette) private var pixelPalette
@@ -1387,8 +1388,10 @@ struct HomeView: View {
                 Button { sheet = .templates } label: {
                     Label("Templates", systemImage: "doc.on.doc")
                 }
-                Button { openUtility(.shared) } label: {
-                    Label("Join Shared List", systemImage: "square.and.arrow.up")
+                if cloudRegion.isAvailable {
+                    Button { openUtility(.shared) } label: {
+                        Label("Join Shared List", systemImage: "square.and.arrow.up")
+                    }
                 }
                 Divider()
                 Button { openUtility(.sync) } label: {
