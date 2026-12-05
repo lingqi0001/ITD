@@ -188,9 +188,7 @@ struct PreviewCardShareButton<Card: View, Label: View>: View {
             showingShare = true
         } label: { label() }
         .disabled(size.width <= 0 || size.height <= 0)
-        .sheet(isPresented: $showingShare) {
-            if let image { ActivitySheet(items: [image]) }
-        }
+        .activityShare(isPresented: $showingShare) { image.map { [$0] } ?? [] }
     }
 }
 

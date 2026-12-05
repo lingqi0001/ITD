@@ -14,6 +14,9 @@ name: TestFlight
 #   ASC_KEY_P8           Full contents of the AuthKey_XXXX.p8 file (the key needs the Admin role for cloud signing)
 # Optional repository variable:
 #   APP_GROUP_ID         App Group shared with the widget extension (default: from WidgetSettings.xcconfig)
+#
+# The `testflight-mac` job uploads the Mac Catalyst build of the same app (same bundle ID, universal
+# purchase). Before its first upload, add the macOS platform to the app in App Store Connect.
 
 on:
   push:
@@ -151,4 +154,114 @@ jobs:
           path: |
             archive.log
             export.log
+          if-no-files-found: ignore
+
+  testflight-mac:
+    # Mac Catalyst build of the same app, signed for the Mac App Store and uploaded to TestFlight for Mac.
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          xcodebuild -version
+
+      - name: Write API key
+        env:
+          P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/asc"
+          printf '%s\n' "$P8" > "$RUNNER_TEMP/asc/AuthKey.p8"
+          chmod 600 "$RUNNER_TEMP/asc/AuthKey.p8"
+
+      - name: Archive
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          APP_GROUP: ${{ vars.APP_GROUP_ID || 'group.com.lingqi.chrono' }}
+          VERSION: ${{ inputs.version || '1.0' }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          set -o pipefail
+          clean() { printf '%s' "$1" | tr -d '<>[:space:]'; }
+          TEAM=$(clean "$TEAM"); KEY_ID=$(clean "$KEY_ID"); ISSUER=$(clean "$ISSUER")
+          xcodebuild archive \
+            -project TodoReminders.xcodeproj \
+            -scheme TodoReminders \
+            -configuration Release \
+            -destination "generic/platform=macOS,variant=Mac Catalyst" \
+            -archivePath "$RUNNER_TEMP/TodoReminders-mac.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey.p8" \
+            -authenticationKeyID "$KEY_ID" \
+            -authenticationKeyIssuerID "$ISSUER" \
+            DEVELOPMENT_TEAM="$TEAM" \
+            CODE_SIGN_STYLE=Automatic \
+            CODE_SIGNING_ALLOWED=NO \
+            TODO_WIDGET_APP_GROUP="$APP_GROUP" \
+            MARKETING_VERSION="$VERSION" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            INFOPLIST_KEY_ITSAppUsesNonExemptEncryption=NO \
+            | tee archive-mac.log | grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)" || true
+          grep -q "ARCHIVE SUCCEEDED" archive-mac.log
+          # Unsigned archive: embed the macOS sandbox entitlements ad hoc (extension first) so export keeps them.
+          APP="$RUNNER_TEMP/TodoReminders-mac.xcarchive/Products/Applications/TodoReminders.app"
+          EXT="$APP/Contents/PlugIns/TodoDesktopWidgets.appex"
+          sed "s|\$(TODO_WIDGET_APP_GROUP)|$APP_GROUP|g" TodoDesktopWidgets-macOS.entitlements > "$RUNNER_TEMP/widget-mac.entitlements"
+          sed "s|\$(TODO_WIDGET_APP_GROUP)|$APP_GROUP|g" TodoReminders-macOS.entitlements > "$RUNNER_TEMP/app-mac.entitlements"
+          if [ -d "$EXT" ]; then
+            codesign --force --sign - --entitlements "$RUNNER_TEMP/widget-mac.entitlements" "$EXT"
+          fi
+          codesign --force --sign - --entitlements "$RUNNER_TEMP/app-mac.entitlements" "$APP"
+          codesign -d --entitlements - "$APP"
+
+      - name: Export and upload to TestFlight
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -o pipefail
+          clean() { printf '%s' "$1" | tr -d '<>[:space:]'; }
+          TEAM=$(clean "$TEAM"); KEY_ID=$(clean "$KEY_ID"); ISSUER=$(clean "$ISSUER")
+          cat > "$RUNNER_TEMP/ExportOptions-mac.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>teamID</key><string>$TEAM</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+            <key>uploadSymbols</key><true/>
+          </dict>
+          </plist>
+          EOF
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/TodoReminders-mac.xcarchive" \
+            -exportPath "$RUNNER_TEMP/export-mac" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions-mac.plist" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey.p8" \
+            -authenticationKeyID "$KEY_ID" \
+            -authenticationKeyIssuerID "$ISSUER" \
+            | tee export-mac.log | grep -E "error:|Upload succeeded|EXPORT (SUCCEEDED|FAILED)|Progress" || true
+          grep -q "EXPORT SUCCEEDED" export-mac.log
+          echo "Uploaded Mac build ${{ github.run_number }} (version ${{ inputs.version || '1.0' }}) to TestFlight." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove API key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc"
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: testflight-mac-logs
+          path: |
+            archive-mac.log
+            export-mac.log
           if-no-files-found: ignore

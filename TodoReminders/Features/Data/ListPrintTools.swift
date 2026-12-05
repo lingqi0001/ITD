@@ -89,3 +89,70 @@ struct ActivitySheet: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: items, applicationActivities: nil) }
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
+
+extension View {
+    /// The system share panel. iPhone / iPad show it in a sheet; a Mac cannot host the share panel
+    /// inside a SwiftUI sheet (it comes up empty), so there it opens as the share popover next to
+    /// this view. `items` is read when the panel opens.
+    func activityShare(isPresented: Binding<Bool>, items: @escaping () -> [Any]) -> some View {
+        modifier(ActivityShareModifier(isPresented: isPresented, items: items))
+    }
+}
+
+private struct ActivityShareModifier: ViewModifier {
+    @Binding var isPresented: Bool
+    let items: () -> [Any]
+
+    func body(content: Content) -> some View {
+        #if targetEnvironment(macCatalyst)
+        content.background(ActivityPopoverAnchor(isPresented: $isPresented, items: items))
+        #else
+        content.sheet(isPresented: $isPresented) { ActivitySheet(items: items()) }
+        #endif
+    }
+}
+
+#if targetEnvironment(macCatalyst)
+/// Invisible anchor that presents `UIActivityViewController` as a popover from its own frame.
+private struct ActivityPopoverAnchor: UIViewRepresentable {
+    @Binding var isPresented: Bool
+    let items: () -> [Any]
+
+    final class Coordinator {
+        weak var controller: UIActivityViewController?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        guard isPresented, context.coordinator.controller == nil else { return }
+        let coordinator = context.coordinator
+        let binding = $isPresented
+        let shared = items()
+        DispatchQueue.main.async {
+            guard coordinator.controller == nil, var host = view.window?.rootViewController else {
+                binding.wrappedValue = false
+                return
+            }
+            while let next = host.presentedViewController, !next.isBeingDismissed { host = next }
+            let controller = UIActivityViewController(activityItems: shared, applicationActivities: nil)
+            controller.popoverPresentationController?.sourceView = view
+            controller.popoverPresentationController?.sourceRect = view.bounds
+            // Called when sharing finishes and when the popover is dismissed without sharing.
+            controller.completionWithItemsHandler = { _, _, _, _ in
+                coordinator.controller = nil
+                binding.wrappedValue = false
+            }
+            coordinator.controller = controller
+            host.present(controller, animated: true)
+        }
+    }
+}
+#endif

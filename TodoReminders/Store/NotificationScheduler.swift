@@ -112,6 +112,10 @@ final class NotificationScheduler: NSObject, ObservableObject, UNUserNotificatio
     private override init() {
         super.init()
         UNUserNotificationCenter.current().delegate = self
+        #if targetEnvironment(macCatalyst)
+        // Regions watched before a relaunch report to this delegate, so it must exist from launch.
+        _ = MacGeofence.shared
+        #endif
         let complete = UNNotificationAction(
             identifier: reminderCompleteActionIdentifier,
             title: String(localized: "Mark as Completed"),
@@ -190,10 +194,6 @@ final class NotificationScheduler: NSObject, ObservableObject, UNUserNotificatio
     }
 
     private func scheduleLocationAlert(for r: Reminder) {
-        #if targetEnvironment(macCatalyst)
-        // Region-triggered notifications are an iPhone / iPad feature; a Mac has no geofencing.
-        return
-        #else
         guard !r.completed, r.locationEnabled,
               (r.locationPreset == .current || r.locationPreset == .home || r.locationPreset == .custom),
               let lat = r.locationLatitude, let lon = r.locationLongitude else { return }
@@ -213,6 +213,10 @@ final class NotificationScheduler: NSObject, ObservableObject, UNUserNotificatio
         content.categoryIdentifier = categoryIdentifier
         content.userInfo = ["reminderId": r.id, "urgent": r.urgent]
         if r.urgent { content.interruptionLevel = .timeSensitive }
+        #if targetEnvironment(macCatalyst)
+        // A Mac has no region-triggered notifications: Chrono watches the region itself while running.
+        MacGeofence.shared.watch(region, reminderId: r.id, content: content, urgent: r.urgent)
+        #else
         let trigger = UNLocationNotificationTrigger(region: region, repeats: false)
         let request = UNNotificationRequest(identifier: "\(r.id).location", content: content, trigger: trigger)
         center.add(request, withCompletionHandler: nil)
@@ -237,6 +241,9 @@ final class NotificationScheduler: NSObject, ObservableObject, UNUserNotificatio
         let identifiers = (ids + children).flatMap { id in suffixes.map { id + $0 } }
         center.removePendingNotificationRequests(withIdentifiers: identifiers)
         center.removeDeliveredNotifications(withIdentifiers: identifiers)
+        #if targetEnvironment(macCatalyst)
+        MacGeofence.shared.stop(reminderIds: ids + children)
+        #endif
         // Bulk rescheduling also leaves a ringing urgent alarm and its follow-ups alone.
         UrgentAlarms.cancel(identifiers, keepingStarted: keepingSnooze)
         for id in ids { Self.subtaskIds.removeValue(forKey: id) }

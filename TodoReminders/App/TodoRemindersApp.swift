@@ -95,6 +95,7 @@ struct TodoRemindersApp: App {
                     UrgentAlarmView(alarm: alarm)
                 }
         }
+        .commands { AppCommands(center: AppCommandCenter.shared) }
     }
 }
 
@@ -294,6 +295,13 @@ struct RootTabView: View {
         })
         .environment(\.openCourse, { courseRoute = $0 })
         .environment(\.locale, selectedLocale)
+        .onAppear {
+            AppCommandCenter.shared.attach(chrome: chrome) { item in
+                if item == .timerSkin { showTimerSkin = true } else { utility = item }
+            }
+        }
+        .task(id: tabs) { AppCommandCenter.shared.tabs = tabs }
+        .onReceive(chrome.$sidebarExpanded) { AppCommandCenter.shared.sidebarShown = $0 }
         .task {
             NotificationScheduler.shared.configure { reminderId in
                 store.toggleCompleted(reminderId)

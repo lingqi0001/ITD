@@ -74,7 +74,10 @@ struct BackupToolsView: View {
             .alert("Import Error", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
                 Button("OK") { errorText = nil }
             } message: { Text(errorText ?? "") }
-            .sheet(item: $shareEnvelope) { ActivitySheet(items: [$0.url]) }
+            .activityShare(isPresented: Binding(get: { shareEnvelope != nil },
+                                                set: { if !$0 { shareEnvelope = nil } })) {
+                shareEnvelope.map { [$0.url] } ?? []
+            }
         }
     }
 

@@ -672,6 +672,11 @@ private struct QuadrantPresentations: ViewModifier {
             .alert("Some Items Not Moved", isPresented: presence(\.notice), presenting: controller.notice) { _ in
                 Button("OK", role: .cancel) {}
             } message: { Text($0) }
+            #if targetEnvironment(macCatalyst)
+            .activityShare(isPresented: Binding(get: { controller.printItems != nil }, set: { if !$0 { controller.printItems = nil } })) {
+                controller.printItems.map { [QuadrantExportFile.text(controller.printableText($0, reminders: store, calendars: calendarStore))] } ?? []
+            }
+            #else
             .sheet(isPresented: Binding(get: { controller.printItems != nil }, set: { if !$0 { controller.printItems = nil } })) {
                 if let items = controller.printItems {
                     NavigationStack {
@@ -682,6 +687,7 @@ private struct QuadrantPresentations: ViewModifier {
                     }
                 }
             }
+            #endif
     }
     private func presence<T>(_ keyPath: ReferenceWritableKeyPath<QuadrantController, T?>) -> Binding<Bool> {
         Binding(get: { controller[keyPath: keyPath] != nil }, set: { if !$0 { controller[keyPath: keyPath] = nil } })
