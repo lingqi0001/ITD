@@ -7,8 +7,10 @@ struct IntervalDesktopIntent: DesktopSelectionIntent {
     static var desktopKind: DesktopWidgetKind { .interval }
     @Parameter(title: "Item") var item: IntervalDesktopEntity?
     @Parameter(title: "Show Photo", default: true) var showPhoto: Bool
+    @Parameter(title: "Show Title Icon", default: true) var showTitleIcon: Bool
     var selectedCardID: String? { item?.id }
     var showsCover: Bool { showPhoto }
+    var showsTitleIcon: Bool { showTitleIcon }
 }
 
 struct IntervalDesktopWidget: Widget {
@@ -129,14 +131,12 @@ struct IntervalDesktopContent: View {
 
     // MARK: Families
 
+    // One title line only: the activity while idle, the current phase while running
+    // (showing both read as two names for the same thing, e.g. "Workout" over "Work").
+
     private func small(_ state: DesktopWidgetState, size: CGSize) -> some View {
-        let roomy = size.height >= 124
         let active = phase(state).isActive
         return VStack(alignment: .leading, spacing: 0) {
-            if active && roomy {
-                activityLine(font: 11)
-                    .padding(.bottom, 3)
-            }
             phaseLine(state, font: active ? 14 : 15, icon: active ? 13 : 14, lines: active ? 1 : 2)
             Spacer(minLength: 4)
             clock(state, size: 36)
@@ -152,10 +152,6 @@ struct IntervalDesktopContent: View {
         return VStack(alignment: .leading, spacing: 9) {
             HStack(alignment: .top, spacing: 14) {
                 VStack(alignment: .leading, spacing: 0) {
-                    if active {
-                        activityLine(font: 12)
-                            .padding(.bottom, 3)
-                    }
                     phaseLine(state, font: 15, icon: 14, lines: active ? 1 : 2)
                     detailText(state, font: 12)
                         .padding(.top, 2)
@@ -175,17 +171,21 @@ struct IntervalDesktopContent: View {
     private func large(_ state: DesktopWidgetState, size: CGSize) -> some View {
         let compact = size.height < 290
         let active = phase(state).isActive
+        let note = active ? detail(state) : state.subtitle
         return VStack(alignment: .leading, spacing: compact ? 6 : 8) {
             HStack(alignment: .center, spacing: 10) {
-                badge(size: compact ? 26 : 32, icon: compact ? 13 : 16)
+                if entry.showsTitleIcon {
+                    badge(symbol: phaseSymbol(state), color: phaseColor(state),
+                          size: compact ? 26 : 32, icon: compact ? 13 : 16)
+                }
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(activityTitle)
+                    Text(phaseTitle(state))
                         .font(.system(size: compact ? 16 : 18, weight: .semibold))
                         .foregroundStyle(ink.primary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
-                    if !state.subtitle.isEmpty {
-                        Text(state.subtitle)
+                    if !note.isEmpty {
+                        Text(note)
                             .font(.system(size: compact ? 11 : 12, weight: .medium))
                             .foregroundStyle(ink.secondary)
                             .lineLimit(1)
@@ -193,21 +193,6 @@ struct IntervalDesktopContent: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            if active {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    phaseLine(state, font: compact ? 15 : 17, icon: compact ? 14 : 16, lines: 1)
-                        .layoutPriority(1)
-                    let note = detail(state)
-                    if !note.isEmpty {
-                        Text(note)
-                            .font(.system(size: compact ? 12 : 13, weight: .medium))
-                            .foregroundStyle(ink.secondary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.75)
-                    }
-                }
-                .padding(.top, compact ? 0 : 2)
             }
             clock(state, size: compact ? 50 : 60)
             strip(state, height: compact ? 7 : 8)
@@ -220,36 +205,25 @@ struct IntervalDesktopContent: View {
 
     // MARK: Pieces
 
-    private func badge(size: CGFloat, icon: CGFloat) -> some View {
-        Image(systemName: activitySymbol)
+    private func badge(symbol: String, color: Color, size: CGFloat, icon: CGFloat) -> some View {
+        Image(systemName: symbol)
             .font(.system(size: icon, weight: .semibold))
-            .foregroundStyle(ink.primary)
+            .foregroundStyle(color)
             .frame(width: size, height: size)
             .background(Circle().fill(ink.track))
+            .widgetAccentable()
             .accessibilityHidden(true)
-    }
-
-    private func activityLine(font: CGFloat) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: activitySymbol)
-                .font(.system(size: font - 1, weight: .semibold))
-                .accessibilityHidden(true)
-            Text(activityTitle)
-                .font(.system(size: font, weight: .medium))
-                .lineLimit(1)
-                .truncationMode(.tail)
-        }
-        .foregroundStyle(ink.secondary)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func phaseLine(_ state: DesktopWidgetState, font: CGFloat, icon: CGFloat, lines: Int) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: phaseSymbol(state))
-                .font(.system(size: icon, weight: .semibold))
-                .foregroundStyle(phaseColor(state))
-                .widgetAccentable()
-                .accessibilityHidden(true)
+            if entry.showsTitleIcon {
+                Image(systemName: phaseSymbol(state))
+                    .font(.system(size: icon, weight: .semibold))
+                    .foregroundStyle(phaseColor(state))
+                    .widgetAccentable()
+                    .accessibilityHidden(true)
+            }
             Text(phaseTitle(state))
                 .font(.system(size: font, weight: .semibold))
                 .foregroundStyle(ink.primary)

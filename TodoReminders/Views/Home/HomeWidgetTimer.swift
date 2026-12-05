@@ -270,7 +270,7 @@ struct IntervalHomeWidget: View {
             .equatable()
             .task(id: TaskKey(store: timerStore.map(ObjectIdentifier.init), sequenceId: sequence.id)) {
                 guard let timerStore else { live = nil; return }
-                for await run in timerStore.$interval.values {
+                for await run in timerStore.intervalUpdates.values {
                     let next = Self.live(run, sequenceId: sequence.id)
                     if next != live { live = next }
                 }

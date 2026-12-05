@@ -59,17 +59,11 @@ extension AppMenu where Label == Text {
     }
 }
 
-private struct PixelMenuTriggerStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var enabled
-    func makeBody(configuration: Configuration) -> some View {
-        let down = configuration.isPressed && enabled
-        return configuration.label
-            .padding(.horizontal, 8)
-            .frame(minWidth: 44, minHeight: 44)
-            .background(PixelPanelBackground(style: down ? .sunken : .raised, shadow: !down))
-            .offset(y: down ? 2 : 0)
-            .opacity(enabled ? 1 : 0.45)
-            .contentShape(Rectangle())
+private struct PixelMenuTriggerStyle: PrimitiveButtonStyle {
+    @Environment(\.isPixelToolbarGroup) private var inToolbar
+    @ViewBuilder func makeBody(configuration: Configuration) -> some View {
+        if inToolbar { Button(configuration).buttonStyle(PixelToolbarCellStyle()) }
+        else { Button(configuration).buttonStyle(.plain) }
     }
 }
 

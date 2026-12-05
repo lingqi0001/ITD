@@ -43,7 +43,7 @@ struct TimerSkinSheet: View {
                         }
                     }
                     .padding(.vertical, 14)
-                    .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(cardColor))
+                    .background(RoundedRectangle(cornerRadius: 26, style: .continuous).pixelFill(cardColor))
                     if isCustom {
                         VStack(spacing: 0) {
                             ColorPicker("Face Colour", selection: customBinding(face: true), supportsOpacity: false)
@@ -52,7 +52,7 @@ struct TimerSkinSheet: View {
                             ColorPicker("Accent Colour", selection: customBinding(face: false), supportsOpacity: false)
                                 .padding(.horizontal, 16).padding(.vertical, 10)
                         }
-                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(cardColor))
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).pixelFill(cardColor))
                         .padding(.top, 12)
                         .transition(.opacity.combined(with: .move(edge: .top)))
                     }

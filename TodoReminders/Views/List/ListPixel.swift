@@ -119,7 +119,7 @@ struct ListPixelSurface: View {
         if isPixel {
             PixelNotchedRect().fill(fill)
         } else {
-            RoundedRectangle(cornerRadius: radius, style: .continuous).fill(fill)
+            RoundedRectangle(cornerRadius: radius, style: .continuous).pixelFill(fill)
         }
     }
 }
@@ -135,7 +135,7 @@ struct ListPixelCardBackground: View {
         if isPixel {
             PixelPanelBackground(style: .raised, shadow: true, shadowOpacity: 0.25)
         } else {
-            RoundedRectangle(cornerRadius: radius, style: .continuous).fill(fill)
+            RoundedRectangle(cornerRadius: radius, style: .continuous).pixelFill(fill)
         }
     }
 }
@@ -170,7 +170,7 @@ struct ListPixelChipShape: View {
         } else if circle {
             Circle().fill(fill)
         } else {
-            Capsule().fill(fill)
+            Capsule().pixelFill(fill)
         }
     }
 }

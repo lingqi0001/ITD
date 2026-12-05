@@ -294,10 +294,10 @@ struct HomeTrayGlass: ViewModifier {
         if #available(iOS 26.0, *) {
             content.glassEffect(.regular.interactive(), in: Capsule())
         } else {
-            content.background(.regularMaterial, in: Capsule())
+            content.pixelAwareBackground(.regularMaterial, in: Capsule())
         }
         #else
-        content.background(.regularMaterial, in: Capsule())
+        content.pixelAwareBackground(.regularMaterial, in: Capsule())
         #endif
     }
 }

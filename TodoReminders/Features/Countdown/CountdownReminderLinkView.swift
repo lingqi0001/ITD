@@ -35,7 +35,7 @@ enum FeatureTimerLinks {
     }
 }
 
-/// Native full-screen timer presentation used by calendar and countdown detail surfaces.
+/// Full-screen timer opened from a linked course, reminder, calendar event or countdown.
 struct LinkedTimerScreenModifier: ViewModifier {
     @Binding var isPresented: Bool
 
@@ -43,7 +43,7 @@ struct LinkedTimerScreenModifier: ViewModifier {
     // The cover inherits the environment objects, TimerStore included.
     func body(content: Content) -> some View {
         content.fullScreenCover(isPresented: $isPresented) {
-            TimerRootView()
+            LinkedTimerPresentation(isPresented: $isPresented)
         }
     }
 }
@@ -109,7 +109,7 @@ struct CountdownReminderLinkView: View {
                     }
                 }
             }
-            .listStyle(.insetGrouped)
+            .appGroupedListStyle()
             .navigationTitle("Link Reminder")
             .menusPixelPage(title: "Link Reminder")
             .navigationBarTitleDisplayMode(.inline)

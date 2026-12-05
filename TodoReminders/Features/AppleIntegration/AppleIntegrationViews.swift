@@ -43,7 +43,7 @@ private struct AppleIntegrationRow: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 7).padding(.vertical, 1)
-                        .background(Capsule().fill(Color.red))
+                        .background(Capsule().pixelFill(Color.red))
                 }
                 Text(status).foregroundStyle(.secondary)
             }
@@ -118,7 +118,7 @@ private struct AppleRemindersIntroView: View {
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(uiColor: .secondarySystemGroupedBackground)))
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).pixelFill(Color(uiColor: .secondarySystemGroupedBackground)))
 
                 switch sync.access {
                 case .denied, .restricted:
@@ -186,7 +186,7 @@ private struct AppleRemindersScopeView: View {
     @State private var userEditedSelection = false
 
     var body: some View {
-        Form {
+        AppForm {
             ForEach(sync.accounts) { account in
                 Section(account.title) {
                     ForEach(account.calendars) { calendar in
@@ -277,7 +277,7 @@ private struct AppleRemindersDetailView: View {
     @State private var errorText: String?
 
     var body: some View {
-        Form {
+        AppForm {
             statusSection
             if sync.access == .full {
                 ForEach(sync.accounts) { account in
@@ -464,7 +464,7 @@ private struct AppleNewListSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            AppForm {
                 Section {
                     TextField("List Name", text: $name)
                 }.pixelFormSection()
@@ -503,7 +503,7 @@ struct AppleSyncIssuesView: View {
     var body: some View {
         let conflicts = sync.issues.filter { $0.kind == .conflict }
         let failures = sync.issues.filter { $0.kind == .writeFailed }
-        Form {
+        AppForm {
             if sync.issues.isEmpty {
                 Section { Text("No sync issues.").foregroundStyle(.secondary) }.pixelFormSection()
             }
@@ -562,7 +562,7 @@ struct AppleSyncIssuesView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(10)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color(uiColor: .separator), lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).pixelStrokeBorder(Color(uiColor: .separator), lineWidth: 1))
         }
         .buttonStyle(.plain)
     }

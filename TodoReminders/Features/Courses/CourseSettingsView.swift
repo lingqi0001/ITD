@@ -14,7 +14,7 @@ struct CourseSettingsView: View {
         let book = courseStore.book
         let term = book.currentTerm
         let hasCourses = !book.courses.isEmpty || calendarStore.events.contains { $0.courseSlot != nil }
-        Form {
+        AppForm {
             Section {
                 Button(role: .destructive) {
                     confirmClearCourses = true
@@ -242,13 +242,9 @@ struct CourseAddHolidayView: View {
 
     var body: some View {
         let term = courseStore.book.term(termId)
-        Form {
+        AppForm {
             Section {
-                Picker("Source", selection: $fromCalendar) {
-                    Text("Choose dates").tag(false)
-                    Text("From calendar").tag(true)
-                }
-                .pickerStyle(.segmented)
+                CourseSegmentedPicker("Source", options: [(false, "Choose dates"), (true, "From calendar")], selection: $fromCalendar)
                 .labelsHidden()
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
@@ -409,7 +405,7 @@ struct CourseIcsImportView: View {
     }
 
     var body: some View {
-        Form {
+        AppForm {
             Section {
                 TextField("ICS link (webcal:// or https://)", text: $url)
                     .keyboardType(.URL)

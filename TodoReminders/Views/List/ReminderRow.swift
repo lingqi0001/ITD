@@ -301,7 +301,7 @@ struct ReminderRow: View {
                         }
                     }
                     .frame(width: 44, height: 34)
-                    .clipShape(isPixel ? AnyShape(PixelNotchedRect()) : AnyShape(RoundedRectangle(cornerRadius: 9, style: .continuous)))
+                    .pixelAwareClip(isPixel ? AnyShape(PixelNotchedRect()) : AnyShape(RoundedRectangle(cornerRadius: 9, style: .continuous)))
                 }
             }
         }

@@ -181,7 +181,7 @@ jobs:
           KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ISSUER: ${{ secrets.ASC_ISSUER_ID }}
           APP_GROUP: ${{ vars.APP_GROUP_ID || 'group.com.lingqi.chrono' }}
-          VERSION: ${{ inputs.version || '1.0' }}
+          VERSION: ${{ inputs.version || '1.0.1' }}
           BUILD_NUMBER: ${{ github.run_number }}
         run: |
           set -o pipefail
@@ -250,7 +250,7 @@ jobs:
             -authenticationKeyIssuerID "$ISSUER" \
             | tee export-mac.log | grep -E "error:|Upload succeeded|EXPORT (SUCCEEDED|FAILED)|Progress" || true
           grep -q "EXPORT SUCCEEDED" export-mac.log
-          echo "Uploaded Mac build ${{ github.run_number }} (version ${{ inputs.version || '1.0' }}) to TestFlight." >> "$GITHUB_STEP_SUMMARY"
+          echo "Uploaded Mac build ${{ github.run_number }} (version ${{ inputs.version || '1.0.1' }}) to TestFlight." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Remove API key
         if: always()

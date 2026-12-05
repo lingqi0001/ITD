@@ -528,7 +528,7 @@ struct ReminderDateTimeSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            AppForm {
                 DatePicker("Date", selection: $date, displayedComponents: .date)
                     .datePickerStyle(.graphical)
                 Toggle("Time", isOn: $includeTime.animation())
@@ -826,7 +826,7 @@ struct ScrollSwipeRow<Content: View>: View {
         return Button(action: onTap) {
             VStack(spacing: 5) {
                 ZStack(alignment: iconAlignment) {
-                    Capsule(style: .continuous).fill(item.tint)
+                    Capsule(style: .continuous).pixelFill(item.tint)
                     Image(systemName: item.systemImage)
                         .font(.system(size: m.iconSize, weight: .semibold))
                         .foregroundStyle(.white)

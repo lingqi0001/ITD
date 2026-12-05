@@ -378,7 +378,7 @@ private struct ProgressLine: View {
             }
         }
         .frame(height: 3)
-        .clipShape(RoundedRectangle(cornerRadius: 2))
+        .pixelAwareClip(RoundedRectangle(cornerRadius: 2))
     }
 }
 
@@ -471,8 +471,8 @@ private struct ClassRow: View {
         let roomPresent = hasRoom(b)
         ClassRowLayout(periodWidth: periodWidth, hasRoom: roomPresent, hPad: hPad) {
             RoundedRectangle(cornerRadius: 2)
-                .fill(current ? ink.primary : b.color)
-                .overlay { RoundedRectangle(cornerRadius: 2).strokeBorder(ink.primary.opacity(ink.isLight ? 0.25 : 0.6), lineWidth: 0.5) }
+                .pixelFill(current ? ink.primary : b.color)
+                .overlay { RoundedRectangle(cornerRadius: 2).pixelStrokeBorder(ink.primary.opacity(ink.isLight ? 0.25 : 0.6), lineWidth: 0.5) }
             WText(showTime ? tx.time(b.startAt) : tx.shortPeriod(b), 11, alpha: 0.8)
             WText(b.name, 12, weight: .semibold)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -483,7 +483,7 @@ private struct ClassRow: View {
         .frame(height: height)
         .background {
             if current {
-                RoundedRectangle(cornerRadius: 5).fill(ink.primary.opacity(ink.isLight ? 0.10 : 0.20))
+                RoundedRectangle(cornerRadius: 5).pixelFill(ink.primary.opacity(ink.isLight ? 0.10 : 0.20))
             }
         }
         .opacity(past ? 0.45 : 1)
@@ -552,8 +552,8 @@ private struct CourseTimeline: View {
                 let idleBlockText: Color = HomeCardPalette.luma(of: b.color) > 0.72 ? HomeCardPalette.darkInk : .white
                 let blockText: Color = current ? b.color : idleBlockText
                 ZStack {
-                    RoundedRectangle(cornerRadius: 4).fill(current ? ink.primary : b.color)
-                    RoundedRectangle(cornerRadius: 4).strokeBorder(ink.primary.opacity(current ? 1 : 0.55), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 4).pixelFill(current ? ink.primary : b.color)
+                    RoundedRectangle(cornerRadius: 4).pixelStrokeBorder(ink.primary.opacity(current ? 1 : 0.55), lineWidth: 1)
                     ViewThatFits(in: .horizontal) {
                         WText(b.name, 10, weight: .semibold, color: blockText).padding(.horizontal, 3)
                         WText(tx.shortPeriod(b), 9, color: blockText)
@@ -571,7 +571,7 @@ private struct CourseTimeline: View {
         .frame(height: 18)
         .frame(maxWidth: .infinity)
         .background(ink.primary.opacity(ink.isLight ? 0.10 : 0.14))
-        .clipShape(RoundedRectangle(cornerRadius: 5))
+        .pixelAwareClip(RoundedRectangle(cornerRadius: 5))
     }
 }
 
@@ -840,7 +840,7 @@ private struct Course2x2: View {
         .padding(.horizontal, 9)
         .padding(.vertical, 7)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10).fill(ink.primary.opacity(ink.isLight ? 0.08 : 0.16)))
+        .background(RoundedRectangle(cornerRadius: 10).pixelFill(ink.primary.opacity(ink.isLight ? 0.08 : 0.16)))
     }
 
     var body: some View {

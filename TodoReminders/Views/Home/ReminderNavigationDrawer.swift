@@ -42,7 +42,7 @@ struct ReminderNavigationDrawer: View {
             .navigationTitle("Lists")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button { showSmartSettings = true } label: { Image(systemName: "slider.horizontal.3") }.accessibilityLabel("Smart List Settings") }
+                AppToolbarItemGroup(placement: .topBarLeading) { Button { showSmartSettings = true } label: { Image(systemName: "slider.horizontal.3") }.accessibilityLabel("Smart List Settings") }
                 .pixelHidesGlass()
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.appConfirmationButton() }
                 .pixelHidesGlass()

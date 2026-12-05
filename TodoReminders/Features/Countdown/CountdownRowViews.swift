@@ -6,8 +6,7 @@ struct CountdownBadgeView: View {
     let systemName: String
 
     var body: some View {
-        Image(systemName: systemName)
-            .font(.system(size: 15, weight: .semibold))
+        AppSymbol(systemName, size: 15)
             .foregroundStyle(Color.white)
             .frame(width: 32, height: 32)
             .background(Circle().fill(color))

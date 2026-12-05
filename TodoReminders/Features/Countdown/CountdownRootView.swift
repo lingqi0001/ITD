@@ -676,7 +676,7 @@ struct CountdownRootView: View {
     /// Android countdown pill: More, Search ("+" is the floating button).
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        ToolbarItemGroup(placement: .topBarTrailing) {
+        AppToolbarItemGroup(placement: .topBarTrailing, showsBackground: !editMode.isEditing) {
             if editMode.isEditing {
                 Button("Done") {
                     finishResizing()
@@ -801,7 +801,7 @@ private struct CountdownListCard: ViewModifier {
         } else {
             content
                 .background(CountdownPalette.rowBackground)
-                .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                .pixelAwareClip(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         }
     }
 }

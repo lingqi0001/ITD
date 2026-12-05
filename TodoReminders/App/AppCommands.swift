@@ -42,6 +42,11 @@ final class AppCommandCenter: ObservableObject {
 
 /// Menu bar items and their shortcuts. Standard Mac keys: ⌘N new, ⌘, settings, ⌃⌘S sidebar,
 /// ⌘1…⌘9 tabs (Go menu, in the user's tab order).
+///
+/// Rule: a shortcut the system already gives a standard command (⌘N New Window, ⌘, Settings,
+/// ⌃⌘S Show Sidebar…) must live in a `CommandGroup(replacing:)` of that command's placement, never
+/// `before:`/`after:` or a custom menu. UIKit aborts the whole main-menu rebuild when two items share
+/// a shortcut, which crashes the app on the next key press (iPad, TestFlight 1.0.1 (14)).
 struct AppCommands: Commands {
     @ObservedObject var center: AppCommandCenter
 
@@ -55,7 +60,10 @@ struct AppCommands: Commands {
                 .keyboardShortcut(",")
             Button("Sync") { center.open(.sync) }
         }
-        CommandGroup(before: .sidebar) {
+        // Replace (not insert before) the system sidebar group: when a split-view sidebar is on screen,
+        // iPadOS adds its own "Show/Hide Sidebar" there, and two such items make the main-menu rebuild
+        // abort with a duplicate-element assertion (crash on the next key press, TestFlight 1.0.1 (14)).
+        CommandGroup(replacing: .sidebar) {
             Button(center.sidebarShown ? "Hide Sidebar" : "Show Sidebar") { center.toggleSidebar() }
                 .keyboardShortcut("s", modifiers: [.command, .control])
         }

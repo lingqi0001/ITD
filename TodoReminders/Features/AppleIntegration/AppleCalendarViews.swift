@@ -49,7 +49,7 @@ private struct AppleCalendarIntroView: View {
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Color(uiColor: .secondarySystemGroupedBackground)))
+                .background(RoundedRectangle(cornerRadius: 26, style: .continuous).pixelFill(Color(uiColor: .secondarySystemGroupedBackground)))
 
                 switch sync.access {
                 case .denied, .restricted, .writeOnly:
@@ -113,7 +113,7 @@ private struct AppleCalendarScopeView: View {
     @State private var userEditedSelection = false
 
     var body: some View {
-        Form {
+        AppForm {
             ForEach(sync.accounts) { account in
                 Section(account.title) {
                     ForEach(account.calendars) { calendar in
@@ -205,7 +205,7 @@ private struct AppleCalendarDetailView: View {
     @State private var errorText: String?
 
     var body: some View {
-        Form {
+        AppForm {
             statusSection
             if sync.access == .full {
                 ForEach(sync.accounts) { account in
@@ -412,7 +412,7 @@ private struct AppleExportTargetView: View {
     @ObservedObject private var export = AppleCalendarExport.shared
 
     var body: some View {
-        Form {
+        AppForm {
             Section {
                 row(nil, title: String(localized: "Off"), color: nil)
             }.pixelFormSection()
@@ -470,7 +470,7 @@ private struct AppleNewCalendarSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            AppForm {
                 Section { TextField("Calendar Name", text: $name) }.pixelFormSection()
                 Section { UnifiedColorPickerRows(argb: $argb) }.pixelFormSection()
             }
@@ -509,7 +509,7 @@ struct AppleEventIssuesView: View {
     var body: some View {
         let conflicts = sync.issues.filter { $0.kind == .conflict }
         let failures = sync.issues.filter { $0.kind == .writeFailed }
-        Form {
+        AppForm {
             if sync.issues.isEmpty {
                 Section { Text("No sync issues.").foregroundStyle(.secondary) }.pixelFormSection()
             }
@@ -568,7 +568,7 @@ struct AppleEventIssuesView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(10)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color(uiColor: .separator), lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).pixelStrokeBorder(Color(uiColor: .separator), lineWidth: 1))
         }
         .buttonStyle(.plain)
     }

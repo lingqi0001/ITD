@@ -339,7 +339,7 @@ extension View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).pixelFill(Color(.secondarySystemGroupedBackground)))
             .contentShape(.dragPreview, RoundedRectangle(cornerRadius: 12, style: .continuous))
             .onAppear { CrossScreenDrag.shared.begin(payload: payload) }
         }
@@ -373,7 +373,7 @@ private struct CrossScreenSpringLoadModifier: ViewModifier {
             .background {
                 if isHovered {
                     RoundedRectangle(cornerRadius: highlightRadius, style: .continuous)
-                        .fill(Color.accentColor.opacity(0.16))
+                        .pixelFill(Color.accentColor.opacity(0.16))
                 }
             }
             .scaleEffect(isHovered ? 1.04 : 1)
@@ -425,7 +425,7 @@ private struct CrossScreenListDropModifier: ViewModifier {
             .overlay {
                 if isHovered {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Color.accentColor.opacity(0.16))
+                        .pixelFill(Color.accentColor.opacity(0.16))
                         .allowsHitTesting(false)
                 }
             }

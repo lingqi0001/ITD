@@ -146,7 +146,7 @@ struct CalendarEventEditorView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            AppForm {
                 // Android NewEventContent order: Title → Starts / Ends / All-day / Repeat → Location
                 // → Options (Calendar, Alert, Travel Time) → Details (Notes, URL).
                 Group {
@@ -580,10 +580,10 @@ struct CalendarEventDetailView: View {
                 }.pixelFormSection()
             }
         }
-        .listStyle(.insetGrouped)
+        .appGroupedListStyle()
         .toolbar {
             if !readOnly {
-                ToolbarItem(placement: .topBarTrailing) {
+                AppToolbarItemGroup(placement: .topBarTrailing) {
                     Button("Edit") { sheet = .editEvent(id: event.id) }.tint(.primary)
                 }
                 .pixelHidesGlass()
@@ -593,7 +593,7 @@ struct CalendarEventDetailView: View {
                 }
                 #endif
             }
-            ToolbarItem(placement: .topBarTrailing) {
+            AppToolbarItemGroup(placement: .topBarTrailing) {
                 AppMenu {
                     AppMenuShareLink(item: CalendarICSInterchange.document(name: event.title, events: [event])) {
                         Label("Share (.ics)", systemImage: "square.and.arrow.up")

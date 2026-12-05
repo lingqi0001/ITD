@@ -6,7 +6,9 @@ struct TimerShortcutDesktopIntent: DesktopSelectionIntent {
     static var title: LocalizedStringResource = "Timer Shortcut"
     static var desktopKind: DesktopWidgetKind { .timerShortcut }
     @Parameter(title: "Item") var item: TimerShortcutDesktopEntity?
+    @Parameter(title: "Show Title Icon", default: true) var showTitleIcon: Bool
     var selectedCardID: String? { item?.id }
+    var showsTitleIcon: Bool { showTitleIcon }
 }
 
 struct TimerShortcutDesktopWidget: Widget {
@@ -149,13 +151,16 @@ struct TimerShortcutDesktopContent: View {
         }
     }
 
+    @ViewBuilder
     private func badge(size: CGFloat, icon: CGFloat) -> some View {
-        Image(systemName: symbol)
-            .font(.system(size: icon, weight: .semibold))
-            .foregroundStyle(ink.primary)
-            .frame(width: size, height: size)
-            .background(Circle().fill(ink.track))
-            .accessibilityHidden(true)
+        if entry.showsTitleIcon {
+            Image(systemName: symbol)
+                .font(.system(size: icon, weight: .semibold))
+                .foregroundStyle(ink.primary)
+                .frame(width: size, height: size)
+                .background(Circle().fill(ink.track))
+                .accessibilityHidden(true)
+        }
     }
 
     private func titleView(_ state: DesktopWidgetState, font: CGFloat, lines: Int) -> some View {

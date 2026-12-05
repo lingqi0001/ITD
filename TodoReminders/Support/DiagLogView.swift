@@ -32,7 +32,7 @@ struct DiagLogView: View {
         .navigationTitle("Add Widget Log")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
+            AppToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
                     UIPasteboard.general.string = text
                     copied = true

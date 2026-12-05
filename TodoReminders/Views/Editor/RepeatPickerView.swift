@@ -17,7 +17,7 @@ struct RepeatPickerView: View {
     }
 
     var body: some View {
-        Form {
+        AppForm {
             Section {
                 ForEach(RepeatPreset.allCases.filter { $0 != .custom }) { preset in
                     Button {

@@ -120,7 +120,7 @@ struct CalendarBirthdayImportView: View {
                             Text("Birthdays are imported as yearly, date-only countdowns.")
                         }
                     }
-                    .listStyle(.insetGrouped)
+                    .appGroupedListStyle()
                 }
             }
             .navigationTitle("Import Birthdays")

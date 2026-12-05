@@ -197,6 +197,9 @@ enum ListPalette {
         "tv.fill", "music.note", "tv.and.mediabox", "gamecontroller.fill", "headphones", "leaf.fill",
         "carrot.fill", "figure.stand", "figure.2", "figure.2.and.child.holdinghands",
     ]
+
+    /// List icons followed by the subject icons (icon pickers outside Courses).
+    static let iconsWithSubjects: [String] = icons + SubjectIcon.names
 }
 
 extension Color {

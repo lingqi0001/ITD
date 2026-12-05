@@ -87,14 +87,14 @@ struct GroceryListView: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
+        .appGroupedListStyle()
         .scrollContentBackground(.hidden)
         .background(ListPixelPageBackground())
         .todoListScrollChrome(Text(list.name))
         .navigationTitle(list.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            AppToolbarItemGroup(placement: .topBarTrailing) {
                 AppMenu {
                     Button { showListInfo = true } label: { Label("Show List Info", systemImage: "info.circle") }
                     Button { updateShowCompleted(!list.showCompleted) } label: {

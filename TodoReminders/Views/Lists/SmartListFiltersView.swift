@@ -32,7 +32,7 @@ struct SmartListFiltersView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            AppForm {
                 Section { matchModeRow }.pixelFormSection()
 
                 let enabled = FilterKind.allCases.filter { $0.isEnabled(in: draft) }
@@ -104,7 +104,7 @@ struct SmartListFiltersView: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
-                .background(Color(.tertiarySystemFill), in: Capsule())
+                .pixelAwareBackground(Color(.tertiarySystemFill), in: Capsule())
             }
             Text("filters.")
         }
@@ -230,9 +230,9 @@ struct SmartListFiltersView: View {
                         .frame(height: 34)
                         .background {
                             switch state {
-                            case .included: Capsule().fill(Color.accentColor)
-                            case .excluded: Capsule().strokeBorder(Color.accentColor, lineWidth: 1.5)
-                            case .unselected: Capsule().fill(Color(.tertiarySystemFill))
+                            case .included: Capsule().pixelFill(Color.accentColor)
+                            case .excluded: Capsule().pixelStrokeBorder(Color.accentColor, lineWidth: 1.5)
+                            case .unselected: Capsule().pixelFill(Color(.tertiarySystemFill))
                             }
                         }
                 }

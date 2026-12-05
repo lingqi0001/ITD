@@ -28,7 +28,7 @@ final class DesktopWidgetPublisher: ObservableObject {
             timer.$endAtMs.removeDuplicates().dropFirst().map { _ in () }.eraseToAnyPublisher(),
             timer.$activePreset.removeDuplicates().dropFirst().map { _ in () }.eraseToAnyPublisher(),
             timer.$paletteId.removeDuplicates().dropFirst().map { _ in () }.eraseToAnyPublisher(),
-            timer.$interval.map { run in
+            timer.intervalUpdates.map { run in
                 "\(run.sequence?.id ?? "")|\(run.status.rawValue)|\(run.index)|\(run.endAt)|\(run.status == .running ? 0 : run.remainingMs)"
             }.removeDuplicates().dropFirst().map { _ in () }.eraseToAnyPublisher()
         ]

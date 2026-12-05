@@ -231,6 +231,6 @@ extension View {
     func homePixelPlainRow() -> some View { modifier(HomePixelPlainRow()) }
 
     @ViewBuilder func homeListStyle(pixel: Bool) -> some View {
-        if pixel { listStyle(.plain) } else { listStyle(.insetGrouped) }
+        if pixel { listStyle(.plain) } else { appGroupedListStyle() }
     }
 }

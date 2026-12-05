@@ -55,7 +55,7 @@ struct CourseRescheduleView: View {
         .interactiveDismissDisabled(hasChanges)
         .toolbar {
             if hasChanges {
-                ToolbarItem(placement: .topBarLeading) {
+                AppToolbarItemGroup(placement: .topBarLeading) {
                     Button { confirmDiscard = true } label: { Image(systemName: "xmark") }
                         .accessibilityLabel(Text("Cancel"))
                         .tint(.primary)
@@ -85,12 +85,9 @@ struct CourseRescheduleView: View {
     private func form(event: CalendarEvent, slot: CourseSlot, course: Course, book: CourseBook) -> some View {
         let term = book.term(course.termId)
         let today = CourseDay.today
-        Form {
+        AppForm {
             Section {
-                Picker("Mode", selection: $mode) {
-                    ForEach(RescheduleMode.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
+                CourseSegmentedPicker("Mode", options: RescheduleMode.allCases.map { ($0, $0.title) }, selection: $mode)
                 .labelsHidden()
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())

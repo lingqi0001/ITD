@@ -90,7 +90,7 @@ struct IntervalEditorView: View {
                 content()
             }
             .background(sectionBackground)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .pixelAwareClip(RoundedRectangle(cornerRadius: 16, style: .continuous))
             if let footer {
                 Text(footer)
                     .font(.footnote)
@@ -207,7 +207,7 @@ struct IntervalEditorView: View {
                     HStack(spacing: 12) {
                         if let image = CountdownCoverStore.image(for: draft.imagePath, maxPixel: 200) {
                             Image(uiImage: image).resizable().scaledToFill()
-                                .frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .frame(width: 40, height: 40).pixelAwareClip(RoundedRectangle(cornerRadius: 10, style: .continuous))
                         }
                         Text(draft.imagePath == nil ? String(localized: "Add Photo") : String(localized: "Change Photo"))
                         Spacer()
@@ -282,7 +282,7 @@ struct IntervalEditorView: View {
                 }
             }
             .background(sectionBackground)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .pixelAwareClip(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
     }
 

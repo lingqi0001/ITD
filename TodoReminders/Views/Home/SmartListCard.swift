@@ -101,7 +101,7 @@ struct HomeCardGradient: View {
                 endRadius: max(geometry.size.width * 0.90, 0.001)
             )
         }
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .pixelAwareClip(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 

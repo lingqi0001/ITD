@@ -428,7 +428,7 @@ struct AppleOnboardingView: View {
         VStack(alignment: .leading, spacing: 0) { content() }
             .padding(.horizontal, 16)
             .padding(.vertical, 4)
-            .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Color(uiColor: .secondarySystemGroupedBackground)))
+            .background(RoundedRectangle(cornerRadius: 26, style: .continuous).pixelFill(Color(uiColor: .secondarySystemGroupedBackground)))
     }
 
     private func note(_ text: LocalizedStringKey) -> some View {

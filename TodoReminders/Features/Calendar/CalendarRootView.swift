@@ -430,11 +430,11 @@ struct CalendarRootView: View {
         if isPixel {
             #if compiler(>=6.2)
             if #available(iOS 26.0, *) {
-                ToolbarItem(placement: .topBarTrailing) {
+                AppToolbarItemGroup(placement: .topBarTrailing) {
                     pixelToolbarGroup
                 }
                 .sharedBackgroundVisibility(.hidden)
-                ToolbarItem(placement: .topBarLeading) {
+                AppToolbarItemGroup(placement: .topBarLeading) {
                     CalendarPixelTodayButton(
                         title: mode == .year ? String(localized: "This Year") : String(localized: "Today"),
                         action: goToToday
@@ -442,11 +442,11 @@ struct CalendarRootView: View {
                 }
                 .sharedBackgroundVisibility(.hidden)
             } else {
-                ToolbarItem(placement: .topBarTrailing) {
+                AppToolbarItemGroup(placement: .topBarTrailing) {
                     pixelToolbarGroup
                 }
                 .pixelHidesGlass()
-                ToolbarItem(placement: .topBarLeading) {
+                AppToolbarItemGroup(placement: .topBarLeading) {
                     CalendarPixelTodayButton(
                         title: mode == .year ? String(localized: "This Year") : String(localized: "Today"),
                         action: goToToday
@@ -455,11 +455,11 @@ struct CalendarRootView: View {
                 .pixelHidesGlass()
             }
             #else
-            ToolbarItem(placement: .topBarTrailing) {
+            AppToolbarItemGroup(placement: .topBarTrailing) {
                 pixelToolbarGroup
             }
             .pixelHidesGlass()
-            ToolbarItem(placement: .topBarLeading) {
+            AppToolbarItemGroup(placement: .topBarLeading) {
                 CalendarPixelTodayButton(
                     title: mode == .year ? String(localized: "This Year") : String(localized: "Today"),
                     action: goToToday
@@ -468,7 +468,7 @@ struct CalendarRootView: View {
             .pixelHidesGlass()
             #endif
         } else {
-            ToolbarItemGroup(placement: .topBarTrailing) {
+            AppToolbarItemGroup(placement: .topBarTrailing) {
                 if mode == .day {
                     AppMenu {
                         AppMenuPicker("Display", selection: dayDisplayBinding) {
@@ -514,7 +514,7 @@ struct CalendarRootView: View {
                 .accessibilityLabel(Text("Search"))
             }
             .pixelHidesGlass()
-            ToolbarItem(placement: .topBarLeading) {
+            AppToolbarItemGroup(placement: .topBarLeading) {
                 Button(action: goToToday) {
                     Text(mode == .year ? LocalizedStringKey("This Year") : LocalizedStringKey("Today"))
                         .fontWeight(.semibold)

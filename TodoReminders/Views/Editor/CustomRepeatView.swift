@@ -15,7 +15,7 @@ struct CustomRepeatView: View {
     }
 
     var body: some View {
-        Form {
+        AppForm {
             Section {
                 Picker("Frequency", selection: $work.frequency) {
                     ForEach(CustomRepeatFrequency.allCases) { f in
@@ -173,7 +173,7 @@ struct CustomRepeatView: View {
                         .foregroundStyle(selected ? Color.white : Color.primary)
                         .background(
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(selected ? Color.accentColor : Color.clear)
+                                .pixelFill(selected ? Color.accentColor : Color.clear)
                         )
                         .contentShape(Rectangle())
                 }

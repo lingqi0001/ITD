@@ -371,8 +371,7 @@ private struct CountdownUnifiedIcon: View {
 
     var body: some View {
         let m = metrics
-        Image(systemName: systemName)
-            .font(.system(size: m.iconSize, weight: .semibold))
+        AppSymbol(systemName, size: m.iconSize)
             .foregroundStyle(ink.primary)
             .frame(width: m.diameter, height: m.diameter)
             .background(Circle().fill(ink.badgeBg).opacity(m.hasBadge ? 1 : 0))
@@ -418,8 +417,7 @@ private struct CountdownHomeWidgetContent: View {
             CountdownWidgetProgressBar(progress: CountdownWidgetText.progress(item, now: now))
                 .homeWidgetSlot(is4x1 || (isLarge && size.w >= 4))
             HStack(spacing: 0) {
-                Image(systemName: item.icon)
-                    .font(.system(size: 10, weight: .semibold))
+                AppSymbol(item.icon, size: 10)
                     .foregroundStyle(ink.sub)
                     .frame(width: showRowIcon ? nil : 0, height: showRowIcon ? nil : 0)
                     .padding(.trailing, showRowIcon ? 4 : 0)
@@ -459,7 +457,7 @@ private struct CountdownWidgetRowValue: View {
                 .fixedSize()
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2)
-                .background(Capsule().fill(ink.badgeBg))
+                .background(Capsule().pixelFill(ink.badgeBg))
         } else {
             HStack(alignment: .lastTextBaseline, spacing: 2) {
                 Text(phrase.value)
@@ -752,7 +750,7 @@ func makeDesktopCountdownCards(data: HomeWidgetData, store: CountdownStore, date
                                       dateText: CountdownFormat.rowDate(for: item, now: date), isRepeating: item.isRepeating)
         }
         var card = DesktopWidgetProjection.card(kind: .countdown, id: HomeWidgetKind.countdown.id(item.id),
-                                               title: CountdownWidgetText.title(item), symbol: item.icon,
+                                               title: CountdownWidgetText.title(item), symbol: SubjectIcon.sfSymbol(item.icon),
                                                argb: item.resolvedArgb,
                                                coverPath: item.imagePath, states: states)
         card.validUntil = expires
@@ -765,7 +763,7 @@ func makeDesktopCountdownCards(data: HomeWidgetData, store: CountdownStore, date
                                   rows: upcoming.prefix(24).map { item in
             let phrase = CountdownWidgetText.phrase(item, now: date, compact: true)
             return DesktopWidgetRow(id: HomeWidgetKind.countdown.id(item.id), title: CountdownWidgetText.title(item),
-                                    symbol: item.icon, argb: item.resolvedArgb, end: item.targetDate(now: date),
+                                    symbol: SubjectIcon.sfSymbol(item.icon), argb: item.resolvedArgb, end: item.targetDate(now: date),
                                     value: phrase.value, unit: phrase.unit,
                                     progress: CountdownWidgetText.progress(item, now: date, cache: data.memo),
                                     dateText: CountdownFormat.rowDate(for: item, now: date), isPinned: item.pinned,

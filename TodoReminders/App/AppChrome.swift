@@ -21,7 +21,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .countdown: "Countdown"
         case .timer: "Timer"
         case .quadrant: "Quadrant"
-        case .courses: "Courses"
+        case .courses: "Timetable"
         }
     }
 
@@ -92,6 +92,8 @@ final class AppChrome: ObservableObject {
     @Published var sidebarExpanded: Bool = UserDefaults.standard.bool(forKey: "app.sidebarExpanded") {
         didSet { UserDefaults.standard.set(sidebarExpanded, forKey: "app.sidebarExpanded") }
     }
+    /// Set when opening a home widget's detail (countdown / activity) hid the sidebar; going back restores it.
+    var sidebarHiddenForWidget = false
     @Published private(set) var depth: [AppTab: Int] = [:]
     @Published private(set) var actions: [AppTab: [AddAction]] = [:]
     @Published private(set) var suppressed: [AppTab: Set<String>] = [:]
@@ -615,7 +617,7 @@ private struct SidebarToggleModifier: ViewModifier {
     func body(content: Content) -> some View {
         content.toolbar {
             if enabled && sizeClass == .regular {
-                ToolbarItem(placement: .topBarLeading) {
+                AppToolbarItemGroup(placement: .topBarLeading) {
                     Button {
                         withAnimation(.snappy) { chrome?.sidebarExpanded.toggle() }
                     } label: { Image(systemName: "sidebar.left").foregroundStyle(colorScheme == .dark ? Color.white : Color.black) }
@@ -646,6 +648,16 @@ struct AppSidebar: View {
 
     private func open(_ route: HomeRoute) {
         if chrome.tab != .reminders { chrome.select(.reminders) }
+        // A countdown / activity opening from its card takes the content column; hide the sidebar so it
+        // gets the full width (Android opens these full screen). Every tap, not only the first.
+        if case .widget = route {
+            if chrome.sidebarExpanded {
+                chrome.sidebarHiddenForWidget = true
+                withAnimation(.snappy) { chrome.sidebarExpanded = false }
+            }
+        } else {
+            chrome.sidebarHiddenForWidget = false
+        }
         // Let the Reminders tab come on screen before it receives the route.
         DispatchQueue.main.async { NotificationCenter.default.post(name: .openHomeRoute, object: route) }
     }

@@ -8,13 +8,7 @@ extension View {
     /// Marks the row a zoom transition starts from.
     @ViewBuilder
     func zoomSource<ID: Hashable>(id: ID, in namespace: Namespace.ID, cornerRadius: CGFloat = 16) -> some View {
-        if #available(iOS 18.0, *) {
-            self.matchedTransitionSource(id: id, in: namespace) { source in
-                source.clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-            }
-        } else {
-            self
-        }
+        modifier(PixelZoomSource(id: id, namespace: namespace, cornerRadius: cornerRadius))
     }
 
     /// Same as above with an explicit shape, for a row inside a grouped card whose corners depend on
@@ -23,7 +17,7 @@ extension View {
     func zoomSource<ID: Hashable, S: Shape>(id: ID, in namespace: Namespace.ID, shape: S) -> some View {
         if #available(iOS 18.0, *) {
             // The source configuration only takes RoundedRectangle clips, so clip the row itself.
-            self.clipShape(shape).matchedTransitionSource(id: id, in: namespace)
+            self.pixelAwareClip(shape).matchedTransitionSource(id: id, in: namespace)
         } else {
             self
         }

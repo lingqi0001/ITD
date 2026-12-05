@@ -209,6 +209,9 @@ struct RootTabView: View {
     @AppStorage("navigation.order") private var navigationOrder = ""
     @AppStorage("startup.tab") private var startupTab = "reminders"
     @AppStorage("startup.timerMode") private var startupTimerMode = "countdown"
+    /// Tablet sidebar width, dragged on its trailing divider (280–400pt, UIKit's column bounds).
+    @AppStorage("app.sidebarWidth") private var sidebarWidth: Double = 360
+    @State private var sidebarDragStart: Double?
     @State private var appliedNavigationOrder: String?
     @State private var utility: AppUtility?
     @State private var showTimerSkin = false
@@ -279,11 +282,27 @@ struct RootTabView: View {
         let _ = DiagLog.shared.count("RootTabView.body")
         HStack(spacing: 0) {
             if sizeClass == .regular && chrome.sidebarExpanded {
-                // Android/UIKit preferred primary column: 320pt (two card columns).
+                // Android/UIKit preferred primary column: 360pt by default, user-resizable 280–400pt.
                 AppSidebar()
-                    .frame(width: 320)
+                    .frame(width: CGFloat(min(max(sidebarWidth, 280), 400)))
                     .transition(.move(edge: .leading).combined(with: .opacity))
                 Divider()
+                    .overlay {
+                        // Invisible 16pt grab strip centred on the hairline.
+                        Color.clear
+                            .frame(width: 16)
+                            .contentShape(Rectangle())
+                            .gesture(
+                                DragGesture(minimumDistance: 2)
+                                    .onChanged { value in
+                                        let start = sidebarDragStart ?? sidebarWidth
+                                        if sidebarDragStart == nil { sidebarDragStart = start }
+                                        sidebarWidth = min(max(start + value.translation.width, 280), 400)
+                                    }
+                                    .onEnded { _ in sidebarDragStart = nil }
+                            )
+                    }
+                    .transition(.opacity)
             }
             tabView
                 .tint(timerNavTint)

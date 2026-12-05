@@ -202,11 +202,13 @@ struct CourseDesktopContent: View {
                 detail(focus.subtitle.isEmpty ? CourseDesktopText.period(focus) : focus.subtitle, scale: scale)
                 Spacer(minLength: 0)
                 bigTime(model, focus: focus, size: 24 * scale)
-                Text(verbatim: timeCaption(model, focus: focus))
-                    .font(.system(size: 11 * scale, weight: .medium))
-                    .foregroundStyle(ink.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                if let caption = timeCaption(model, focus: focus) {
+                    Text(verbatim: caption)
+                        .font(.system(size: 11 * scale, weight: .medium))
+                        .foregroundStyle(ink.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
             }
         }
     }
@@ -222,11 +224,13 @@ struct CourseDesktopContent: View {
                        : "\(focus.subtitle) · \(CourseDesktopText.range(focus))", scale: scale * 1.08)
                 VStack(alignment: .leading, spacing: 0) {
                     bigTime(model, focus: focus, size: (compact ? 32 : 40) * scale)
-                    Text(verbatim: timeCaption(model, focus: focus))
-                        .font(.system(size: 13 * scale, weight: .semibold))
-                        .foregroundStyle(ink.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
+                    if let caption = timeCaption(model, focus: focus) {
+                        Text(verbatim: caption)
+                            .font(.system(size: 13 * scale, weight: .semibold))
+                            .foregroundStyle(ink.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    }
                 }
                 if model.phase == .inClass {
                     CourseDesktopProgress(value: model.progress(focus), height: compact ? 4 : 5)
@@ -367,10 +371,16 @@ struct CourseDesktopContent: View {
             .minimumScaleFactor(0.75)
     }
 
-    /// Line under the large number; avoids repeating the start time when the number already shows it.
-    private func timeCaption(_ model: CourseDesktopModel, focus: DesktopWidgetRow) -> String {
-        if model.phase == .inClass { return CourseDesktopText.ends(focus) }
-        return model.startsWithinHour(focus) ? CourseDesktopText.starts(focus) : CourseDesktopText.range(focus)
+    /// Line under the large number. Nil when it would repeat the header's trailing status
+    /// ("Ends 10:25" / "Starts 10:35"), which stays the only place that time is shown.
+    private func timeCaption(_ model: CourseDesktopModel, focus: DesktopWidgetRow) -> String? {
+        let text: String
+        if model.phase == .inClass {
+            text = CourseDesktopText.ends(focus)
+        } else {
+            text = model.startsWithinHour(focus) ? CourseDesktopText.starts(focus) : CourseDesktopText.range(focus)
+        }
+        return text == model.headerStatus ? nil : text
     }
 
     /// The large live number: time left in class, time until the next class, or its start time.

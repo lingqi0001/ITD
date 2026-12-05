@@ -7,8 +7,10 @@ struct CountdownDesktopIntent: DesktopSelectionIntent {
     static var desktopKind: DesktopWidgetKind { .countdown }
     @Parameter(title: "Item") var item: CountdownDesktopEntity?
     @Parameter(title: "Show Photo", default: true) var showPhoto: Bool
+    @Parameter(title: "Show Title Icon", default: true) var showTitleIcon: Bool
     var selectedCardID: String? { item?.id }
     var showsCover: Bool { showPhoto }
+    var showsTitleIcon: Bool { showTitleIcon }
 }
 
 struct CountdownDesktopWidget: Widget {
@@ -119,13 +121,16 @@ struct CountdownDesktopContent: View {
         }
     }
 
+    @ViewBuilder
     private func badge(size: CGFloat, icon: CGFloat) -> some View {
-        Image(systemName: symbol)
-            .font(.system(size: icon, weight: .semibold))
-            .foregroundStyle(ink.primary)
-            .frame(width: size, height: size)
-            .background(Circle().fill(ink.track))
-            .accessibilityHidden(true)
+        if entry.showsTitleIcon {
+            Image(systemName: symbol)
+                .font(.system(size: icon, weight: .semibold))
+                .foregroundStyle(ink.primary)
+                .frame(width: size, height: size)
+                .background(Circle().fill(ink.track))
+                .accessibilityHidden(true)
+        }
     }
 
     private func titleView(_ state: DesktopWidgetState, font: CGFloat, lines: Int) -> some View {

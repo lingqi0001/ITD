@@ -21,7 +21,7 @@ struct TagsEditorView: View {
     }
 
     var body: some View {
-        Form {
+        AppForm {
             if !tags.isEmpty {
                 Section {
                     TagFlowLayout(spacing: 8) {
@@ -96,7 +96,7 @@ struct TagsEditorView: View {
         .padding(.leading, 10)
         .padding(.trailing, 6)
         .padding(.vertical, 6)
-        .background(Color(uiColor: .systemGray5), in: Capsule())
+        .pixelAwareBackground(Color(uiColor: .systemGray5), in: Capsule())
     }
 
     private func commit(_ raw: String) {

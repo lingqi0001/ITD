@@ -24,14 +24,14 @@ struct CourseNavigator: View {
                 .sidebarToggleButton(enabled: !inSheet)
                 .toolbar {
                     if inSheet {
-                        ToolbarItem(placement: .topBarLeading) {
+                        AppToolbarItemGroup(placement: .topBarLeading) {
                             Button { dismiss() } label: { Image(systemName: "xmark") }
                                 .accessibilityLabel(Text("Close"))
                                 .tint(.primary)
                         }
                         .pixelHidesGlass()
                     }
-                    ToolbarItemGroup(placement: .topBarTrailing) {
+                    AppToolbarItemGroup(placement: .topBarTrailing) {
                         Button { path.append(.settings) } label: { Image(systemName: "gearshape") }
                             .tint(.primary)
                             .accessibilityLabel(Text("Settings"))
@@ -126,7 +126,6 @@ struct CourseHomeView: View {
                     TabView(selection: $week) {
                         ForEach(1...max(weekCount, 1), id: \.self) { w in
                             TimetableGrid(book: book, term: term, week: w, path: $path, headerPin: headerPin)
-                                .padding(.horizontal, 2)
                                 .tag(w)
                         }
                     }
@@ -135,8 +134,10 @@ struct CourseHomeView: View {
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { headerPin.gridTop = $0 }
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden, edges: .top)
                 }
             }
+            .listSectionSeparator(.hidden, edges: .top)
             if !courses.isEmpty {
                 Section("Courses") {
                     ForEach(courses) { course in
@@ -148,7 +149,7 @@ struct CourseHomeView: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
+        .appGroupedListStyle()
         // Zero-height marker that sits right under the navigation bar.
         .safeAreaInset(edge: .top, spacing: 0) {
             Color.clear
@@ -158,6 +159,7 @@ struct CourseHomeView: View {
         .scrollContentBackground(isPixel ? .hidden : .automatic)
         .background { if isPixel { px.track.ignoresSafeArea() } }
         .navigationTitle("Timetable")
+        .menusPixelPage(title: "Timetable")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { syncWeek(term: term, todayWeek: todayWeek) }
         .onChange(of: term?.id) { _, _ in syncWeek(term: term, todayWeek: todayWeek) }
@@ -199,10 +201,7 @@ struct CourseHomeView: View {
                 }
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Week \(week)")
-                        .font(.title2.bold())
-                        .foregroundStyle(Color.primary)
-                        .contentTransition(.numericText())
+                    CourseWeekTitle(week: week)
                     Text(detail.joined(separator: " · "))
                         .font(.footnote)
                         .foregroundStyle(Color.secondary)
@@ -217,7 +216,7 @@ struct CourseHomeView: View {
             if !isThisWeek {
                 Button("This Week") { withAnimation(.snappy) { week = todayWeek } }
                     .font(.subheadline)
-                    .buttonStyle(.borderless)
+                    .buttonStyle(CourseWeekReturnButtonStyle())
             }
             weekArrow("chevron.left", enabled: week > 1) { week -= 1 }
             weekArrow("chevron.right", enabled: week < weekCount) { week += 1 }
@@ -236,11 +235,9 @@ struct CourseHomeView: View {
             Image(systemName: icon)
                 .font(.system(size: 14, weight: .semibold))
                 .frame(width: 34, height: 34)
-                .background {
-                    if isPixel { Rectangle().fill(px.panel).pixelBorder() } else { Circle().fill(Color.secondary.opacity(0.12)) }
-                }
+                .background { if !isPixel { Circle().fill(Color.secondary.opacity(0.12)) } }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CourseControlButtonStyle())
         .foregroundStyle(enabled ? Color.primary : Color.secondary.opacity(0.5))
         .disabled(!enabled)
     }
@@ -259,14 +256,9 @@ struct CourseHomeView: View {
         } label: {
             HStack(spacing: 12) {
                 if isPixel {
-                    PixelCountdownBadge(color: course.color, systemName: "book.fill")
+                    PixelCountdownBadge(color: course.color, systemName: course.displayIcon)
                 } else {
-                    let badgeInk: Color = HomeCardPalette.luma(of: course.color) > 0.72 ? HomeCardPalette.darkInk : .white
-                    Image(systemName: "book.fill")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(badgeInk)
-                        .frame(width: 32, height: 32)
-                        .background(Circle().fill(course.color))
+                    CourseIconTile(color: course.color, icon: course.displayIcon)
                 }
                 Text(course.displayName)
                     .foregroundStyle(Color.primary)
@@ -302,7 +294,7 @@ struct CourseHomeView: View {
             }
             Button { path.append(.edit(courseId: course.id)) } label: { Label("Edit", systemImage: "pencil") }
             ContextMenuDeleteButton { pendingDelete = course }
-        }
+        }.coursePixelListRow()
     }
 }
 
@@ -382,10 +374,11 @@ struct TimetableGrid: View {
                         }
                         .foregroundStyle(isToday ? CalendarColors.todayRed : Color.primary)
                         .frame(maxWidth: .infinity)
+                        .courseTodayHeader(isToday)
                     }
                 }
                 .frame(height: Self.headerHeight)
-                .background(panelShape.fill(panelFill))
+                .background(CourseTimetablePanel())
                 .padding(.leading, Self.labelWidth + Self.panelGap)
                 .padding(.bottom, Self.panelGap)
                 // Opaque page colour so rows scrolling underneath don't show through.
@@ -395,14 +388,11 @@ struct TimetableGrid: View {
             HStack(spacing: Self.panelGap) {
                 VStack(spacing: 0) {
                     ForEach(Array(periods.enumerated()), id: \.offset) { index, period in
-                        VStack(spacing: 1) {
-                            Text(verbatim: "\(index + 1)").font(.system(size: 13, weight: .semibold))
-                            Text(minuteText(period.start)).font(.system(size: 9)).foregroundStyle(.secondary)
-                        }
+                        CoursePeriodLabel(number: index + 1, time: minuteText(period.start))
                         .frame(width: Self.labelWidth, height: Self.rowHeight)
                     }
                 }
-                .background(panelShape.fill(panelFill))
+                .background(CourseTimetablePanel())
                 GeometryReader { geo in
                     let colWidth = geo.size.width / 7
                     ZStack(alignment: .topLeading) {
@@ -419,15 +409,12 @@ struct TimetableGrid: View {
                             }
                         )
                         ForEach(Array(periods.indices.dropFirst()), id: \.self) { row in
-                            Rectangle()
-                                .fill(Color.secondary.opacity(0.15))
-                                .frame(height: 0.5)
+                            CourseTimetableRule()
                                 .offset(y: Self.rowHeight * CGFloat(row))
                                 .allowsHitTesting(false)
                         }
                         if let selection {
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(Color.accentColor.opacity(0.3))
+                            CourseTimetableSelection()
                                 .frame(width: colWidth - 2, height: Self.rowHeight * CGFloat(selection.to - selection.from + 1) - 2)
                                 .offset(x: colWidth * CGFloat(selection.column) + 1,
                                         y: Self.rowHeight * CGFloat(selection.from - 1) + 1)
@@ -443,7 +430,7 @@ struct TimetableGrid: View {
                     }
                 }
                 .frame(height: Self.rowHeight * CGFloat(periods.count))
-                .background(panelShape.fill(panelFill))
+                .background(CourseTimetablePanel())
                 .clipShape(panelShape)
             }
         }
@@ -526,13 +513,13 @@ struct TimetableGrid: View {
     @ViewBuilder
     private func blockView(_ b: GridBlock) -> some View {
         let isLight = b.occurrence != nil && HomeCardPalette.luma(of: b.color) > 0.72
-        let ink: Color = b.occurrence == nil ? .secondary : (isLight ? HomeCardPalette.darkInk : .white)
+        let ink: Color = isPixel ? (b.occurrence == nil ? px.inkDim : b.color.pixelOn) : (b.occurrence == nil ? .secondary : (isLight ? HomeCardPalette.darkInk : .white))
         let content = VStack(alignment: .leading, spacing: 1) {
             if !b.tag.isEmpty {
                 Text(b.tag)
                     .font(.system(size: 9, weight: .bold))
                     .padding(.horizontal, 3)
-                    .background(RoundedRectangle(cornerRadius: 3).fill(isLight ? HomeCardPalette.darkInk.opacity(0.12) : Color.white.opacity(0.25)))
+                    .background(RoundedRectangle(cornerRadius: 3).pixelFill(isLight ? HomeCardPalette.darkInk.opacity(0.12) : Color.white.opacity(0.25)))
             }
             Text(b.title)
                 .font(.system(size: 11, weight: .semibold))
@@ -548,14 +535,7 @@ struct TimetableGrid: View {
         .foregroundStyle(ink)
         .padding(3)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background {
-            if isPixel {
-                PixelNotchedRect(cell: 2).fill(b.occurrence == nil ? b.color.opacity(0.14) : b.color.opacity(0.85))
-            } else {
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(b.occurrence == nil ? b.color.opacity(0.14) : b.color.opacity(0.85))
-            }
-        }
+        .background { CourseTimetableBlockBackground(color: b.color, isEvent: b.occurrence == nil) }
         .contentShape(Rectangle())
 
         if let occ = b.occurrence {

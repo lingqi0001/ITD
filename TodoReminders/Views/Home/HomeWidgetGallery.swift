@@ -123,7 +123,7 @@ struct HomeWidgetGallerySheet: View {
                             .padding(.vertical, 10)
                         }
                         }
-                        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .pixelAwareBackground(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .padding(.horizontal, 16)
                     }
                 }

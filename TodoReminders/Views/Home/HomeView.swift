@@ -321,6 +321,12 @@ struct HomeView: View {
         .onReceive(NotificationCenter.default.publisher(for: .openHomeRoute)) { note in
             if let route = note.object as? HomeRoute { path = [route] }
         }
+        .onChange(of: path.isEmpty) { _, empty in
+            // Back from a widget detail that hid the iPad sidebar (AppSidebar.open): bring the sidebar back.
+            guard empty, let chrome, chrome.sidebarHiddenForWidget else { return }
+            chrome.sidebarHiddenForWidget = false
+            withAnimation(.snappy) { chrome.sidebarExpanded = true }
+        }
         .chromeDepth(.reminders, path.count)
         .chromeSuppressed(.reminders, "home-search", searchPresented || isSearching)
         .chromeSuppressed(.reminders, "edit-lists", isEditingLists)
@@ -480,7 +486,7 @@ struct HomeView: View {
                 ListGlyph(systemName: list.icon, size: 26, fontSize: 25).frame(width: 28, height: 28)
             }
             .background { HomeCardGradient(colors: palette.colors, centerX: palette.centerX) }
-            .clipShape(RoundedRectangle(cornerRadius: isPixel ? 0 : 16, style: .continuous))
+            .pixelAwareClip(RoundedRectangle(cornerRadius: isPixel ? 0 : 16, style: .continuous))
         }
     }
 
@@ -1300,7 +1306,7 @@ struct HomeView: View {
     private var leadingToolbar: some ToolbarContent {
         // The sidebar toggle lives on the detail/content toolbar; the sidebar itself has no leading button.
         if showsSidebarButton {
-            ToolbarItem(placement: .topBarLeading) {
+            AppToolbarItemGroup(placement: .topBarLeading) {
                 Button { sheet = HomeSheet.navigation } label: { Image(systemName: "sidebar.left").foregroundStyle(colorScheme == .dark ? Color.white : Color.black) }
                     .accessibilityLabel(Text("Show Sidebar"))
             }
@@ -1344,7 +1350,7 @@ struct HomeView: View {
     @ToolbarContentBuilder
     private var editListsToolbar: some ToolbarContent {
         // Android edit mode: New Group + New List share one capsule, Done is a separate blue ✓.
-        ToolbarItemGroup(placement: .topBarTrailing) {
+        AppToolbarItemGroup(placement: .topBarTrailing) {
             Button { newGroupMembers = []; showNewGroup = true } label: { Image(systemName: "rectangle.stack.badge.plus") }
                 .tint(.primary)
                 .accessibilityLabel("New Group")
@@ -1366,7 +1372,7 @@ struct HomeView: View {
     @ToolbarContentBuilder
     private var homeToolbar: some ToolbarContent {
         // Android home pill: Add Widget · New List · More · Search. Hidden while the search bar is open.
-        ToolbarItemGroup(placement: .topBarTrailing) {
+        AppToolbarItemGroup(placement: .topBarTrailing) {
             Button { showWidgetGallery = true } label: {
                 AddWidgetToolbarIcon()
             }
@@ -1466,7 +1472,7 @@ struct HomeView: View {
                     if isPixel {
                         PixelPanelBackground(style: .raised, shadow: false)
                     } else {
-                        RoundedRectangle(cornerRadius: 18).fill(Color(uiColor: .secondarySystemGroupedBackground))
+                        RoundedRectangle(cornerRadius: 18).pixelFill(Color(uiColor: .secondarySystemGroupedBackground))
                     }
                 }
                 .padding(.top, 10)
@@ -1508,7 +1514,7 @@ struct HomeView: View {
                 .frame(height: 34)
                 .background {
                     let fill = colorScheme == .dark ? Color(argb: 0xFF2C2C2E) : Color(argb: 0xFFE5E5EA)
-                    if isPixel { PixelChipBackground(fill: fill) } else { Capsule().fill(fill) }
+                    if isPixel { PixelChipBackground(fill: fill) } else { Capsule().pixelFill(fill) }
                 }
         }
         .buttonStyle(.plain)
@@ -1639,11 +1645,11 @@ struct HomeView: View {
             let mergeLists = store.list(id: id)?.isGroup == false ||
                 (id.hasPrefix("list:") && store.list(id: String(id.dropFirst(5)))?.isGroup == false)
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color.accentColor.opacity(0.16))
+                .pixelFill(Color.accentColor.opacity(0.16))
                 .overlay {
                     if mergeLists {
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .strokeBorder(Color.accentColor.opacity(0.45), lineWidth: 1.5)
+                            .pixelStrokeBorder(Color.accentColor.opacity(0.45), lineWidth: 1.5)
                     }
                 }
                 .padding(.horizontal, 4)
@@ -1739,10 +1745,10 @@ struct HomeView: View {
         .background {
             if !isPixel && firstCount > 0 {
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(Color(uiColor: .secondarySystemGroupedBackground))
+                    .pixelFill(Color(uiColor: .secondarySystemGroupedBackground))
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: isPixel ? 0 : 18, style: .continuous))
+        .pixelAwareClip(RoundedRectangle(cornerRadius: isPixel ? 0 : 18, style: .continuous))
     }
 
     @ViewBuilder

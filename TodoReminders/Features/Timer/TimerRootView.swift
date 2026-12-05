@@ -7,6 +7,8 @@ import AudioToolbox
 
 @MainActor
 struct TimerRootView: View {
+    /// A linked Focus presentation has its own exit; the main Timer tab has none.
+    var onClose: (() -> Void)? = nil
     @EnvironmentObject private var store: TimerStore
     @EnvironmentObject private var reminderStore: ReminderStore
     @EnvironmentObject private var calendarStore: CalendarStore
@@ -21,6 +23,7 @@ struct TimerRootView: View {
     @State private var sequenceRequest: IntervalEditorRequest?
     @State private var previewPreset: TimerPreset?
     @SceneStorage("timer.path") private var pathData = Data()
+    @State private var presentedPath: [String] = []
     @State private var isFullscreen = false
     @State private var searchPresented = false
     @State private var searchText = ""
@@ -32,8 +35,9 @@ struct TimerRootView: View {
     private var pixelOn: Bool { store.pixelSkin(base: skin) == .pixel }
 
     private var pathBinding: Binding<[String]> {
-        Binding(get: { (try? JSONDecoder().decode([String].self, from: pathData)) ?? [] },
-                set: { pathData = (try? JSONEncoder().encode($0)) ?? Data() })
+        if onClose != nil { return $presentedPath }
+        return Binding(get: { (try? JSONDecoder().decode([String].self, from: pathData)) ?? [] },
+                       set: { pathData = (try? JSONEncoder().encode($0)) ?? Data() })
     }
 
     /// Android TimerModeRail: the three modes stacked on the left of wide pages.
@@ -56,7 +60,7 @@ struct TimerRootView: View {
                     .padding(.horizontal, 14)
                     .frame(height: 48)
                     .foregroundStyle(selected ? palette.navTint : .primary)
-                    .background(selected ? Color(uiColor: .secondarySystemFill) : Color.clear,
+                    .pixelAwareBackground(selected ? Color(uiColor: .secondarySystemFill) : Color.clear,
                                 in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .contentShape(Rectangle())
                 }.buttonStyle(.plain)
@@ -110,7 +114,7 @@ struct TimerRootView: View {
 
     @ToolbarContentBuilder
     private var legacyTrailingToolbar: some ToolbarContent {
-        ToolbarItemGroup(placement: .topBarTrailing) {
+        AppToolbarItemGroup(placement: .topBarTrailing) {
             Button {
                 openUtility(.timerSkin)
             } label: {
@@ -140,7 +144,7 @@ struct TimerRootView: View {
             }
         }
         .pixelHidesGlass()
-        ToolbarItem(placement: .topBarTrailing) {
+        AppToolbarItemGroup(placement: .topBarTrailing) {
             Button {
                 isFullscreen = true
             } label: {
@@ -233,6 +237,15 @@ struct TimerRootView: View {
             .appUtilityNavigation()
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
+                if let onClose {
+                    AppToolbarItemGroup(placement: .topBarLeading) {
+                        Button(action: onClose) { Image(systemName: "xmark") }
+                            .tint(.primary)
+                            .accessibilityLabel(Text("Close"))
+                            .keyboardShortcut(.cancelAction)
+                    }
+                    .pixelHidesGlass()
+                }
                 #if compiler(>=6.2)
                 if #available(iOS 26.0, *) {
                     // Keep the trailing bar as one stable ToolbarItem with shared background hidden so
@@ -264,7 +277,7 @@ struct TimerRootView: View {
                     .zoomDestination(id: id, in: zoom)
             }
             .environment(\.zoomNamespace, zoom)
-            .sidebarToggleButton()
+            .sidebarToggleButton(enabled: onClose == nil && chrome != nil)
         }
         .tint(palette.navTint)
         .preferredColorScheme(forcedScheme)
@@ -393,7 +406,7 @@ struct TimerModeSwitch: View {
                         .background {
                             if selected {
                                 Capsule(style: .continuous)
-                                    .fill(Color(uiColor: .secondarySystemFill))
+                                    .pixelFill(Color(uiColor: .secondarySystemFill))
                                     .padding(3)
                                     .matchedGeometryEffect(id: "mode", in: platter)
                             }
@@ -443,7 +456,7 @@ private struct TimerTrailingGlassBar: View {
                     .frame(width: barHeight, height: barHeight)
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(AppToolbarCellStyle())
             .opacity(fullscreenDisabled ? 0.38 : 1)
             .disabled(fullscreenDisabled)
             .glassOrPixel(in: Circle(), interactive: !fullscreenDisabled)
@@ -487,7 +500,7 @@ private struct TimerTrailingGlassBar: View {
                     .frame(width: slotWidth, height: barHeight)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(AppToolbarCellStyle())
             .accessibilityLabel("Skin")
 
             AppMenu {
@@ -510,7 +523,7 @@ private struct TimerTrailingGlassBar: View {
                     .frame(width: slotWidth, height: barHeight)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(AppToolbarCellStyle())
             .accessibilityLabel(Text("Search"))
 
             Button(action: onAdd) {
@@ -520,7 +533,7 @@ private struct TimerTrailingGlassBar: View {
                     .frame(width: slotWidth, height: barHeight)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(AppToolbarCellStyle())
             .scaleEffect(showPlus ? 1 : 0.35)
             .opacity(showPlus ? 1 : 0)
             .frame(width: showPlus ? slotWidth : 0, height: barHeight)
@@ -531,8 +544,9 @@ private struct TimerTrailingGlassBar: View {
         }
         .padding(.horizontal, pillPadding)
         .frame(height: barHeight)
-        .clipShape(Capsule())
+        .pixelAwareClip(Capsule())
         .glassOrPixel(in: Capsule())
+        .pixelToolbarScope(cellWidth: slotWidth)
         // Hold the expanded slot width while shrinking so UIKit doesn't clip the left edge mid-animation.
         .frame(minWidth: reservePlusSlot ? expandedPillWidth : nil, alignment: .trailing)
         .animation(nil, value: reservePlusSlot)
@@ -713,7 +727,11 @@ private struct CountdownPage: View {
         .animation(.spring(response: 0.4, dampingFraction: 0.86), value: showsShortcuts)
     }
 
-    @ViewBuilder private func dial(width: CGFloat, height: CGFloat) -> some View {
+    private func dial(width: CGFloat, height: CGFloat) -> some View {
+        TimerLive(clock: store.frames) { liveDial(width: width, height: height) }
+    }
+
+    @ViewBuilder private func liveDial(width: CGFloat, height: CGFloat) -> some View {
         let dialSize = TimerChrome.fitDial(width: width, height: height, minSize: 200)
         let ctx = TimerFaceContext(
             dialSize: dialSize, availableWidth: width, phase: store.phase,
@@ -786,11 +804,13 @@ private struct StopwatchPage: View {
         .equatable()
     }
 
-    @ViewBuilder private func dial(width: CGFloat, height: CGFloat) -> some View {
-        let size = TimerChrome.fitDial(width: width, height: height, minSize: 180)
-        StopwatchFace(face: store.style, elapsedMs: store.stopwatch.elapsedMs, running: store.stopwatch.running,
-                      dialSize: size, availableWidth: width, palette: palette, pageColor: pageColor, dark: dark)
-            .frame(width: width, height: height)
+    private func dial(width: CGFloat, height: CGFloat) -> some View {
+        TimerLive(clock: store.frames) {
+            let size = TimerChrome.fitDial(width: width, height: height, minSize: 180)
+            StopwatchFace(face: store.style, elapsedMs: store.stopwatch.elapsedMs, running: store.stopwatch.running,
+                          dialSize: size, availableWidth: width, palette: palette, pageColor: pageColor, dark: dark)
+                .frame(width: width, height: height)
+        }
     }
 
     /// Android: Start / Pause / Resume plus Lap while running or Reset when paused.
@@ -846,7 +866,7 @@ private struct StopwatchLapsList: View, Equatable {
                 .padding(.vertical, 6)
             }
             .frame(maxHeight: 112)
-            .background(Color.primary.opacity(dark ? 0.08 : 0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .pixelAwareBackground(Color.primary.opacity(dark ? 0.08 : 0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .padding(.horizontal, 24)
         }
     }
@@ -1050,7 +1070,7 @@ struct TimerPresetPreview: View {
                                 .foregroundStyle(textColor == .white ? Color.black : Color.white)
                                 .padding(.horizontal, 24)
                                 .padding(.vertical, 12)
-                                .background(Capsule().fill(textColor))
+                                .background(Capsule().pixelFill(textColor))
                         }
                         .buttonStyle(TimerPressStyle())
                         .padding(.top, 16)
@@ -1059,7 +1079,7 @@ struct TimerPresetPreview: View {
                     .padding(.horizontal, 24)
                     .padding(.bottom, 34)
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+                .pixelAwareClip(RoundedRectangle(cornerRadius: 30, style: .continuous))
         return ZStack {
             LinearGradient(colors: [gradient[0], gradient[2], Color(argb: 0xFF101114)], startPoint: .topLeading, endPoint: .bottom)
                 .ignoresSafeArea()
@@ -1196,7 +1216,7 @@ struct TimerPresetEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            AppForm {
                 Section {
                     TextField("Title", text: $draft.title)
                     Button {
@@ -1386,7 +1406,7 @@ private struct TimerPresetSkinPicker: View {
     @Binding var draft: TimerPreset
 
     var body: some View {
-        Form {
+        AppForm {
             Section {
                 Toggle("Follow Timer Skin", isOn: Binding(
                     get: { draft.dialStyleId == nil && draft.paletteId == nil },
@@ -1544,8 +1564,8 @@ struct TimerPrimaryButton: View {
             }
             .foregroundStyle(ink)
             .frame(width: width, height: 50)
-            .background(Capsule(style: .continuous).fill(accent.opacity(0.96)))
-            .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.25), lineWidth: 0.7))
+            .background(Capsule(style: .continuous).pixelFill(accent.opacity(0.96)))
+            .overlay(Capsule(style: .continuous).pixelStrokeBorder(Color.white.opacity(0.25), lineWidth: 0.7))
             .shadow(color: accent.opacity(0.3), radius: 10, y: 4)
             .contentShape(Capsule())
             .contentTransition(.opacity)

@@ -7,6 +7,7 @@ struct TodoDesktopWidgetBundle: WidgetBundle {
         CountdownDesktopWidget()
         CountdownListDesktopWidget()
         AgendaDesktopWidget()
+        CalendarDesktopWidget()
         CourseDesktopWidget()
         TimerShortcutDesktopWidget()
         IntervalDesktopWidget()

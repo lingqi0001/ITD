@@ -158,7 +158,7 @@ struct ListDetailView: View {
 
     @ToolbarContentBuilder
     private func toolbarContent(_ list: ReminderList, visible: [Reminder]) -> some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
+        AppToolbarItemGroup(placement: .topBarTrailing, showsBackground: !selecting) {
             if selecting {
                 Button("Done") { selecting = false; selectedIds.removeAll() }
                     .appConfirmationButton()
@@ -326,7 +326,7 @@ struct ListDetailView: View {
             .background {
                 if isHighlighted {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(list.color.opacity(0.14))
+                        .pixelFill(list.color.opacity(0.14))
                         .padding(.horizontal, 12)
                 }
             }
@@ -452,7 +452,7 @@ struct ListDetailView: View {
         .background {
             if reminderReorder.landing?.target == row.key && reminderReorder.landing?.position == .inside {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color.accentColor.opacity(0.12))
+                    .pixelFill(Color.accentColor.opacity(0.12))
                     .padding(.horizontal, 12)
             }
         }

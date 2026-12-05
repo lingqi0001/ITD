@@ -121,13 +121,13 @@ private struct IntervalSequenceList: View {
                         }
                     }
                     .background(Color(uiColor: .secondarySystemGroupedBackground))
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .pixelAwareClip(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
                 .padding(.bottom, 24)
             }
-            .background(Color(uiColor: .systemGroupedBackground))
+            // No page fill here: TimerPageBackground (the skin's page colour and bloom) shows through, as on the other modes.
             .animation(.spring(response: 0.3, dampingFraction: 0.86), value: sequenceReorder.landing)
             .animation(.default, value: store.sequences)
             .simultaneousGesture(TapGesture().onEnded {
@@ -346,7 +346,7 @@ struct IntervalDetailView: View {
                             .foregroundStyle(pillColor == .white ? Color.black : Color.white)
                             .padding(.horizontal, 24)
                             .padding(.vertical, 12)
-                            .background(Capsule().fill(pillColor.opacity(timeline.isEmpty ? 0.45 : 1)))
+                            .background(Capsule().pixelFill(pillColor.opacity(timeline.isEmpty ? 0.45 : 1)))
                     }
                     .buttonStyle(TimerPressStyle())
                     .disabled(timeline.isEmpty)
@@ -390,7 +390,7 @@ struct IntervalDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            AppToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
                     HomeWidgetBridge.requestAdd(HomeWidgetKind.interval.id(seq.id))
                 } label: {
@@ -399,7 +399,7 @@ struct IntervalDetailView: View {
                 .tint(.primary)
             }
             .pixelHidesGlass()
-            ToolbarItem(placement: .topBarTrailing) {
+            AppToolbarItemGroup(placement: .topBarTrailing) {
                 PreviewCardShareButton(size: cardSize) { card } label: {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
@@ -411,7 +411,7 @@ struct IntervalDetailView: View {
                 ToolbarSpacer(.fixed, placement: .topBarTrailing)
             }
             #endif
-            ToolbarItem(placement: .topBarTrailing) {
+            AppToolbarItemGroup(placement: .topBarTrailing) {
                 Button("Edit") { onEdit(seq) }.tint(.primary)
             }
             .pixelHidesGlass()
@@ -504,11 +504,6 @@ private struct IntervalRunPage: View {
         let seg = run.current
         let kind = seg?.kind ?? .focus
         let finished = run.status == .finished
-        let seconds = Int((Double(run.remainingMs) / 1000).rounded(.up))
-        // A phase that ran out (waiting for a tap, or the end of the run) reads as "time's up" on every face.
-        let facePhase: TimerPhase = run.status == .running ? .running : (run.status == .paused ? .paused : .done)
-        let segMs = Int64(max(seg?.seconds ?? 1, 1)) * 1000
-        let progress = facePhase == .done ? 0 : min(max(Double(run.remainingMs) / Double(segMs), 0), 1)
         VStack(spacing: 10) {
             if let seq = run.sequence, isPixel {
                 IntervalPixelRunHeader(seq: seq)
@@ -525,9 +520,9 @@ private struct IntervalRunPage: View {
                             Color.clear
                                 .overlay { Image(uiImage: cover).resizable().scaledToFill() }
                                 .overlay { Color.black.opacity(0.28) }
-                                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                                .pixelAwareClip(RoundedRectangle(cornerRadius: 20, style: .continuous))
                         } else {
-                            RoundedRectangle(cornerRadius: 20, style: .continuous).fill(seq.badgeColor.gradient)
+                            RoundedRectangle(cornerRadius: 20, style: .continuous).pixelFill(seq.badgeColor.gradient)
                         }
                     }
                     .padding(.horizontal, 24)
@@ -544,29 +539,8 @@ private struct IntervalRunPage: View {
                     .contentTransition(.opacity)
                     .animation(.easeInOut(duration: 0.3), value: finished ? "done" : kind.rawValue)
             }
-            GeometryReader { geo in
-                let dial = TimerChrome.fitDial(width: geo.size.width, height: geo.size.height, minSize: 140)
-                let ctx = TimerFaceContext(
-                    dialSize: dial, availableWidth: geo.size.width, phase: facePhase, progress: progress,
-                    runGeneration: run.index, restartedFromDone: true, remainingMs: run.remainingMs,
-                    configuredSeconds: seg?.seconds ?? 0, animated: false, seconds: seconds,
-                    palette: palette, pageColor: pageColor, dark: dark
-                )
-                TimerFaceView(style: store.style, ctx: ctx, model: faceModel,
-                              onPrimary: { store.intervalPrimary(); TimerHaptics.tap() },
-                              onTick: { _ in })
-                    .frame(width: geo.size.width, height: geo.size.height)
-            }
-            VStack(spacing: 10) {
-                if isPixel {
-                    IntervalPixelTimeline(segments: run.segments, playedMs: run.elapsedMs, remainingMs: run.remainingMs,
-                                          running: run.status == .running, tints: tints)
-                    IntervalPixelMeta(run: run, tints: tints)
-                } else {
-                    IntervalTimelineBar(segments: run.segments, height: 8, playedMs: run.elapsedMs, colorOf: tints.of)
-                    meta(run, tints: tints)
-                }
-            }
+            TimerLive(clock: store.frames) { liveDial(palette: palette) }
+            TimerLive(clock: store.frames) { liveTimeline(tints: tints) }
             .frame(maxWidth: 640)
             .padding(.horizontal, 24)
             // Android IntervalRunContent: Stop and Previous, the 148 pt primary, then Skip.
@@ -586,6 +560,44 @@ private struct IntervalRunPage: View {
                          })
             .padding(.horizontal, 20)
             .padding(.bottom, 20)
+        }
+    }
+
+    /// Live face: re-evaluated each timer frame without redrawing the rest of the page.
+    @ViewBuilder private func liveDial(palette: TimerPalette) -> some View {
+        let run = store.interval
+        let seg = run.current
+        let seconds = Int((Double(run.remainingMs) / 1000).rounded(.up))
+        // A phase that ran out (waiting for a tap, or the end of the run) reads as "time's up" on every face.
+        let facePhase: TimerPhase = run.status == .running ? .running : (run.status == .paused ? .paused : .done)
+        let segMs = Int64(max(seg?.seconds ?? 1, 1)) * 1000
+        let progress = facePhase == .done ? 0 : min(max(Double(run.remainingMs) / Double(segMs), 0), 1)
+        GeometryReader { geo in
+            let dial = TimerChrome.fitDial(width: geo.size.width, height: geo.size.height, minSize: 140)
+            let ctx = TimerFaceContext(
+                dialSize: dial, availableWidth: geo.size.width, phase: facePhase, progress: progress,
+                runGeneration: run.index, restartedFromDone: true, remainingMs: run.remainingMs,
+                configuredSeconds: seg?.seconds ?? 0, animated: false, seconds: seconds,
+                palette: palette, pageColor: pageColor, dark: dark
+            )
+            TimerFaceView(style: store.style, ctx: ctx, model: faceModel,
+                          onPrimary: { store.intervalPrimary(); TimerHaptics.tap() },
+                          onTick: { _ in })
+                .frame(width: geo.size.width, height: geo.size.height)
+        }
+    }
+
+    @ViewBuilder private func liveTimeline(tints: IntervalTints) -> some View {
+        let run = store.interval
+        VStack(spacing: 10) {
+            if isPixel {
+                IntervalPixelTimeline(segments: run.segments, playedMs: run.elapsedMs, remainingMs: run.remainingMs,
+                                      running: run.status == .running, tints: tints)
+                IntervalPixelMeta(run: run, tints: tints)
+            } else {
+                IntervalTimelineBar(segments: run.segments, height: 8, playedMs: run.elapsedMs, colorOf: tints.of)
+                meta(run, tints: tints)
+            }
         }
     }
 

@@ -22,7 +22,7 @@ struct CountdownItemEditor: View {
     /// Icon library: the countdown default plus the New List icons.
     private static let icons: [String] = {
         var out = [CountdownItem.defaultIcon, "hourglass", "calendar", "airplane", "heart.fill", "star.fill"]
-        for name in ListPalette.icons where !out.contains(name) { out.append(name) }
+        for name in ListPalette.iconsWithSubjects where !out.contains(name) { out.append(name) }
         return out
     }()
 
@@ -66,7 +66,7 @@ struct CountdownItemEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            AppForm {
                 titleSection
                 notesSection
                 coverSection
@@ -139,7 +139,7 @@ struct CountdownItemEditor: View {
                             .resizable()
                             .scaledToFill()
                             .frame(width: 40, height: 40)
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .pixelAwareClip(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
                     if draft.imagePath == nil {
                         Text("Add Photo")
@@ -168,8 +168,7 @@ struct CountdownItemEditor: View {
                     Button {
                         draft.icon = name
                     } label: {
-                        Image(systemName: name)
-                            .font(.system(size: 17, weight: .semibold))
+                        AppSymbol(name, size: 17)
                             .foregroundStyle(selected ? Color.white : Color.primary)
                             .frame(width: 42, height: 42)
                             .background(Circle().fill(selected ? draft.badgeColor : Color(uiColor: .tertiarySystemFill)))

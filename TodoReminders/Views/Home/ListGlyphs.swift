@@ -13,7 +13,12 @@ struct ListGlyph: View {
         case "list.bullet": ChecklistBulletGlyph().frame(width: size, height: size)
         case "carrot.fill": GroceryBagGlyph().frame(width: size, height: size)
         case "line.3.horizontal.decrease.circle.fill": SmartSlidersGlyph().frame(width: size, height: size)
-        default: Image(systemName: systemName).font(.system(size: fontSize, weight: .semibold))
+        default:
+            if let subject = SubjectIcon.named(systemName) {
+                SubjectGlyph(icon: subject).frame(width: size, height: size)
+            } else {
+                Image(systemName: systemName).font(.system(size: fontSize, weight: .semibold))
+            }
         }
     }
 }

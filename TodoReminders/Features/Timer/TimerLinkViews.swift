@@ -246,7 +246,7 @@ private struct TimerLinkHeaderContent: View {
         .padding(.trailing, link != nil ? 4 : 16)
         .frame(height: 40) }
         .background {
-            if dropTargeted { Capsule().fill(Color.accentColor.opacity(0.22)) }
+            if dropTargeted { Capsule().pixelFill(Color.accentColor.opacity(0.22)) }
         }
         .reminderGlass(cornerRadius: 20)
         .scaleEffect(dropTargeted ? 1.04 : 1)
@@ -276,7 +276,7 @@ private struct TimerLinkHeaderContent: View {
                     .font(.system(size: 12))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1)
-                    .background(Color.secondary.opacity(0.16), in: Capsule())
+                    .pixelAwareBackground(Color.secondary.opacity(0.16), in: Capsule())
             }
         }
         .contentShape(Rectangle())
@@ -442,7 +442,7 @@ private struct TimerLinkHeaderContent: View {
                     .padding(.horizontal, 14)
                     .frame(maxWidth: .infinity, minHeight: 58, maxHeight: 58)
                     .background {
-                        if targeted { Capsule().fill(Color.accentColor.opacity(0.22)) }
+                        if targeted { Capsule().pixelFill(Color.accentColor.opacity(0.22)) }
                     }
                     .reminderGlass(cornerRadius: 29)
             }

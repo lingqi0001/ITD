@@ -113,7 +113,7 @@ struct AppSettingsSheet: View {
     @State private var orderedTabs: [AppTab] = AppTab.defaultOrder
     @StateObject private var reorderController = NavigationReorderController()
     var body: some View {
-            Form {
+            AppForm {
                 Section("Account") {
                     if cloudRegion.isAvailable {
                         NavigationLink("Sign In and Sync") { AppSyncSheet() }

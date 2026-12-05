@@ -216,7 +216,7 @@ struct TimerTileBackground: ViewModifier {
         if isPixel {
             content.background(PixelPanelBackground(style: .raised, shadow: true, shadowOpacity: 0.25))
         } else {
-            content.background(Color(uiColor: .secondarySystemGroupedBackground),
+            content.pixelAwareBackground(Color(uiColor: .secondarySystemGroupedBackground),
                                in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
     }
@@ -229,7 +229,7 @@ struct TimerPageDot: View {
 
     var body: some View {
         RoundedRectangle(cornerRadius: isPixel ? 0 : 2, style: .continuous)
-            .fill(Color.secondary.opacity(selected ? 0.9 : 0.35))
+            .pixelFill(Color.secondary.opacity(selected ? 0.9 : 0.35))
             .frame(width: selected ? 8 : 4, height: 4)
     }
 }
@@ -269,10 +269,10 @@ struct TimerCardSurface: ViewModifier {
                 .overlay { if selected { PixelBorderOverlay(color: accent) } }
         } else {
             content
-                .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(cardColor))
+                .background(RoundedRectangle(cornerRadius: radius, style: .continuous).pixelFill(cardColor))
                 .overlay(
                     RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .strokeBorder(selected ? accent : Color(uiColor: .separator), lineWidth: selected ? 2.2 : 1)
+                        .pixelStrokeBorder(selected ? accent : Color(uiColor: .separator), lineWidth: selected ? 2.2 : 1)
                 )
         }
     }

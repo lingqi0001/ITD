@@ -40,7 +40,7 @@ struct CourseDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if book.course(courseId) != nil {
-                ToolbarItem(placement: .topBarTrailing) {
+                AppToolbarItemGroup(placement: .topBarTrailing) {
                     Button("Edit") { path.append(.edit(courseId: courseId)) }.tint(.primary)
                 }
                 .pixelHidesGlass()
@@ -80,7 +80,7 @@ struct CourseDetailView: View {
                         .font(.system(size: 20, weight: .semibold))
                         .foregroundStyle(badgeInk)
                         .frame(width: 46, height: 46)
-                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(course.color))
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).pixelFill(course.color))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(course.displayName).font(.title3.weight(.semibold)).lineLimit(2)
                         let sub = [course.teacher, book.terms.count > 1 ? (term?.name ?? "") : ""]
@@ -93,7 +93,7 @@ struct CourseDetailView: View {
                 }
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
-            }
+            }.pixelFormSection()
             Section {
                 VStack(alignment: .leading, spacing: 2) {
                     LabeledContent("Next class") {
@@ -121,9 +121,9 @@ struct CourseDetailView: View {
                 } label: {
                     Label("Focus", systemImage: "timer")
                 }
-            }
+            }.pixelFormSection()
             if !course.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Section { Text(course.notes) }
+                Section { Text(course.notes) }.pixelFormSection()
             }
             Section("Class times") {
                 ForEach(regular) { event in
@@ -146,7 +146,7 @@ struct CourseDetailView: View {
                         Label("Cancel, move or make up a class", systemImage: "arrow.triangle.swap")
                     }
                 }
-            }
+            }.pixelFormSection()
             changesSection(course, regular: regular, oneOffs: oneOffs, book: book)
             homeworkSection(course, reminders: reminders, next: next)
             if !countdowns.isEmpty {
@@ -165,15 +165,15 @@ struct CourseDetailView: View {
                             }
                         }
                     }
-                }
+                }.pixelFormSection()
             }
             Section("Linked") {
                 linkRow(.lists, count: course.linkedListIds.count, icon: "list.bullet")
                 linkRow(.reminders, count: course.linkedReminderIds.count, icon: "checklist")
                 linkRow(.countdowns, count: course.linkedCountdownIds.count, icon: "hourglass")
-            }
+            }.pixelFormSection()
         }
-        .listStyle(.insetGrouped)
+        .appGroupedListStyle()
     }
 
     private func linkRow(_ kind: CourseLinkKind, count: Int, icon: String) -> some View {
@@ -231,7 +231,7 @@ struct CourseDetailView: View {
                 }
                 ForEach(looseMoves) { event in oneOffRow(event, title: "Moved", book: book) }
                 ForEach(makeups) { event in oneOffRow(event, title: "Make-up", book: book) }
-            }
+            }.pixelFormSection()
         }
     }
 
@@ -293,7 +293,7 @@ struct CourseDetailView: View {
             }
         } header: {
             Text(reminders.isEmpty ? String(localized: "Homework") : "\(String(localized: "Homework"))  \(done)/\(reminders.count)")
-        }
+        }.pixelFormSection()
     }
 
     private func addHomework(_ course: Course, next: CourseOccurrence?) {
@@ -399,7 +399,7 @@ struct CourseLinkPickerView: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).coursePixelListRow()
     }
 
     private func save() {

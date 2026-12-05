@@ -8,6 +8,7 @@ struct SidebarHomeView: View {
     @Environment(\.openAppUtility) private var openUtility
     @Environment(\.appUtilityDestination) private var utilityDestination
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.appChrome) private var chrome
     @AppStorage("home.sidebarRoute") private var defaultRoute = "smart:today"
     @State private var selected: HomeRoute?
     @State private var appliedDefault = ""
@@ -45,6 +46,12 @@ struct SidebarHomeView: View {
             if case .list(let id) = selected, store.list(id: id) == nil { select(.smart(.today)) }
             if case .group(let id) = selected, store.list(id: id) == nil { select(.smart(.today)) }
         }
+        .onChange(of: detailPath.isEmpty) { _, empty in
+            // Back from a widget detail that hid the sidebar: bring the sidebar back.
+            guard empty, let chrome, chrome.sidebarHiddenForWidget else { return }
+            chrome.sidebarHiddenForWidget = false
+            if sizeClass == .regular { withAnimation(.snappy) { chrome.sidebarExpanded = true } }
+        }
         .chromeDepth(.reminders, detailPath.count)
         .onChromePopToRoot(.reminders) { detailPath.removeAll() }
     }
@@ -59,7 +66,7 @@ struct SidebarHomeView: View {
             .sidebarToggleButton()
             .navigationDestination(for: HomeRoute.self) { destination($0) }
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                AppToolbarItemGroup(placement: .topBarTrailing) {
                     AppMenu {
                         if cloudRegion.isAvailable {
                             Button { openUtility(.shared) } label: { Label("Join Shared List", systemImage: "square.and.arrow.up") }
@@ -83,6 +90,7 @@ struct SidebarHomeView: View {
             return
         }
         selected = route
+        chrome?.sidebarHiddenForWidget = false
         detailPath.removeAll()
         compactColumn = .detail
     }

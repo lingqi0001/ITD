@@ -158,7 +158,7 @@ private struct GlassPreviewBar: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: 52)
                     .background {
-                        if on { Capsule().fill(Color.primary.opacity(0.09)).padding(.horizontal, 3) }
+                        if on { Capsule().pixelFill(Color.primary.opacity(0.09)).padding(.horizontal, 3) }
                     }
                     .contentShape(Rectangle())
                 }
@@ -166,10 +166,10 @@ private struct GlassPreviewBar: View {
             }
         }
         .padding(4)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .pixelAwareBackground(.regularMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.35), lineWidth: 1)
+                .pixelStrokeBorder(Color.white.opacity(0.35), lineWidth: 1)
         }
     }
 }

@@ -116,7 +116,7 @@ struct CountdownItemDetailView: View {
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbarColorScheme(pageDark ? .dark : .light, for: .navigationBar)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            AppToolbarItemGroup(placement: .topBarTrailing) {
                 PreviewCardShareButton(size: cardSize) {
                     CountdownDetailCard(item: item, now: now, cover: cover)
                 } label: {
@@ -127,7 +127,7 @@ struct CountdownItemDetailView: View {
             .pixelHidesGlass()
             // Works from the Countdown tab and from a home widget (pushed on the Reminders stack); on the
             // home grid already, HomeView ignores the duplicate.
-            ToolbarItem(placement: .topBarTrailing) {
+            AppToolbarItemGroup(placement: .topBarTrailing) {
                 CountdownAddToHomeButton(itemId: item.id, eventId: homeWidgetEventId)
                     .tint(.primary)
             }
@@ -137,7 +137,7 @@ struct CountdownItemDetailView: View {
                 ToolbarSpacer(.fixed, placement: .topBarTrailing)
             }
             #endif
-            ToolbarItem(placement: .topBarTrailing) {
+            AppToolbarItemGroup(placement: .topBarTrailing) {
                 Button("Details", action: showDetails).tint(.primary)
             }
             .pixelHidesGlass()
@@ -237,16 +237,12 @@ struct CountdownDetailCard: View {
                     Circle()
                         .fill(RadialGradient(colors: [Color.white.opacity(0.28), Color.clear], center: .center, startRadius: 0, endRadius: 130))
                         .frame(width: 260, height: 260)
-                    Image(systemName: item.icon)
-                        .resizable()
-                        .scaledToFit()
+                    AppSymbol(item.icon)
                         .frame(width: 168, height: 168)
                         .foregroundStyle(Color.black.opacity(0.28))
                         .blur(radius: 14)
                         .offset(y: 14)
-                    Image(systemName: item.icon)
-                        .resizable()
-                        .scaledToFit()
+                    AppSymbol(item.icon)
                         .frame(width: 168, height: 168)
                         .foregroundStyle(Color.white)
                 }

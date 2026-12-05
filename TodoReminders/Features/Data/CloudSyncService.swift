@@ -277,11 +277,45 @@ final class CloudSyncService: ObservableObject {
 
     var hasSignedInBefore: Bool { defaults.bool(forKey: "cloud.sync.hasSignedInBefore") }
 
+    /// Date of the scheduled deletion of an account that just signed in; the sign-in only completes
+    /// after `restorePendingAccount()` (or is dropped by `discardPendingAccount()`).
+    @Published private(set) var pendingDeletionDate: String?
+    private var pendingRestore: (session: PocketBaseSession, transport: PocketBaseClient)?
+
     func signIn(server: String, email: String, password: String) async throws {
         try CloudServiceRegion.shared.requireAvailable()
         let transport = PocketBaseClient(PocketBaseSession(userId: "", email: email, server: server, token: ""))
         let newSession = try await transport.signIn(server: server, email: email, password: password)
+        if let deleteAfter = newSession.deleteAfter {
+            pendingRestore = (newSession, transport)
+            pendingDeletionDate = deleteAfter
+            return
+        }
         try applySignedInSession(newSession, transport: transport)
+    }
+
+    func restorePendingAccount() async throws {
+        guard let pending = pendingRestore else { return }
+        try await pending.transport.restoreAccount()
+        var restored = pending.session
+        restored.deleteAfter = nil
+        await pending.transport.update(restored)
+        pendingRestore = nil
+        pendingDeletionDate = nil
+        try applySignedInSession(restored, transport: pending.transport)
+    }
+
+    func discardPendingAccount() {
+        pendingRestore = nil
+        pendingDeletionDate = nil
+    }
+
+    /// Schedules this account for deletion in 7 days. The server signs out every device; the caller
+    /// signs this device out (keeping local data) once the user has seen the date.
+    func requestAccountDeletion(password: String) async throws -> String {
+        try CloudServiceRegion.shared.requireAvailable()
+        guard let client, session != nil else { throw PocketBaseError.expiredSession }
+        return try await client.requestAccountDeletion(password: password)
     }
 
     func signUp(server: String, email: String, password: String, passwordConfirm: String) async throws {

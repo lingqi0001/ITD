@@ -377,7 +377,7 @@ private struct CalendarChipBackground: ViewModifier {
         if isPixel {
             content.pixelChip(fill: color.opacity(opacity), bar: color)
         } else {
-            content.background(color.opacity(opacity), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            content.pixelAwareBackground(color.opacity(opacity), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
     }
 }

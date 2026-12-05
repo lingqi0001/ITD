@@ -101,7 +101,7 @@ struct ReminderEditorView: View {
                 if isNew || (viewOnlyUntilEdit && !startOnDetails) {
                     mainBody
                 } else if isSubtask {
-                    Form {
+                    AppForm {
                         Section {
                             TextField("Title", text: $draft.title, axis: .vertical)
                             TextField("Notes", text: $draft.notes, axis: .vertical)
@@ -170,7 +170,7 @@ struct ReminderEditorView: View {
     // MARK: - New Reminder main page
 
     private var mainBody: some View {
-        Form {
+        AppForm {
             let appleLocked = !isNew && (selectedList?.isAppleReadOnly ?? false)
             if appleLocked {
                 AppleReadOnlyBanner()
@@ -363,7 +363,7 @@ struct ReminderDetailsPage: View {
     private var appleLocked: Bool { store.list(id: listId)?.isAppleReadOnly ?? false }
 
     var body: some View {
-        Form {
+        AppForm {
             if appleLocked {
                 AppleReadOnlyBanner()
             }
@@ -912,7 +912,7 @@ private struct ReminderOrganizationSection: View {
             TagsRow(tags: $draft.tags)
 
             NavigationLink {
-                Form {
+                AppForm {
                     SubtasksSection(subtasks: $draft.subtasks)
                 }
                 .scrollDismissesKeyboard(.interactively)
@@ -1097,7 +1097,7 @@ private struct ReminderLocationSection: View {
                                 .lineLimit(1)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 2)
-                                .background(selected ? Color.blue : Color.clear, in: Capsule())
+                                .pixelAwareBackground(selected ? Color.blue : Color.clear, in: Capsule())
                         }
                         .frame(minWidth: 64)
                         .contentShape(Rectangle())
@@ -1301,7 +1301,7 @@ struct ReminderImagesSection: View {
                 }
             }
             .frame(width: 88, height: 68)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .pixelAwareClip(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .onTapGesture { previewImage = image.map(ImagePreview.init) }
             .accessibilityLabel("Preview Photo")
 
@@ -1390,7 +1390,7 @@ private struct SubtaskDetailEditor: View {
     }
 
     var body: some View {
-        Form {
+        AppForm {
             Section { TextField("Subtask", text: $subtask.title, axis: .vertical) }.pixelFormSection()
             ReminderDetailFields(draft: details)
             ReminderImagesSection(imageUris: photos)
@@ -1415,7 +1415,7 @@ private struct ReminderListChooserView: View {
     }
 
     var body: some View {
-        Form {
+        AppForm {
             Section {
                 ForEach(lists) { list in
                     Button {
@@ -1450,7 +1450,7 @@ private struct SectionChooserView: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        Form {
+        AppForm {
             Section {
                 row(id: nil, title: String(localized: "Others"))
                 ForEach(sections) { section in
@@ -1540,7 +1540,7 @@ private struct ContactNameView: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        Form {
+        AppForm {
             Section {
                 TextField("Contact Name", text: $name)
                     .textContentType(.name)

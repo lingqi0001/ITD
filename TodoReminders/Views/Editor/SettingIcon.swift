@@ -15,13 +15,13 @@ struct SettingIcon: View {
             .font(.system(size: 15, weight: .semibold))
             .foregroundStyle(.white)
             .frame(width: 29, height: 29)
-            .background(color, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .pixelAwareBackground(color, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             .accessibilityHidden(true)
     }
 }
 
 #Preview {
-    Form {
+    AppForm {
         Label { Text("Date") } icon: { SettingIcon(systemName: "calendar", color: .red) }
         Label { Text("Time") } icon: { SettingIcon(systemName: "clock.fill", color: .blue) }
         Label { Text("Star") } icon: { SettingIcon(systemName: "star.fill", color: .orange) }

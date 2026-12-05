@@ -1447,3 +1447,24 @@
 "Custom Server" = "自定义服务器";
 "Use Default Server" = "使用默认服务器";
 "Enter the HTTPS address of your PocketBase server." = "请输入 PocketBase 服务器的 HTTPS 地址。";
+
+/* Account deletion */
+"Delete Account" = "删除账号";
+"Delete Account?" = "确定删除账号？";
+"If you delete your account, the following will be permanently deleted after 7 days:" = "删除账号后，以下内容将在 7 天后被永久删除：";
+"Reminders, events and other data synced to the cloud" = "同步到云端的提醒事项、日程等数据";
+"Lists and templates you shared. Other participants will lose access." = "你创建的共享列表和共享模板，其他参与者将无法再访问";
+"Your account and email address" = "你的账号和邮箱地址";
+"Data on this device is kept. Every device will be signed out. Sign in again within 7 days to restore your account." = "此设备上的数据会保留，所有设备都会退出登录。7 天内重新登录即可恢复账号。";
+"Enter Password to Confirm" = "输入密码以确认";
+"Your account will be permanently deleted in 7 days." = "账号将在 7 天后被永久删除。";
+"Account Deletion Scheduled" = "已申请删除账号";
+"Your account will be deleted on %@." = "账号将于 %@ 永久删除。";
+"Password is incorrect." = "密码不正确。";
+"Account Scheduled for Deletion" = "账号即将删除";
+"This account will be permanently deleted on %@. Restore it to keep using it." = "此账号将于 %@ 永久删除。恢复后可以继续使用。";
+"Restore Account" = "恢复账号";
+
+"Decrease" = "减少";
+
+"Increase" = "增加";

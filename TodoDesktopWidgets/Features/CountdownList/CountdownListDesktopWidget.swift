@@ -5,7 +5,11 @@ import WidgetKit
 struct CountdownListDesktopIntent: DesktopSelectionIntent {
     static var title: LocalizedStringResource = "Countdowns"
     static var desktopKind: DesktopWidgetKind { .countdownList }
+    @Parameter(title: "Show Title Icon", default: true) var showTitleIcon: Bool
+    @Parameter(title: "Show Item Icons", default: true) var showItemIcons: Bool
     var selectedCardID: String? { nil }
+    var showsTitleIcon: Bool { showTitleIcon }
+    var showsItemIcons: Bool { showItemIcons }
 }
 
 struct CountdownListDesktopWidget: Widget {
@@ -49,6 +53,7 @@ struct CountdownListDesktopContent: View {
                         // The snapshot already applies visibility and pinned ordering.
                         ForEach(shown) { row in
                             CountdownListDesktopRow(row: row, metrics: metrics,
+                                                    showsIcon: entry.showsItemIcons,
                                                     showsSeparator: row.id != shown.last?.id)
                         }
                     }
@@ -70,9 +75,11 @@ struct CountdownListDesktopContent: View {
 
     private func header(metrics: CountdownListDesktopMetrics, count: Int) -> some View {
         HStack(spacing: 5) {
-            Image(systemName: entry.card?.symbol ?? "calendar.badge.clock")
-                .font(.system(size: metrics.headerFontSize, weight: .semibold))
-                .accessibilityHidden(true)
+            if entry.showsTitleIcon {
+                Image(systemName: entry.card?.symbol ?? "calendar.badge.clock")
+                    .font(.system(size: metrics.headerFontSize, weight: .semibold))
+                    .accessibilityHidden(true)
+            }
             Text(entry.card?.title ?? entry.kind.displayTitle)
                 .font(.system(size: metrics.headerFontSize, weight: .semibold))
                 .lineLimit(1)
@@ -115,13 +122,14 @@ struct CountdownListDesktopContent: View {
 private struct CountdownListDesktopRow: View {
     let row: DesktopWidgetRow
     let metrics: CountdownListDesktopMetrics
+    let showsIcon: Bool
     let showsSeparator: Bool
     @Environment(\.desktopWidgetInk) private var ink
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: metrics.isSmall ? 5 : 7) {
-                marker
+                if showsIcon { marker }
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 3) {
                         Text(row.title)

@@ -279,8 +279,7 @@ struct PixelSymbol: View {
     var body: some View {
         let ink = color ?? foreground ?? px.ink
         let u = PixelMetrics.cell(cell, scale: scale)
-        Image(systemName: systemName)
-            .font(.system(size: CGFloat(rows) * u, weight: .semibold))
+        AppSymbol(systemName, size: CGFloat(rows) * u)
             .foregroundStyle(ink)
             .accessibilityHidden(true)
     }

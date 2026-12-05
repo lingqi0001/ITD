@@ -62,7 +62,7 @@ private struct QuadrantOverview: View {
         // Same title placement as the Lists home page: on the toolbar row, beside the trailing button.
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            AppToolbarItemGroup(placement: .topBarTrailing) {
                 AppMenu {
                     QuadrantOptionsMenuContent(onSelect: nil, quadrants: nil)
                     AppMenuDivider()
@@ -134,7 +134,7 @@ private struct QuadrantCard: View {
                 }
             } else {
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(cardTargeted || targetedRow != nil ? quadrant.accent.opacity(0.25) : Color(.secondarySystemGroupedBackground))
+                    .pixelFill(cardTargeted || targetedRow != nil ? quadrant.accent.opacity(0.25) : Color(.secondarySystemGroupedBackground))
             }
         }
         .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
@@ -179,7 +179,7 @@ private struct QuadrantCard: View {
                     QuadrantCompactRow(item: item, quadrant: quadrant).frame(height: rowHeight)
                 }
                 .overlay(alignment: .top) {
-                    if targetedRow == item.key { Capsule().fill(quadrant.accent).frame(height: 3).padding(.leading, 26).offset(y: -1.5) }
+                    if targetedRow == item.key { Capsule().pixelFill(quadrant.accent).frame(height: 3).padding(.leading, 26).offset(y: -1.5) }
                 }
                 .dropDestination(for: String.self) { ids, _ in drop(ids, before: item) } isTargeted: { on in
                     if on { targetedRow = item.key } else if targetedRow == item.key { targetedRow = nil }
@@ -256,7 +256,7 @@ private struct QuadrantDragPreview: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
         // Solid, not glass: a translucent preview reads as the item fading out while dragged.
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).pixelFill(Color(.secondarySystemGroupedBackground)))
         .contentShape(.dragPreview, RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
@@ -308,10 +308,10 @@ private struct QuadrantDetailView: View {
         .overlay {
             if dropTargeted {
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(quadrant.accent.opacity(0.16))
+                    .pixelFill(quadrant.accent.opacity(0.16))
                     .overlay(
                         RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .strokeBorder(quadrant.accent, lineWidth: 2)
+                            .pixelStrokeBorder(quadrant.accent, lineWidth: 2)
                     )
                     .padding(8)
                     .allowsHitTesting(false)
@@ -399,7 +399,7 @@ private struct QuadrantDetailView: View {
             }
             .pixelHidesGlass()
         } else {
-            ToolbarItem(placement: .topBarTrailing) {
+            AppToolbarItemGroup(placement: .topBarTrailing) {
                 AppMenu {
                     QuadrantOptionsMenuContent(onSelect: { selection = []; editMode = .active }, quadrants: [quadrant])
                     Button { ListPrintTools.printText(controller.printableText(rows, reminders: store, calendars: calendarStore), title: quadrant.title) } label: { Label("Print", systemImage: "printer") }
@@ -614,7 +614,7 @@ private struct QuadrantGlyph: View {
                     HStack(spacing: gap) {
                         ForEach(0..<2, id: \.self) { col in
                             RoundedRectangle(cornerRadius: cell * 0.3, style: .continuous)
-                                .fill(row * 2 + col == highlight ? color : color.opacity(0.3)).frame(width: cell, height: cell)
+                                .pixelFill(row * 2 + col == highlight ? color : color.opacity(0.3)).frame(width: cell, height: cell)
                         }
                     }
                 }
@@ -717,7 +717,7 @@ private struct QuadrantScheduleSheet: View {
     }
     var body: some View {
         NavigationStack {
-            Form {
+            AppForm {
                 if !reminderTitle.isEmpty { Section { Text(reminderTitle).font(.headline) } }
                 Section {
                     DatePicker("Date", selection: $date, displayedComponents: .date).datePickerStyle(.graphical)

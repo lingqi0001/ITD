@@ -16,6 +16,7 @@ struct AppSyncSheet: View {
     @State private var server = UserDefaults.standard.string(forKey: "cloud.sync.lastServer") ?? CloudAccountDefaults.server
     @State private var showCustomServer = (UserDefaults.standard.string(forKey: "cloud.sync.lastServer") ?? CloudAccountDefaults.server) != CloudAccountDefaults.server
     @State private var showForgotPassword = false
+    @State private var restoring = false
     @State private var email = ""
     @State private var password = ""
     @State private var confirmPassword = ""
@@ -30,7 +31,7 @@ struct AppSyncSheet: View {
     @State private var pendingAccountSwitch = false
 
     var body: some View {
-            Form {
+            AppForm {
                 accountSection
                 if cloud.isAvailable, cloud.session != nil { syncSection }
                 Section {
@@ -82,6 +83,16 @@ struct AppSyncSheet: View {
             } message: {
                 Text(String(format: String(localized: "To reset your password, contact the developer at %@."), CloudAccountDefaults.developerEmail))
             }
+            .alert("Account Scheduled for Deletion", isPresented: Binding(
+                get: { cloud.pendingDeletionDate != nil && !busy },
+                set: { if !$0 && cloud.pendingDeletionDate != nil && !restoring { cloud.discardPendingAccount() } }
+            )) {
+                Button("Cancel", role: .cancel) { cloud.discardPendingAccount() }
+                Button("Restore Account") { restoreAccount() }
+            } message: {
+                Text(String(format: String(localized: "This account will be permanently deleted on %@. Restore it to keep using it."),
+                            AccountDeletionDate.format(cloud.pendingDeletionDate)))
+            }
             .confirmationDialog("Switch Sync Account?", isPresented: $pendingAccountSwitch, titleVisibility: .visible) {
                 Button("Keep Cloud Sync Off") { cloud.setEnabled(false) }
                 Button("Continue & Enable Sync") {
@@ -112,6 +123,11 @@ struct AppSyncSheet: View {
                 LabeledContent("Server", value: URL(string: session.server)?.host ?? session.server)
                 Button("Sign Out", role: .destructive) { confirmSignOut = true }
             }.pixelFormSection()
+            Section {
+                NavigationLink { DeleteAccountView() } label: {
+                    Text("Delete Account").foregroundStyle(.red)
+                }
+            }.pixelFormSection()
         } else {
             let isSignUp = authMode == .signUp
             Section {
@@ -127,7 +143,10 @@ struct AppSyncSheet: View {
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
+                    // The list row clips its content; leave room for the glass capsule's rounded ends.
+                    .padding(.horizontal, 6)
                     .padding(.top, 16)
+                    .padding(.bottom, 4)
                 }
             }.pixelFormSection()
             .listRowBackground(Color.clear)
@@ -224,6 +243,25 @@ struct AppSyncSheet: View {
         }.pixelFormSection()
     }
 
+    private func restoreAccount() {
+        restoring = true
+        busy = true
+        Task {
+            defer { busy = false; restoring = false }
+            do {
+                try await cloud.restorePendingAccount()
+                message = nil; diagnostic = nil
+                if let s = cloud.session, cloud.hasSyncedWithDifferentAccount(s) {
+                    pendingAccountSwitch = true
+                }
+            } catch {
+                cloud.discardPendingAccount()
+                message = error.localizedDescription
+                diagnostic = (error as? PocketBaseError)?.diagnostic
+            }
+        }
+    }
+
     private func submitAuth() {
         guard cloud.isAvailable else { return }
         message = nil; diagnostic = nil
@@ -248,7 +286,8 @@ struct AppSyncSheet: View {
                 }
                 UserDefaults.standard.set(server, forKey: "cloud.sync.lastServer")
                 password = ""; confirmPassword = ""
-                if let s = cloud.session, cloud.hasSyncedWithDifferentAccount(s) {
+                // An account scheduled for deletion waits for the restore prompt.
+                if cloud.pendingDeletionDate == nil, let s = cloud.session, cloud.hasSyncedWithDifferentAccount(s) {
                     pendingAccountSwitch = true
                 }
             } catch let pb as PocketBaseError {
@@ -285,7 +324,7 @@ private struct AccountHeader: View {
                 .resizable()
                 .scaledToFill()
                 .frame(width: 72, height: 72)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .pixelAwareClip(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .accessibilityHidden(true)
                 .padding(.bottom, 6)
             title
@@ -344,7 +383,7 @@ private struct ChangePasswordView: View {
     private var canSubmit: Bool { !current.isEmpty && newPassword.count >= 8 && confirm == newPassword }
 
     var body: some View {
-        Form {
+        AppForm {
             Section {
                 PasswordField(title: "Current Password", text: $current, reveal: $reveal, contentType: .password)
             }.pixelFormSection()
@@ -400,6 +439,99 @@ private struct ChangePasswordView: View {
     }
 }
 
+/// PocketBase dates look like "2026-12-12 10:00:00.000Z".
+enum AccountDeletionDate {
+    static func format(_ raw: String?) -> String {
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let text = (raw ?? "").trimmingCharacters(in: .whitespaces).replacingOccurrences(of: " ", with: "T")
+        let plain = ISO8601DateFormatter()
+        let date = iso.date(from: text) ?? plain.date(from: text) ?? Date().addingTimeInterval(7 * 24 * 3600)
+        return date.formatted(date: .abbreviated, time: .shortened)
+    }
+}
+
+private struct DeleteAccountView: View {
+    @EnvironmentObject private var cloud: CloudSyncService
+    @Environment(\.dismiss) private var dismiss
+    @State private var password = ""
+    @State private var reveal = false
+    @State private var busy = false
+    @State private var error: String?
+    @State private var confirm = false
+    @State private var scheduledDate: String?
+
+    var body: some View {
+        Form {
+            Section {
+                Text("Reminders, events and other data synced to the cloud")
+                Text("Lists and templates you shared. Other participants will lose access.")
+                Text("Your account and email address")
+            } header: {
+                Text("If you delete your account, the following will be permanently deleted after 7 days:")
+                    .textCase(nil)
+            } footer: {
+                Text("Data on this device is kept. Every device will be signed out. Sign in again within 7 days to restore your account.")
+            }.pixelFormSection()
+            Section {
+                PasswordField(title: "Enter Password to Confirm", text: $password, reveal: $reveal, contentType: .password)
+            } footer: {
+                if let error { Text(error).foregroundStyle(.red) }
+            }.pixelFormSection()
+            Section {
+                Button(role: .destructive) { confirm = true } label: {
+                    ZStack {
+                        Text("Delete Account").opacity(busy ? 0 : 1)
+                        if busy { ProgressView() }
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .disabled(password.isEmpty || busy)
+            }.pixelFormSection()
+        }
+        .navigationTitle("Delete Account")
+        .menusPixelPage(title: "Delete Account")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
+        .interactiveDismissDisabled(busy)
+        .onChange(of: password) { _, _ in error = nil }
+        .alert("Delete Account?", isPresented: $confirm) {
+            Button("Cancel", role: .cancel) {}
+            Button("Delete", role: .destructive) { submit() }
+        } message: {
+            Text("Your account will be permanently deleted in 7 days.")
+        }
+        .alert("Account Deletion Scheduled", isPresented: Binding(get: { scheduledDate != nil }, set: { _ in })) {
+            Button("OK") { finish() }
+        } message: {
+            Text(String(format: String(localized: "Your account will be deleted on %@."),
+                        AccountDeletionDate.format(scheduledDate)))
+        }
+        .onDisappear { if scheduledDate != nil { cloud.signOut(removeLocalData: false) } }
+    }
+
+    private func submit() {
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                scheduledDate = try await cloud.requestAccountDeletion(password: password)
+                password = ""
+            } catch PocketBaseError.expiredSession {
+                error = String(localized: "Your sign-in has expired. Sign out and sign in again.")
+            } catch {
+                self.error = error.localizedDescription
+            }
+        }
+    }
+
+    private func finish() {
+        dismiss()
+        cloud.signOut(removeLocalData: false)
+        scheduledDate = nil
+    }
+}
+
 private struct AccountDiagnosticSheet: View {
     let diagnostic: SignInDiagnostic
     @Environment(\.dismiss) private var dismiss
@@ -407,7 +539,7 @@ private struct AccountDiagnosticSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            AppForm {
                 Section("Stage") { Text(diagnostic.stage).textSelection(.enabled) }.pixelFormSection()
                 Section("Summary") { Text(diagnostic.summary).textSelection(.enabled) }.pixelFormSection()
                 Section("Details") {
@@ -442,7 +574,7 @@ struct AppSharedSheet: View {
     @State private var message: String?
 
     var body: some View {
-        Form {
+        AppForm {
             if !cloud.isAvailable {
                 Section { CloudServiceAvailabilityMessage() }.pixelFormSection()
             } else {
@@ -518,7 +650,7 @@ struct ListShareSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            AppForm {
                 if !cloud.isAvailable {
                     Section { CloudServiceAvailabilityMessage() }.pixelFormSection()
                 } else if let list = store.list(id: listId) {
@@ -688,7 +820,7 @@ struct TemplateShareSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            AppForm {
                 if !cloud.isAvailable {
                     Section { CloudServiceAvailabilityMessage() }.pixelFormSection()
                 } else if cloud.session == nil {

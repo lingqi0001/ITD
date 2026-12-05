@@ -476,7 +476,7 @@ struct HomeWidgetSurface<Content: View>: View {
                     HomeCardGradient(colors: palette.colors, centerX: palette.centerX)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: isPixel ? 0 : 16, style: .continuous))
+            .pixelAwareClip(RoundedRectangle(cornerRadius: isPixel ? 0 : 16, style: .continuous))
     }
 }
 

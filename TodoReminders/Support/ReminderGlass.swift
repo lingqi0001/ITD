@@ -11,7 +11,7 @@ struct ReminderGlass: ViewModifier {
         if isPixel {
             // The pixel panel ignores touches, so keep the whole shape tappable like the glass was.
             content.pixelPanel(.raised)
-                .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                .contentShape(Rectangle())
         } else {
             glass(content)
         }
@@ -32,9 +32,9 @@ struct ReminderGlass: ViewModifier {
 
     private func fallback(_ content: Content) -> some View {
         content
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .pixelAwareBackground(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.35), lineWidth: 0.5))
+                .pixelStrokeBorder(Color.white.opacity(0.35), lineWidth: 0.5))
     }
 }
 
@@ -44,32 +44,55 @@ extension View {
     }
 }
 
-/// A native anchored popover shared by editors with unsaved changes.
+/// Shared discard prompt: question + one destructive action. Tap outside to keep the draft.
 private struct DiscardChangesPopover: ViewModifier {
     @Binding var isPresented: Bool
     let onDiscard: () -> Void
 
     func body(content: Content) -> some View {
         content.popover(isPresented: $isPresented, attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Discard Changes?")
-                    .font(.headline)
+            VStack(spacing: 2) {
+                Text("Are you sure you want to discard changes?")
+                    .font(.system(size: 14))
+                    .foregroundStyle(.primary)
+                    .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
-                Divider()
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
                 Button(role: .destructive) {
                     isPresented = false
                     onDiscard()
                 } label: {
-                    Label("Discard Changes", systemImage: "trash")
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text("Discard Changes")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, minHeight: 42)
                 }
-                .foregroundStyle(.red)
-                Button("Keep Editing") { isPresented = false }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                .buttonStyle(DiscardChangesButtonStyle())
+                .padding(.horizontal, 8)
+                .padding(.bottom, 4)
             }
-            .padding(20)
-            .frame(width: 280, alignment: .leading)
+            .padding(.vertical, 8)
+            .frame(width: 248)
             .presentationCompactAdaptation(.popover)
+        }
+    }
+}
+
+private struct DiscardChangesButtonStyle: PrimitiveButtonStyle {
+    @Environment(\.isPixel) private var isPixel
+    @Environment(\.colorScheme) private var scheme
+
+    @ViewBuilder func makeBody(configuration: Configuration) -> some View {
+        if isPixel {
+            Button(configuration).buttonStyle(PixelButtonStyle(tone: .panel, padded: false))
+        } else {
+            Button(configuration)
+                .buttonStyle(.plain)
+                .background(Color(uiColor: scheme == .dark ? .systemGray2 : .systemGray5)
+                    .opacity(scheme == .dark ? 0.65 : 0.85), in: Capsule())
+                .contentShape(Capsule())
         }
     }
 }
@@ -92,7 +115,7 @@ struct GlassOrPixel<S: Shape>: ViewModifier {
     func body(content: Content) -> some View {
         if isPixel {
             // The pixel panel ignores touches, so keep the whole shape tappable like the glass was.
-            content.pixelPanel(.raised).contentShape(shape)
+            content.pixelPanel(.raised).contentShape(Rectangle())
         } else {
             content.glassEffect(.regular.interactive(interactive), in: shape)
         }

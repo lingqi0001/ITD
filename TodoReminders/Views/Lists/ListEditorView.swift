@@ -143,7 +143,7 @@ struct ListEditorView: View {
     }
 
     private var form: some View {
-        Form {
+        AppForm {
             headerSection
             if !isGroup { listTypeSection }
             colorSection
@@ -265,7 +265,7 @@ struct ListEditorView: View {
     private var iconSection: some View {
         Section {
             LazyVGrid(columns: gridColumns, spacing: 12) {
-                ForEach(ListPalette.icons, id: \.self) { symbol in
+                ForEach(ListPalette.iconsWithSubjects, id: \.self) { symbol in
                     let selected = symbol == icon
                     Button {
                         icon = symbol

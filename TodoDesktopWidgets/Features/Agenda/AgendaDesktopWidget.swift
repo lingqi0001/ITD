@@ -62,10 +62,50 @@ struct AgendaDesktopContent: View {
         VStack(alignment: .leading, spacing: metrics.headerGap) {
             dayHeader(remaining: remaining, metrics: metrics)
                 .frame(height: metrics.headerHeight)
-            listOrMessage(open: open,
-                          height: metrics.size.height - metrics.headerHeight - metrics.headerGap,
-                          metrics: metrics)
+            if open.isEmpty {
+                listOrMessage(open: open, height: 0, metrics: metrics)
+            } else {
+                stackedList(open: open,
+                            height: metrics.size.height - metrics.headerHeight - metrics.headerGap,
+                            metrics: metrics)
+            }
         }
+    }
+
+    /// Small size: each item is its title with a smaller time line under it. The title-to-time gap
+    /// is tighter than the gap between items, so each pair reads as one entry.
+    private func stackedList(open: [DesktopWidgetRow], height: CGFloat, metrics: AgendaDesktopMetrics) -> some View {
+        let plan = metrics.stackedPlan(count: open.count, height: height)
+        let shown = Array(open.prefix(plan.rows))
+        let more = open.count - shown.count
+        return VStack(alignment: .leading, spacing: metrics.itemGap) {
+            ForEach(Array(shown.enumerated()), id: \.offset) { _, row in
+                let current = row.isCurrent(at: now)
+                VStack(alignment: .leading, spacing: metrics.pairGap) {
+                    Text(row.title)
+                        .font(.system(size: metrics.titleFont, weight: .semibold))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    timeLabel(row)
+                        .font(.system(size: metrics.stackedTimeFont, weight: current ? .bold : .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(current ? ink.primary : ink.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(rowAccessibilityLabel(row))
+            }
+            if more > 0 {
+                Text("\(more) more")
+                    .font(.system(size: metrics.stackedTimeFont, weight: .medium))
+                    .foregroundStyle(ink.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     private func medium(open: [DesktopWidgetRow], remaining: Int, metrics: AgendaDesktopMetrics) -> some View {
@@ -346,6 +386,27 @@ private struct AgendaDesktopMetrics {
     var timelineBarHeight: CGFloat { 16 * scale }
     var timelineLabelFont: CGFloat { 9 * scale }
     var timelineBlockHeight: CGFloat { timelineBarHeight + 3 + 12 * scale }
+
+    // Small stacked items: title line + smaller time line.
+    var stackedTimeFont: CGFloat { 10 * scale }
+    var pairGap: CGFloat { 1 }
+    var itemGap: CGFloat { 7 }
+    var stackedItemHeight: CGFloat { (titleFont + stackedTimeFont) * 1.22 + pairGap }
+
+    /// Items that fit in `height`, reserving a line for "N more" when not all fit.
+    func stackedPlan(count: Int, height: CGFloat) -> (rows: Int, footer: Bool) {
+        let item = stackedItemHeight
+        func fits(_ n: Int, footer: Bool) -> Bool {
+            var used = CGFloat(n) * item + CGFloat(max(n - 1, 0)) * itemGap
+            if footer { used += itemGap + stackedTimeFont * 1.25 }
+            return used <= height
+        }
+        let limit = layout.rowLimit
+        if count <= limit && fits(count, footer: false) { return (count, false) }
+        var n = min(count - 1, limit)
+        while n > 1 && !fits(n, footer: true) { n -= 1 }
+        return (max(n, 1), true)
+    }
 
     /// Rows that fit in `height`; when not all fit, the last slot becomes the "N more" footer.
     func plan(count: Int, height: CGFloat) -> (rows: Int, footer: Bool) {

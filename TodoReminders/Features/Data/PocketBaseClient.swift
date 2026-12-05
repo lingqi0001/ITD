@@ -8,6 +8,8 @@ struct PocketBaseSession: Codable, Equatable {
     var server: String
     var token: String
     var expiresAt: Date?
+    /// PocketBase date of the scheduled account deletion, set only on a fresh sign-in response.
+    var deleteAfter: String? = nil
 
     var accountKey: String { server.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased() + "|" + (userId.isEmpty ? email : userId).lowercased() }
 }
@@ -122,7 +124,7 @@ struct PocketBasePage: Decodable {
 struct PocketBaseAuth: Decodable {
     var token: String
     var record: AuthRecord
-    struct AuthRecord: Decodable { var id: String; var email: String? }
+    struct AuthRecord: Decodable { var id: String; var email: String?; var delete_after: String? }
 }
 
 struct SignInDiagnostic: Identifiable, Equatable {
@@ -369,6 +371,42 @@ actor PocketBaseClient {
         return try await signIn(server: active.server, email: active.email, password: newPassword)
     }
 
+    /// Schedules the account for deletion in 7 days and signs out every device (server checks the
+    /// password). Returns the PocketBase date of the final deletion.
+    func requestAccountDeletion(password: String) async throws -> String {
+        let data: Data
+        do {
+            data = try await authorized(.POST, path: "/api/todo/account/delete",
+                                        body: .object(["password": .string(password)]))
+        } catch PocketBaseError.http(400, let text) where text.contains("wrong_password") {
+            throw PocketBaseError.diagnosed(
+                message: String(localized: "Password is incorrect."),
+                diagnostic: SignInDiagnostic(stage: "Delete Account", summary: "HTTP 400", details: text)
+            )
+        } catch PocketBaseError.http(let code, let text) {
+            throw PocketBaseError.diagnosed(
+                message: String(localized: "Could not connect to the server. Check your connection and try again."),
+                diagnostic: SignInDiagnostic(stage: "Delete Account", summary: "HTTP \(code)", details: text)
+            )
+        }
+        let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        return json?["delete_after"] as? String ?? ""
+    }
+
+    /// Cancels a scheduled deletion for the account this client has just signed in to.
+    func restoreAccount() async throws {
+        do {
+            _ = try await raw(.POST, path: "/api/todo/account/restore", body: .object([:]),
+                              token: active.token, server: active.server)
+        } catch PocketBaseError.http(let code, let text) {
+            throw PocketBaseError.diagnosed(
+                message: String(localized: "Could not connect to the server. Check your connection and try again."),
+                diagnostic: SignInDiagnostic(stage: "Restore Account", summary: "HTTP \(code)", details: text)
+            )
+        }
+        active.deleteAfter = nil
+    }
+
     func refresh() async throws -> PocketBaseSession {
         let response: Data
         do {
@@ -460,8 +498,10 @@ actor PocketBaseClient {
     private func decodeAuth(_ data: Data, server: String, email: String) throws -> PocketBaseSession {
         let auth = try JSONDecoder().decode(PocketBaseAuth.self, from: data)
         guard !auth.token.isEmpty, !auth.record.id.isEmpty else { throw PocketBaseError.invalidResponse }
+        let deleteAfter = auth.record.delete_after?.trimmingCharacters(in: .whitespaces)
         return PocketBaseSession(userId: auth.record.id, email: auth.record.email ?? email,
-            server: server, token: auth.token, expiresAt: Self.expiration(auth.token))
+            server: server, token: auth.token, expiresAt: Self.expiration(auth.token),
+            deleteAfter: (deleteAfter?.isEmpty ?? true) ? nil : deleteAfter)
     }
 
     private enum HTTPMethod: String { case GET, POST, PATCH, DELETE }

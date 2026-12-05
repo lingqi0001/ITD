@@ -30,9 +30,9 @@ struct ListTemplatesView: View {
                     .navigationBarTitleDisplayMode(.inline)
                     .environment(\.editMode, $editMode)
                     .toolbar {
-                        ToolbarItem(placement: .topBarLeading) { Button("Done") { dismiss() } }
+                        AppToolbarItemGroup(placement: .topBarLeading) { Button("Done") { dismiss() } }
                         .pixelHidesGlass()
-                        ToolbarItem(placement: .topBarTrailing) {
+                        AppToolbarItemGroup(placement: .topBarTrailing, showsBackground: !editMode.isEditing) {
                             Group {
                                 if editMode.isEditing {
                                     EditButton().appConfirmationButton()
@@ -174,7 +174,7 @@ private struct TemplateEditorView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            AppForm {
                 Section("Template") {
                     TextField("List Name", text: $draft.snapshot.name)
                     Picker("Icon", selection: $draft.snapshot.icon) {
@@ -285,7 +285,7 @@ private struct TemplateReminderEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            AppForm {
                 Section {
                     TextField("Title", text: $draft.title)
                     TextField("Notes", text: $draft.notes, axis: .vertical)

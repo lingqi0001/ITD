@@ -82,7 +82,7 @@ RootTabView (system tab bar hidden, pixel nav shown on all size classes when Pix
 
 ## Not ported / notes
 
-- Pixel page backgrounds, lists, calendar, countdown, interval list and timer chrome are for later phases; use the primitives above.
+- Page, list, calendar, countdown, interval and timer entry points now use pixel primitives; device validation is still required.
 - `PixelTextWrap` (multi-line bitmap text) not ported; use smooth `Text` or `PixelTextFit`.
 - Compact "calendar collapse" nav variant is Android-only (iOS has the More row instead).
 
@@ -92,6 +92,9 @@ RootTabView (system tab bar hidden, pixel nav shown on all size classes when Pix
 - Use `.appContextMenu(isEnabled:)` for row menus. The pixel gesture opens after a stationary long press is released; movement and active cross-screen drags cancel opening. Existing row/card drag bridges recognise `hasAppMenuInteraction`.
 - Menu-contained pickers use `AppMenuPicker` and `.appMenuTag(value)`. Choices are inline by default; `.pickerStyle(.menu)` retains a submenu. Keep ordinary text/date/colour editing controls native.
 - Menu groups use `AppMenuSection`, `AppMenuDivider` and `AppMenuControlGroup`; share items use `AppMenuShareLink` so native sharing starts after the temporary pixel host is dismissed.
-- Apply `.pixelFormSection()` at native Form Section boundaries. This changes row surfaces and feedback while retaining Form's keyboard, selection and reordering behaviour.
+- Use `AppForm` and `.pixelFormSection()` together. Pixel uses grouped List to avoid native inset-grouped rounded clipping; other skins retain Form. Use `.appGroupedListStyle()` for corresponding List groups.
+- Use `AppToolbarItemGroup` for one shared pixel toolbar surface. `AppMenu` triggers own no panel. An existing custom toolbar surface can use `.pixelToolbarScope(cellWidth:)` to supply cell semantics without drawing another background.
+- Use `.pixelAwareClip`, `.pixelAwareBackground`, `.pixelFill` and `.pixelStrokeBorder` for surfaces that must become square in Pixel. Preserve intentional circular symbols and timer faces.
+- Course controls and timetable surfaces live in `CoursePixelStyles.swift`; the original course models, scheduling and save actions stay in the course feature.
 - `PixelMenuPresenter` owns one presentation in the actual source window, with a submenu stack, generation-checked close completions and cancellation. `PixelMenuGeometry.swift` contains Foundation-only motion/layout/lifecycle helpers, exercised by `Tests/PixelMenus/main.swift`.
 - The implementation has local syntax/action-preservation checks; Xcode compilation and runtime/gesture validation are still required. See `docs/ios-pixel-ui-integration.zh-CN.md` in Glasmio for the integration state and validation checklist.

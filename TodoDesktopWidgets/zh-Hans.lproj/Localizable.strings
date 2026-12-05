@@ -7,6 +7,13 @@
 "Item" = "内容";
 "Show Photo" = "显示图片";
 "Show Upcoming Classes" = "显示后续课程";
+"Show Title Icon" = "显示标题图标";
+"Show Item Icons" = "显示项目图标";
+"Calendar" = "日历";
+"Style" = "样式";
+"Date" = "日期";
+"Month" = "月历";
+"Today's date or this month at a glance." = "显示今天的日期或本月月历。";
 "Until class ends" = "距离下课";
 "Until class starts" = "距离上课";
 "days" = "天";

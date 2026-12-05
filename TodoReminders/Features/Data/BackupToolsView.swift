@@ -16,7 +16,7 @@ struct BackupToolsView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            AppForm {
                 Section {
                     Button {
                         exporting = true

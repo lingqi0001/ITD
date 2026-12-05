@@ -157,7 +157,7 @@ struct GlassTabNavigation: View {
                 .accessibilityHidden(true)
             if let lens {
                 Capsule()
-                    .fill(Color.primary)
+                    .pixelFill(Color.primary)
                     .opacity(lens.lifted ? (usesLiquidGlass ? 0 : 0.17) : 0.09)
                     .scaleEffect(lens.lifted && !usesLiquidGlass && !reduceMotion ? 1.08 : 1)
                     .modifier(LensTravel(center: lens.center, origin: lens.origin, panel: size,
@@ -191,7 +191,7 @@ struct GlassTabNavigation: View {
             // where they were, and the edge sliding down used to pass over them, leaving "More"
             // and the overflow icons drawn outside the bar.
             .frame(width: size.width, height: size.height, alignment: .bottom)
-            .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius))
+            .pixelAwareClip(RoundedRectangle(cornerRadius: Self.cornerRadius))
 
             // Draw the lens after the icons so their pixels can show through it.
             if #available(iOS 26.0, *), usesLiquidGlass, let lens {
@@ -227,7 +227,7 @@ struct GlassTabNavigation: View {
                     .position(x: size.width / 2, y: size.height / 2)
             }
         } else {
-            RoundedRectangle(cornerRadius: Self.cornerRadius).fill(.regularMaterial)
+            RoundedRectangle(cornerRadius: Self.cornerRadius).pixelFill(.regularMaterial)
         }
     }
 

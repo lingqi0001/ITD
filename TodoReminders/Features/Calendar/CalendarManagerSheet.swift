@@ -37,7 +37,7 @@ struct CalendarManagerSheet: View {
                     }.pixelFormSection()
                 }
             }
-            .listStyle(.insetGrouped)
+            .appGroupedListStyle()
             .navigationTitle("Calendars")
             .menusPixelPage(title: "Calendars")
             .navigationBarTitleDisplayMode(.inline)
@@ -45,7 +45,7 @@ struct CalendarManagerSheet: View {
                 CalendarEditView(calendarId: id)
             }
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                AppToolbarItemGroup(placement: .topBarLeading) {
                     Button(allVisible ? "Hide All" : "Show All") {
                         calendarStore.setAllVisible(!allVisible)
                     }
@@ -201,7 +201,7 @@ struct CalendarEditView: View {
     @State private var confirmDelete = false
 
     var body: some View {
-        Form {
+        AppForm {
             if let binding = draftBinding {
                 Section {
                     TextField("Calendar Name", text: binding.name)
@@ -306,7 +306,7 @@ struct CalendarNewView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            AppForm {
                 Section {
                     TextField("Calendar Name", text: $name)
                 }.pixelFormSection()
@@ -365,7 +365,7 @@ struct CalendarSubscriptionView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            AppForm {
                 Section {
                     TextField("webcal://example.com/calendar.ics", text: $url)
                         .keyboardType(.URL)
@@ -490,7 +490,7 @@ struct CalendarHolidayPreview: View {
     @State private var previewError: String?
 
     var body: some View {
-        Form {
+        AppForm {
             Section("Title") {
                 TextField("Title", text: $title)
             }.pixelFormSection()

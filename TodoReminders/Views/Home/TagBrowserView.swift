@@ -75,7 +75,7 @@ struct TagBrowserView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
                 .pixelHidesGlass()
-                ToolbarItem(placement: .topBarTrailing) {
+                AppToolbarItemGroup(placement: .topBarTrailing) {
                     AppMenu {
                         Button { showCompleted.toggle() } label: { Label(showCompleted ? "Hide Completed" : "Show Completed", systemImage: "checkmark.circle") }
                         Button { createSmart = true } label: { Label("Create Smart List", systemImage: "line.3.horizontal.decrease.circle") }
@@ -126,7 +126,7 @@ struct TagBrowserView: View {
             Text(title).font(.system(size: 15, weight: .medium)).lineLimit(1)
                 .foregroundStyle(selected ? Color.white : Color.primary)
                 .padding(.horizontal, 14).frame(height: 34)
-                .background(selected ? Color.blue : Color(uiColor: .tertiarySystemFill), in: Capsule())
+                .pixelAwareBackground(selected ? Color.blue : Color(uiColor: .tertiarySystemFill), in: Capsule())
         }.buttonStyle(.plain)
     }
 }
@@ -159,7 +159,7 @@ struct TagRemindersView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
                 .pixelHidesGlass()
-                ToolbarItem(placement: .topBarTrailing) {
+                AppToolbarItemGroup(placement: .topBarTrailing) {
                     AppMenu {
                         Button { showCompleted.toggle() } label: {
                             Label(showCompleted ? "Hide Completed" : "Show Completed", systemImage: "checkmark.circle")

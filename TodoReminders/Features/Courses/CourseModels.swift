@@ -232,8 +232,12 @@ struct Course: Identifiable, Equatable, Hashable {
     var linkedCountdownIds: [String] = []
     var createdAt: Int64 = TimerClock.nowMs()
     var pinned = false
+    /// Chosen icon (SF Symbol or "subject.*"); nil picks one from the course name.
+    var icon: String? = nil
 
     var color: Color { Color(argb: colorArgb) }
+    /// Icon to show: the chosen one, else a subject icon matched from the name, else a book.
+    var displayIcon: String { icon ?? SubjectIcon.match(courseName: name)?.name ?? "book.fill" }
     var displayName: String { name.isBlank ? String(localized: "Untitled") : name }
 
     var timerLink: TimerLink {
@@ -426,7 +430,8 @@ enum CourseJSON {
                 linkedReminderIds: strings("linkedReminderIds"),
                 linkedCountdownIds: strings("linkedCountdownIds"),
                 createdAt: c["createdAt"]?.int64 ?? TimerClock.nowMs(),
-                pinned: c["pinned"]?.bool ?? false
+                pinned: c["pinned"]?.bool ?? false,
+                icon: nonBlank(c["icon"]?.string)
             )
         }
         return CourseBook(
@@ -478,6 +483,7 @@ enum CourseJSON {
                     "pinned": .bool(c.pinned),
                 ]
                 if let termId = c.termId { co["termId"] = .string(termId) }
+                if let icon = c.icon { co["icon"] = .string(icon) }
                 return .object(co)
             }),
             "overlayEvents": .bool(book.overlayEvents),

@@ -55,7 +55,7 @@ struct CalendarDayView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if !embedded {
-            ToolbarItemGroup(placement: .topBarTrailing) {
+            AppToolbarItemGroup(placement: .topBarTrailing) {
                 NavigationLink(value: CalendarRoute.search) {
                     Image(systemName: "magnifyingglass")
                 }
@@ -598,7 +598,7 @@ private struct CalendarTimeline: View {
                                 }
                             }
                             .padding(4)
-                            .background(.bar, in: isPixel ? AnyShape(Rectangle()) : AnyShape(Capsule()))
+                            .pixelAwareBackground(.bar, in: isPixel ? AnyShape(Rectangle()) : AnyShape(Capsule()))
                             .allowsHitTesting(false)
                         }
                     }
@@ -606,7 +606,13 @@ private struct CalendarTimeline: View {
         } else if let countdown = block.countdown {
             NavigationLink(value: CalendarRoute.countdown(id: countdown.id)) {
                 HStack(spacing: 5) {
-                    Image(systemName: countdown.icon).foregroundStyle(countdown.badgeColor)
+                    Group {
+                        if let subject = SubjectIcon.named(countdown.icon) {
+                            SubjectGlyph(icon: subject).frame(width: 16, height: 16)
+                        } else {
+                            Image(systemName: countdown.icon)
+                        }
+                    }.foregroundStyle(countdown.badgeColor)
                     VStack(alignment: .leading, spacing: 0) {
                         if isPixel {
                             CalendarPixelLabel(countdown.title, color: .primary, fontSize: 13, fit: true)

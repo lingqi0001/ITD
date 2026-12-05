@@ -17,9 +17,15 @@ struct CourseStepRow: View {
     @Binding var value: Int
     let range: ClosedRange<Int>
 
+    @Environment(\.isPixel) private var isPixel
+
     var body: some View {
-        Stepper(value: $value, in: range) {
-            LabeledContent(title) { Text(valueText).monospacedDigit() }
+        if isPixel {
+            CoursePixelStepper(title: title, valueText: valueText, value: $value, range: range)
+        } else {
+            Stepper(value: $value, in: range) {
+                LabeledContent(title) { Text(valueText).monospacedDigit() }
+            }
         }
     }
 }
@@ -29,6 +35,9 @@ struct CourseWeekdayChips: View {
     let selected: Set<Int>
     let onToggle: (Int) -> Void
 
+    @Environment(\.isPixel) private var isPixel
+    @PixelTheme private var px
+
     var body: some View {
         HStack(spacing: 6) {
             ForEach(1...7, id: \.self) { day in
@@ -36,12 +45,12 @@ struct CourseWeekdayChips: View {
                 Button { onToggle(day) } label: {
                     Text(courseWeekdayNarrow(day))
                         .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(on ? Color.white : Color.primary)
+                        .foregroundStyle(on ? (isPixel ? px.onAccent : Color.white) : (isPixel ? px.ink : Color.primary))
                         .frame(maxWidth: .infinity)
                         .frame(height: 34)
-                        .background(Circle().fill(on ? Color.accentColor : Color.secondary.opacity(0.12)))
+                        .background { if !isPixel { Circle().fill(on ? Color.accentColor : Color.secondary.opacity(0.12)) } }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CourseControlButtonStyle(selected: on))
                 .accessibilityLabel(Text(courseWeekdayShort(day)))
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
@@ -55,16 +64,20 @@ struct CourseChip: View {
     let selected: Bool
     let action: () -> Void
 
+    @Environment(\.isPixel) private var isPixel
+    @PixelTheme private var px
+
     var body: some View {
         Button(action: action) {
             Text(title)
                 .font(.subheadline.weight(selected ? .semibold : .regular))
-                .foregroundStyle(selected ? Color.white : Color.primary)
+                .foregroundStyle(selected ? (isPixel ? px.onAccent : Color.white) : (isPixel ? px.ink : Color.primary))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-                .background(Capsule().fill(selected ? Color.accentColor : Color.secondary.opacity(0.12)))
+                .background { if !isPixel { Capsule().fill(selected ? Color.accentColor : Color.secondary.opacity(0.12)) } }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CourseControlButtonStyle(selected: selected))
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -133,10 +146,7 @@ struct CourseSlotEditor: View {
                           range: 1...maxWeek)
             CourseStepRow(title: "To week", valueText: String(localized: "Week \(slot.endWeek)"),
                           value: $slot.endWeek, range: slot.startWeek...maxWeek)
-            Picker("Weeks", selection: $slot.weekPattern) {
-                ForEach(WeekPattern.allCases, id: \.self) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
+            CourseSegmentedPicker("Weeks", options: WeekPattern.allCases.map { ($0, $0.title) }, selection: $slot.weekPattern)
             Toggle("Specific weeks", isOn: Binding(get: { slot.specificWeeks != nil }, set: { on in
                 if on {
                     let weeks = Set((slot.startWeek...min(slot.endWeek, maxWeek)).filter { slot.weekPattern.matches($0) })
@@ -274,7 +284,9 @@ struct CourseEditView: View {
     @State private var color: UInt32 = courseColorChoices[0]
     @State private var termId: String?
     @State private var slots: [SlotDraft] = []
-    @State private var original: (String, String, String, UInt32, String?, [SlotDraft])?
+    /// nil = pick from the course name.
+    @State private var icon: String?
+    @State private var original: (String, String, String, UInt32, String?, [SlotDraft], String?)?
     @State private var confirmDelete = false
     @State private var confirmDiscard = false
 
@@ -282,7 +294,7 @@ struct CourseEditView: View {
 
     private var hasChanges: Bool {
         guard let o = original else { return false }
-        return o.0 != name || o.1 != teacher || o.2 != notes || o.3 != color || o.4 != termId || o.5 != slots
+        return o.0 != name || o.1 != teacher || o.2 != notes || o.3 != color || o.4 != termId || o.5 != slots || o.6 != icon
     }
 
     private var canSave: Bool {
@@ -293,7 +305,7 @@ struct CourseEditView: View {
     var body: some View {
         let book = courseStore.book
         let term = book.term(termId)
-        Form {
+        AppForm {
             Section {
                 TextField("Course name", text: $name)
                 TextField("Teacher", text: $teacher)
@@ -304,6 +316,7 @@ struct CourseEditView: View {
             } header: {
                 Text("Colour")
             }.pixelFormSection()
+            iconSection
             if book.terms.count > 1 {
                 Section("Term") {
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -356,7 +369,7 @@ struct CourseEditView: View {
         .interactiveDismissDisabled(hasChanges)
         .toolbar {
             if hasChanges {
-                ToolbarItem(placement: .topBarLeading) {
+                AppToolbarItemGroup(placement: .topBarLeading) {
                     Button { confirmDiscard = true } label: { Image(systemName: "xmark") }
                         .accessibilityLabel(Text("Cancel"))
                         .tint(.primary)
@@ -386,6 +399,31 @@ struct CourseEditView: View {
         .onAppear(perform: load)
     }
 
+    /// Subject icons first, then the list icons.
+    private static let iconChoices: [String] = SubjectIcon.names + ListPalette.icons
+
+    private var iconSection: some View {
+        let shown = icon ?? SubjectIcon.match(courseName: name)?.name ?? "book.fill"
+        let tint = Color(argb: color)
+        let ink: Color = HomeCardPalette.luma(of: tint) > 0.72 ? HomeCardPalette.darkInk : .white
+        return Section {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 6), spacing: 12) {
+                ForEach(Self.iconChoices, id: \.self) { symbol in
+                    let selected = symbol == shown
+                    Button {
+                        icon = symbol
+                    } label: { CourseIconOption(selected: selected, tint: tint) { AppSymbol(symbol, size: 17) } }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(SubjectIcon.named(symbol)?.title ?? symbol))
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            .padding(.vertical, 6)
+        } header: {
+            Text("Icon")
+        }.pixelFormSection()
+    }
+
     private func load() {
         guard !loaded else { return }
         loaded = true
@@ -397,6 +435,7 @@ struct CourseEditView: View {
             teacher = existing.teacher
             notes = existing.notes
             color = existing.colorArgb
+            icon = existing.icon
             termId = existing.termId ?? book.currentTerm?.id
             slots = courseEvents(of: existing.id, in: calendarStore.events)
                 .compactMap { e in e.courseSlot.flatMap { $0.kind == .regular ? SlotDraft(eventId: e.id, slot: $0, weekdays: [$0.weekday]) : nil } }
@@ -411,7 +450,7 @@ struct CourseEditView: View {
             slot.endWeek = book.term(termId)?.weekCount ?? 20
             slots = [SlotDraft(eventId: nil, slot: slot, weekdays: [weekday])]
         }
-        original = (name, teacher, notes, color, termId, slots)
+        original = (name, teacher, notes, color, termId, slots, icon)
     }
 
     private func save() {
@@ -424,6 +463,7 @@ struct CourseEditView: View {
         course.teacher = teacher.trimmingCharacters(in: .whitespacesAndNewlines)
         course.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
         course.colorArgb = color
+        course.icon = icon
         course.termId = term.id
         courseStore.setCourse(course)
 

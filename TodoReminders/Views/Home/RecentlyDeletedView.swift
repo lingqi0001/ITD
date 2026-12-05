@@ -261,7 +261,7 @@ struct RecentlyDeletedView: View {
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         if selecting {
-            ToolbarItem(placement: .topBarTrailing) {
+            AppToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
                     if allSelected {
                         selected.removeAll()
@@ -287,7 +287,7 @@ struct RecentlyDeletedView: View {
             }
             .pixelHidesGlass()
         } else if !searchPresented && trimmedQuery.isEmpty {
-            ToolbarItemGroup(placement: .topBarTrailing) {
+            AppToolbarItemGroup(placement: .topBarTrailing) {
                 AppMenu {
                     Button {
                         selecting = true
@@ -630,7 +630,7 @@ struct RecentlyDeletedView: View {
                     .foregroundStyle(Color(argb: 0xFFFF3B30))
                     .frame(maxWidth: .infinity)
                     .frame(height: 42)
-                    .background(
+                    .pixelAwareBackground(
                         Color(argb: colorScheme == .dark ? 0xA6636366 : 0xD9E5E5EA),
                         in: Capsule()
                     )
@@ -645,7 +645,7 @@ struct RecentlyDeletedView: View {
     private var moveToListSheet: some View {
         let lists = store.reminderLists
         return NavigationStack {
-            Form {
+            AppForm {
                 Section {
                     ForEach(lists) { list in
                         Button {

@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 import AVFoundation
 import UserNotifications
+import Combine
 
 /// Everything the timer tab keeps alive while its pages come and go (Android TimerHostState + RunTimerHost):
 /// the countdown, the stopwatch, the interval runner, the chosen skin and the saved presets / sequences.
@@ -26,7 +27,11 @@ final class TimerStore: ObservableObject {
     let model: TimerDialModel
     @Published private(set) var phase: TimerPhase = .setup
     @Published private(set) var configuredSeconds: Int = 25 * 60
-    @Published private(set) var remainingMs: Int64 = 0
+    // remainingMs / stopwatch / interval change every display frame while something runs. They are not
+    // @Published: per-frame writes from tick() only ping `frames`, so the views that hold this store
+    // (the whole Timer tab, editors, detail pages) no longer re-render 60 times a second. Other writes
+    // still announce objectWillChange as before.
+    private(set) var remainingMs: Int64 = 0 { willSet { announceChange() } }
     @Published private(set) var endAtMs: Int64 = 0
     @Published private(set) var runGeneration: Int = 0
     @Published private(set) var restartedFromDone = false
@@ -42,12 +47,22 @@ final class TimerStore: ObservableObject {
 
     // MARK: Stopwatch
 
-    @Published private(set) var stopwatch = StopwatchState()
+    private(set) var stopwatch = StopwatchState() { willSet { announceChange() } }
 
     // MARK: Interval
 
     @Published private(set) var sequences: [IntervalSequence] = []
-    @Published private(set) var interval = IntervalRunState()
+    private(set) var interval = IntervalRunState() {
+        willSet { announceChange() }
+        didSet { intervalSubject.send(interval) }
+    }
+    private lazy var intervalSubject = CurrentValueSubject<IntervalRunState, Never>(interval)
+    /// Every write of `interval`, per-frame ticks included (replaces `$interval`).
+    var intervalUpdates: AnyPublisher<IntervalRunState, Never> { intervalSubject.eraseToAnyPublisher() }
+    /// Pinged once per tick; only the live readouts (dials, interval timeline) observe it via TimerLive.
+    let frames = TimerFrameClock()
+    private var tickingSilently = false
+    private func announceChange() { if !tickingSilently { objectWillChange.send() } }
     /// Bumped whenever the interval run changes phase by itself (for haptics in the view).
     @Published private(set) var intervalPhaseChange = 0
 
@@ -214,8 +229,12 @@ final class TimerStore: ObservableObject {
     func link(for mode: TimerMode) -> TimerLink? {
         switch mode { case .countdown: countdownLinks.primary; case .stopwatch: stopwatchLinks.primary; case .interval: nil }
     }
+    /// Time the current run has counted down. Only a running or paused countdown has any: in Setup
+    /// remainingMs is 0 / stale, and Done was already credited in full when it finished, so linking,
+    /// unlinking or replacing a link there must not log the whole configured duration (Android parity).
     private func countdownElapsedMs(now: Int64 = TimerClock.nowMs()) -> Int64 {
-        let left: Int64 = phase == .running ? max(endAtMs - now, 0) : (phase == .done ? 0 : remainingMs)
+        guard countdownActive else { return 0 }
+        let left: Int64 = phase == .running ? max(endAtMs - now, 0) : remainingMs
         return max(Int64(configuredSeconds) * 1000 - left, 0)
     }
 
@@ -610,6 +629,10 @@ final class TimerStore: ObservableObject {
 
     private func tick() {
         let now = TimerClock.nowMs()
+        frames.objectWillChange.send()
+        // Live values change silently; phase / intervalPhaseChange etc. stay @Published and still notify.
+        tickingSilently = true
+        defer { tickingSilently = false }
         if phase == .running {
             let left = max(endAtMs - now, 0)
             remainingMs = left
@@ -800,4 +823,15 @@ final class TimerStore: ObservableObject {
         guard let data else { return nil }
         return try? JSONDecoder().decode(type, from: data)
     }
+}
+
+/// Fires once per TimerStore tick while a timer runs. Observed only by TimerLive.
+@MainActor
+final class TimerFrameClock: ObservableObject {}
+
+/// Re-evaluates its content on every timer frame, keeping the 60 Hz redraw inside this subtree.
+struct TimerLive<Content: View>: View {
+    @ObservedObject var clock: TimerFrameClock
+    @ViewBuilder let content: () -> Content
+    var body: some View { content() }
 }

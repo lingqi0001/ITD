@@ -6,7 +6,7 @@ struct CloudServiceRegionDiagnosticsView: View {
     @ObservedObject private var region = CloudServiceRegion.shared
 
     var body: some View {
-        Form {
+        AppForm {
             Section("Service Availability") {
                 Text(region.isAvailable ? String(localized: "Cloud services are available.") : region.availability.message)
                     .foregroundStyle(.primary)
