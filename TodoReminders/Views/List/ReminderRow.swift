@@ -39,6 +39,7 @@ struct ReminderRow: View {
     private var showsCompleted: Bool { reminder.completed || pendingCompletion }
 
     var body: some View {
+        let _ = DiagLog.shared.count("ReminderRow.body")
         Group {
             if isEditing {
                 editCard

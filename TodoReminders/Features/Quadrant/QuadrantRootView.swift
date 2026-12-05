@@ -16,6 +16,7 @@ struct QuadrantRootView: View {
     }
 
     var body: some View {
+        let _ = DiagLog.shared.count("QuadrantRootView.body")
         NavigationStack(path: pathBinding) {
             QuadrantOverview(onOpen: { pathBinding.wrappedValue.append($0) })
                 .appUtilityNavigation()

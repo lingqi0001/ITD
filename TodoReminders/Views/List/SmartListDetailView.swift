@@ -38,6 +38,7 @@ struct SmartListDetailView: View {
     }
 
     var body: some View {
+        let _ = DiagLog.shared.count("SmartListDetailView.body")
         let groups = makeGroups()
         return ScrollViewReader { proxy in
             reminderList(groups)

@@ -52,6 +52,7 @@ struct CourseNavigator: View {
 /// Courses tab (Android CourseMainScreen).
 struct CourseRootView: View {
     var body: some View {
+        let _ = DiagLog.shared.count("CourseRootView.body")
         CourseNavigator()
             .chromeDepth(.courses, 0)
     }

@@ -176,6 +176,7 @@ struct TimerRootView: View {
     }
 
     var body: some View {
+        let _ = DiagLog.shared.count("TimerRootView.body")
         let dark = colorScheme == .dark
         let palette = store.palette
         let pageColor = TimerChrome.pageColor(dark: dark)

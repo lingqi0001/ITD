@@ -56,6 +56,7 @@ struct CountdownRootView: View {
     }
 
     var body: some View {
+        let _ = DiagLog.shared.count("CountdownRootView.body")
         NavigationStack(path: pathBinding) {
             page
                 .background {

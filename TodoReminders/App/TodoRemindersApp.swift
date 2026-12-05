@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import UIKit
 
 @main
@@ -6,7 +7,9 @@ struct TodoRemindersApp: App {
     @StateObject private var store: ReminderStore
     @StateObject private var countdownStore: CountdownStore
     @StateObject private var calendarStore: CalendarStore
-    @StateObject private var timerStore: TimerStore
+    /// Held without subscribing: TimerStore publishes every display frame while a timer runs, and a
+    /// @StateObject here re-evaluated the whole scene (and every page under it) 60 times a second.
+    @State private var timerStore: TimerStore
     @StateObject private var courseStore: CourseStore
     @StateObject private var backupService: TodoBackupService
     @StateObject private var cloudSync: CloudSyncService
@@ -26,6 +29,12 @@ struct TodoRemindersApp: App {
         let calendars = CalendarStore()
         let timer = TimerStore()
         let courses = CourseStore()
+        // TEMPORARY: iPad scroll-lag probe (frame pacing + view body rates to the system log).
+        DiagLog.shared.startPerfProbe()
+        FramePacingProbe.shared.extraStatus = { [weak timer] in
+            guard let timer else { return "" }
+            return "· timer \(timer.phase) sw=\(timer.stopwatch.running) iv=\(timer.interval.status)"
+        }
         DemoSeed.apply(reminders: reminders, countdowns: countdowns, calendars: calendars, timer: timer, courses: courses)
         AppLanguage.applySaved()
         StarterContentLocalizer.apply(countdowns: countdowns, calendars: calendars, timer: timer, courses: courses)
@@ -36,7 +45,7 @@ struct TodoRemindersApp: App {
         _store = StateObject(wrappedValue: reminders)
         _countdownStore = StateObject(wrappedValue: countdowns)
         _calendarStore = StateObject(wrappedValue: calendars)
-        _timerStore = StateObject(wrappedValue: timer)
+        _timerStore = State(initialValue: timer)
         _courseStore = StateObject(wrappedValue: courses)
         _backupService = StateObject(wrappedValue: backup)
         _cloudSync = StateObject(wrappedValue: CloudSyncService(backup: backup))
@@ -183,7 +192,9 @@ struct RootTabView: View {
     /// Redraws the dated Calendar tab icon when the day changes.
     @ObservedObject private var todayClock = TodayClock.shared
     @EnvironmentObject private var store: ReminderStore
-    @EnvironmentObject private var timerStore: TimerStore
+    /// Not observed (see StoreReferences): the root only reads the timer palette, tracked below.
+    @Environment(\.timerStoreRef) private var timerStore
+    @State private var timerPaletteTint: Color?
     @StateObject private var chrome = AppChrome()
     @SceneStorage("rootTab") private var storedTab = "reminders"
     @AppStorage("app.appearance") private var appearance = "system"
@@ -264,6 +275,7 @@ struct RootTabView: View {
     }
 
     var body: some View {
+        let _ = DiagLog.shared.count("RootTabView.body")
         HStack(spacing: 0) {
             if sizeClass == .regular && chrome.sidebarExpanded {
                 // Android/UIKit preferred primary column: 320pt (two card columns).
@@ -292,7 +304,7 @@ struct RootTabView: View {
             appliedNavigationOrder = navigationOrder
             let restored = AppTab(rawValue: startupTab) ?? .reminders
             chrome.tab = tabs.contains(restored) ? restored : (tabs.first ?? .reminders)
-            if chrome.tab == .timer, timerStore.restoredMode == nil,
+            if chrome.tab == .timer, let timerStore, timerStore.restoredMode == nil,
                let mode = TimerMode(rawValue: startupTimerMode) { timerStore.mode = mode }
         }
         .onChange(of: navigationOrder) { _, value in
@@ -306,11 +318,12 @@ struct RootTabView: View {
         .onChange(of: chrome.tab) { _, tab in
             storedTab = tab.rawValue
             utility = nil
-            if tab == .timer, CrossScreenDrag.shared.active != nil, timerStore.mode == .interval {
+            if tab == .timer, CrossScreenDrag.shared.active != nil, let timerStore, timerStore.mode == .interval {
                 timerStore.mode = .countdown
             }
         }
         .background { CrossScreenRootWindowDropOverlay() }
+        .onReceive(timerPaletteChanges) { timerPaletteTint = $0 }
         .onReceive(CrossScreenDrag.shared.$active.map { $0?.canSwitchTabs == true }.removeDuplicates()) { dragging in
             guard usesSystemTabBar else {
                 withAnimation(.easeInOut(duration: 0.22)) { tabDragging = dragging }
@@ -653,8 +666,17 @@ struct RootTabView: View {
         tab == .timer && !chrome.isAtRoot(.timer)
     }
 
+    /// The timer palette's tint, published only when the palette itself changes (not on every tick).
+    private var timerPaletteChanges: AnyPublisher<Color, Never> {
+        guard let timerStore else { return Empty().eraseToAnyPublisher() }
+        return timerStore.$paletteId.combineLatest(timerStore.$activePreset.map { $0?.paletteId })
+            .map { base, preset in TimerPalettes.palette(id: preset ?? base).navTint }
+            .removeDuplicates()
+            .eraseToAnyPublisher()
+    }
+
     private var timerNavTint: Color {
-        chrome.navTint[.timer] ?? timerStore.palette.navTint
+        chrome.navTint[.timer] ?? timerPaletteTint ?? timerStore?.palette.navTint ?? .accentColor
     }
 
     private var allTabsNavTint: [AppTab: Color] {

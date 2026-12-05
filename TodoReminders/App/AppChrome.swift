@@ -640,6 +640,7 @@ struct AppSidebar: View {
     @EnvironmentObject private var chrome: AppChrome
 
     var body: some View {
+        let _ = DiagLog.shared.count("AppSidebar.body")
         HomeView(sidebarOpen: open)
     }
 

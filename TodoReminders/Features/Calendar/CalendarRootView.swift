@@ -111,6 +111,7 @@ struct CalendarRootView: View {
     }
 
     var body: some View {
+        let _ = DiagLog.shared.count("CalendarRootView.body")
         NavigationStack(path: pathBinding) {
             VStack(spacing: 0) {
                 modePicker

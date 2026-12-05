@@ -15,6 +15,7 @@ struct SidebarHomeView: View {
     @State private var compactColumn: NavigationSplitViewColumn = .detail
 
     var body: some View {
+        let _ = DiagLog.shared.count("SidebarHomeView.body")
         Group {
             if sizeClass == .regular {
                 detailStack

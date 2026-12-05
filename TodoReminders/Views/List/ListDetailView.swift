@@ -43,6 +43,7 @@ struct ListDetailView: View {
     private static let othersKey = "__others__"
 
     var body: some View {
+        let _ = DiagLog.shared.count("ListDetailView.body")
         if let list = store.list(id: listId) {
             content(list)
         } else {

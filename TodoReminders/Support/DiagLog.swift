@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import os
+import QuartzCore
 
 private let diagStackCapacity: Int32 = 64
 private let diagStackFrames = UnsafeMutablePointer<UnsafeMutableRawPointer?>.allocate(capacity: Int(diagStackCapacity))
@@ -58,6 +59,10 @@ final class DiagLog: @unchecked Sendable {
     private static let maxFileBytes: UInt64 = 3_000_000
 
     private init() {}
+
+    /// Perf probe: also sends every line to the system log, readable over USB (go-ios syslog) on Windows.
+    private var mirrorToSyslog = false
+    private let perfLogger = Logger(subsystem: "com.todo.app.perf", category: "perf")
 
     /// Whether a session is running (cheap check for callers that build expensive messages).
     var isActive: Bool {
@@ -366,6 +371,7 @@ final class DiagLog: @unchecked Sendable {
     }
 
     private func writeLocked(_ text: String) {
+        if mirrorToSyslog { perfLogger.notice("[Perf] \(text, privacy: .public)") }
         if handle == nil { openFileLocked() }
         // A plain write(2): on disk (in the kernel) as soon as it returns, even if the app is killed next.
         try? handle?.write(contentsOf: Data(text.utf8))
@@ -383,7 +389,64 @@ final class DiagLog: @unchecked Sendable {
         return "\(v) (\(b))"
     }
 
+    /// TEMPORARY perf probe (iPad scroll lag investigation): watches the main thread and frame pacing for
+    /// `seconds` after launch and mirrors everything to the system log. Remove once the lag is found.
+    @MainActor
+    func startPerfProbe(seconds: TimeInterval = 900) {
+        lock.lock(); mirrorToSyslog = true; lock.unlock()
+        begin("Perf probe", seconds: seconds)
+        FramePacingProbe.shared.start(until: Date().addingTimeInterval(seconds))
+    }
+
     static func availableMB() -> Int {
         Int(os_proc_available_memory() / 1_048_576)
+    }
+}
+
+
+/// Counts rendered and late frames once a second (TEMPORARY, see `DiagLog.startPerfProbe`).
+@MainActor
+final class FramePacingProbe: NSObject {
+    static let shared = FramePacingProbe()
+    private var link: CADisplayLink?
+    private var until = Date.distantPast
+    private var last: CFTimeInterval = 0
+    private var windowStart: CFTimeInterval = 0
+    private var frames = 0
+    private var late = 0
+    private var droppedFrames = 0
+    private var worst: CFTimeInterval = 0
+    var extraStatus: (@MainActor () -> String)?
+
+    func start(until: Date) {
+        self.until = until
+        guard link == nil else { return }
+        let l = CADisplayLink(target: self, selector: #selector(tick(_:)))
+        l.add(to: .main, forMode: .common)
+        link = l
+    }
+
+    @objc private func tick(_ l: CADisplayLink) {
+        let now = l.timestamp
+        let expected = max(l.targetTimestamp - l.timestamp, 1.0 / 120.0)
+        if last > 0 {
+            let dt = now - last
+            frames += 1
+            if dt > expected * 1.5 {
+                late += 1
+                droppedFrames += max(Int((dt / expected).rounded()) - 1, 1)
+            }
+            worst = max(worst, dt)
+        } else {
+            windowStart = now
+        }
+        last = now
+        if now - windowStart >= 1 {
+            let status = extraStatus?() ?? ""
+            DiagLog.shared.log(String(format: "frames %d · late %d · dropped ~%d · worst %.0f ms · target %.0f Hz %@",
+                                      frames, late, droppedFrames, worst * 1000, 1 / expected, status))
+            frames = 0; late = 0; droppedFrames = 0; worst = 0; windowStart = now
+        }
+        if Date() > until { l.invalidate(); link = nil }
     }
 }
