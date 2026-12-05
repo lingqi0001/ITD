@@ -539,6 +539,18 @@ struct GlassTabNavigation: View {
         } completion: {
             settleLens(request)
         }
+        // Backstop: if that completion never arrives (the transaction was taken over mid-flight,
+        // e.g. by a page switch during a drag), the lens would stay lifted and warp the bar until
+        // the next tap. Drop it once the travel must long be over.
+        Task { @MainActor in
+            try? await Task.sleep(for: Self.restingSettleDuration + .milliseconds(400))
+            guard lensMotion == request else { return }
+            withAnimation(motion) {
+                settling = false
+                lensMotion = nil
+                lensOrigin = nil
+            }
+        }
     }
 
     private func settleLens(_ request: UUID) {

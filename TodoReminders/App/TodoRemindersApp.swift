@@ -626,7 +626,12 @@ struct RootTabView: View {
                                                itemStyle: usesSystemTabBar ? nativeBar?.style : nil,
                                                maxUnfoldedTabs: usesSystemTabBar ? 5 : 4)
                                 .padding(glassBarInsets(bottomGap: bottomGap))
-                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                                // Slide only, never fade: Liquid Glass that went through an opacity
+                                // animation renders stale afterwards. The bar sliding in over a list
+                                // page for a drag kept its lens stuck lifted and smeared on the next
+                                // tab switch. The padding includes the bottom gap, so the move still
+                                // takes the whole bar off screen.
+                                .transition(.move(edge: .bottom))
                         }
                     }
                     .ignoresSafeArea(.container, edges: .bottom)
