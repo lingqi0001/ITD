@@ -110,6 +110,20 @@ jobs:
         run: |
           mkdir -p Payload
           cp -R build/Release-iphoneos/TodoReminders.app Payload/
+          # An unsigned binary carries no entitlements, so Sideloadly would not request the App Group and
+          # the widget extension could never read the app's data. Embed them ad hoc (extension first, then
+          # the app); resigning tools read these and register the (rewritten) App Group for both.
+          GROUP=$(sed -n 's/^TODO_WIDGET_APP_GROUP *= *//p' WidgetSettings.xcconfig | tr -d '\r ')
+          APP=Payload/TodoReminders.app
+          EXT="$APP/PlugIns/TodoDesktopWidgets.appex"
+          sed "s|\$(TODO_WIDGET_APP_GROUP)|$GROUP|g" TodoDesktopWidgets.entitlements > "$RUNNER_TEMP/widget.entitlements"
+          sed "s|\$(TODO_WIDGET_APP_GROUP)|$GROUP|g" TodoReminders.entitlements > "$RUNNER_TEMP/app.entitlements"
+          if [ -d "$EXT" ]; then
+            codesign --force --sign - --entitlements "$RUNNER_TEMP/widget.entitlements" --generate-entitlement-der "$EXT"
+          fi
+          codesign --force --sign - --entitlements "$RUNNER_TEMP/app.entitlements" --generate-entitlement-der "$APP"
+          codesign -d --entitlements - "$APP"
+          codesign -d --entitlements - "$EXT"
           zip -qry TodoReminders.ipa Payload
           ls -lh TodoReminders.ipa
 
