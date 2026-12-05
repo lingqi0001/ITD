@@ -50,7 +50,7 @@ enum DemoSeed {
             d.set(true, forKey: Keys.interval)
         }
         if !d.bool(forKey: Keys.courses) {
-            seedCourses(courses, calendars: calendars, firstOpen: firstOpen)
+            seedCourses(courses, calendars: calendars, countdowns: countdowns, firstOpen: firstOpen)
             d.set(true, forKey: Keys.courses)
         }
         if !d.bool(forKey: Keys.layout) {
@@ -136,7 +136,7 @@ enum DemoSeed {
     }
 
     /// Starter timetable using palette 1 (Milk Pastel) with short course titles.
-    private static func seedCourses(_ store: CourseStore, calendars: CalendarStore, firstOpen: Date) {
+    private static func seedCourses(_ store: CourseStore, calendars: CalendarStore, countdowns: CountdownStore, firstOpen: Date) {
         guard store.book.courses.isEmpty && !calendars.events.contains(where: { $0.courseSlot != nil }) else { return }
         let term: CourseTerm
         if let existing = store.book.currentTerm {
@@ -160,6 +160,8 @@ enum DemoSeed {
             ("demo-course-pe", zh ? "体育" : "PE", zh ? "刘教练" : "Coach Liu", palette[3], [(4, 7, 8, "", zh ? "体育馆" : "Gym")]),
         ]
         let calId = store.calendarId(calendars)
+        // New users: class meetings show in Calendar but stay out of Countdown until turned on there.
+        countdowns.excludeCalendarByDefault(calId)
         let bell = store.book.bell
         for spec in specs {
             let course = Course(id: spec.id, name: spec.name, colorArgb: spec.color, teacher: spec.teacher, termId: term.id)

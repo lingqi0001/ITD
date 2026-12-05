@@ -512,6 +512,13 @@ final class CountdownStore: ObservableObject {
         saveSet(includedCalendarIds, Keys.calendarsOn)
     }
 
+    /// Turns a calendar off for Countdown unless the user already chose for it (new users' course calendar).
+    func excludeCalendarByDefault(_ calendarId: String) {
+        guard !includedCalendarIds.contains(calendarId), !excludedCalendarIds.contains(calendarId) else { return }
+        excludedCalendarIds.insert(calendarId)
+        saveSet(excludedCalendarIds, Keys.calendarsOff)
+    }
+
     // MARK: - Backup / interchange
 
     /// The countdowns.json payload (same JSON as Android CountdownStore.serializeItems()).
