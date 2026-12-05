@@ -232,9 +232,10 @@ struct CourseHomeView: View {
                 if isPixel {
                     PixelCountdownBadge(color: course.color, systemName: "book.fill")
                 } else {
+                    let badgeInk: Color = HomeCardPalette.luma(of: course.color) > 0.72 ? HomeCardPalette.darkInk : .white
                     Image(systemName: "book.fill")
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(badgeInk)
                         .frame(width: 32, height: 32)
                         .background(Circle().fill(course.color))
                 }
@@ -457,13 +458,14 @@ struct TimetableGrid: View {
 
     @ViewBuilder
     private func blockView(_ b: GridBlock) -> some View {
-        let ink: Color = b.occurrence == nil ? .secondary : .white
+        let isLight = b.occurrence != nil && HomeCardPalette.luma(of: b.color) > 0.72
+        let ink: Color = b.occurrence == nil ? .secondary : (isLight ? HomeCardPalette.darkInk : .white)
         let content = VStack(alignment: .leading, spacing: 1) {
             if !b.tag.isEmpty {
                 Text(b.tag)
                     .font(.system(size: 9, weight: .bold))
                     .padding(.horizontal, 3)
-                    .background(RoundedRectangle(cornerRadius: 3).fill(Color.white.opacity(0.25)))
+                    .background(RoundedRectangle(cornerRadius: 3).fill(isLight ? HomeCardPalette.darkInk.opacity(0.12) : Color.white.opacity(0.25)))
             }
             Text(b.title)
                 .font(.system(size: 11, weight: .semibold))

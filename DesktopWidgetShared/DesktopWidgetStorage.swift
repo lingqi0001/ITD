@@ -177,6 +177,8 @@ struct DesktopWidgetStorage {
         let previous = Dictionary((oldIndex?.entries ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
 
         let encoder = JSONEncoder()
+        // Key order is not stable across encodes without this, which would change every signature.
+        encoder.outputFormatting = [.sortedKeys]
         var entries: [DesktopWidgetIndexEntry] = []
         var changed = Set<DesktopWidgetKind>()
         for card in snapshot.cards {

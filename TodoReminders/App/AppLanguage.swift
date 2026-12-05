@@ -53,12 +53,13 @@ extension String {
 /// English text. Only exact, untouched English values are replaced, so user edits are never overwritten.
 @MainActor
 enum StarterContentLocalizer {
-    static func apply(countdowns: CountdownStore, calendars: CalendarStore, timer: TimerStore) {
+    static func apply(countdowns: CountdownStore, calendars: CalendarStore, timer: TimerStore, courses: CourseStore) {
         guard AppLanguage.bundleIsChinese else { return }
 
         let calendarNames: [String: (en: String, zh: String)] = [
             EventCalendar.personalId: ("Personal", "个人"),
             EventCalendar.workId: ("Work", "工作"),
+            courseCalendarId: ("Courses", "课程"),
         ]
         for cal in calendars.calendars {
             guard let names = calendarNames[cal.id], cal.name == names.en else { continue }
@@ -76,6 +77,23 @@ enum StarterContentLocalizer {
             "Try Timer": "体验计时器",
             "Plan this week": "规划这一周",
             "Focus 35 min": "专注 35 分钟",
+            "Calculus": "高数",
+            "Prof. Chen": "陈教授",
+            "English": "英语",
+            "Ms. Lin": "林老师",
+            "Physics": "物理",
+            "Prof. Zhou": "周教授",
+            "Coding": "编程",
+            "Mr. Zhang": "张老师",
+            "Algebra": "线代",
+            "Dr. Wu": "吴老师",
+            "Psych": "心理",
+            "Ms. Su": "苏老师",
+            "Design": "设计",
+            "Ms. Xu": "许老师",
+            "PE": "体育",
+            "Coach Liu": "刘教练",
+            "Gym": "体育馆",
         ]
         for id in [DemoSeed.newYearId, DemoSeed.gaokaoId, DemoSeed.firstMeetId] {
             guard var item = countdowns.items.first(where: { $0.id == id }) else { continue }
@@ -93,6 +111,25 @@ enum StarterContentLocalizer {
         if var seq = timer.sequences.first(where: { $0.id == DemoSeed.intervalId }), let zh = text[seq.title] {
             seq.title = zh
             timer.saveSequence(seq)
+        }
+        for course in courses.book.courses where course.id.hasPrefix("demo-course-") {
+            var updated = course
+            var changed = false
+            if let zh = text[course.name] { updated.name = zh; changed = true }
+            if let zh = text[course.teacher] { updated.teacher = zh; changed = true }
+            if changed { courses.setCourse(updated) }
+        }
+        for event in calendars.events where event.id.hasPrefix("demo-course-") {
+            var updated = event
+            var changed = false
+            if let zh = text[event.title] { updated.title = zh; changed = true }
+            if let zh = text[event.locationName] { updated.locationName = zh; changed = true }
+            if var slot = updated.courseSlot, let zh = text[slot.room] {
+                slot.room = zh
+                updated.courseSlot = slot
+                changed = true
+            }
+            if changed { calendars.saveEvent(updated) }
         }
     }
 }

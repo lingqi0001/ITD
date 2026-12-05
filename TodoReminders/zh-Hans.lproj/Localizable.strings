@@ -523,6 +523,9 @@
 "Term" = "学期";
 "Add another class time" = "再加一个上课时间";
 "Delete course" = "删除课程";
+"Delete all courses" = "删除全部课程";
+"Delete all courses?" = "删除全部课程？";
+"All courses and their class times are removed from the calendar. Terms, periods, and linked tasks stay." = "所有课程和上课时段会从日历中移除。学期、节次设置以及关联的待办和倒数日保留。";
 "Remove this class time" = "删除这个上课时间";
 "Discard changes?" = "放弃更改？";
 "Save" = "保存";

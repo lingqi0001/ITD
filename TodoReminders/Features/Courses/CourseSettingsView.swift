@@ -8,11 +8,21 @@ struct CourseSettingsView: View {
     @State private var generator: BellGenerator?
     @State private var termName = ""
     @State private var termNameId: String?
+    @State private var confirmClearCourses = false
 
     var body: some View {
         let book = courseStore.book
         let term = book.currentTerm
+        let hasCourses = !book.courses.isEmpty || calendarStore.events.contains { $0.courseSlot != nil }
         Form {
+            Section {
+                Button(role: .destructive) {
+                    confirmClearCourses = true
+                } label: {
+                    Label("Delete all courses", systemImage: "trash")
+                }
+                .disabled(!hasCourses)
+            }
             if let term {
                 Section("Term") {
                     TextField("Term name", text: Binding(get: { termNameId == term.id ? termName : term.name }, set: { name in
@@ -145,6 +155,14 @@ struct CourseSettingsView: View {
         .navigationTitle("Timetable Settings")
         .menusPixelPage(title: "Timetable Settings")
         .navigationBarTitleDisplayMode(.inline)
+        .alert("Delete all courses?", isPresented: $confirmClearCourses) {
+            Button("Cancel", role: .cancel) {}
+            Button("Delete", role: .destructive) {
+                courseStore.deleteAllCourses(calendars: calendarStore)
+            }
+        } message: {
+            Text("All courses and their class times are removed from the calendar. Terms, periods, and linked tasks stay.")
+        }
     }
 
     @ViewBuilder

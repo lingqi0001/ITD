@@ -13,6 +13,7 @@ enum DemoSeed {
     static let gaokaoId = "demo-countdown-gaokao"
     static let firstMeetId = "demo-countdown-first-meet"
     static let intervalId = "demo-interval-35"
+    static let courseTermId = "demo-course-term"
 
     private enum Keys {
         static let firstOpen = "demo.firstOpenAt"
@@ -20,12 +21,14 @@ enum DemoSeed {
         static let firstMeet = "demo.firstMeetSeeded"
         static let events = "demo.eventsSeeded"
         static let interval = "demo.intervalSeeded"
+        static let courses = "demo.coursesSeeded"
         static let layout = "demo.layoutSeeded"
     }
 
     private static var zh: Bool { Bundle.main.preferredLocalizations.first?.hasPrefix("zh") ?? false }
 
-    static func apply(reminders: ReminderStore, countdowns: CountdownStore, calendars: CalendarStore, timer: TimerStore) {
+    static func apply(reminders: ReminderStore, countdowns: CountdownStore, calendars: CalendarStore,
+                      timer: TimerStore, courses: CourseStore) {
         let d = UserDefaults.standard
         if d.object(forKey: Keys.firstOpen) == nil { d.set(Date().timeIntervalSince1970, forKey: Keys.firstOpen) }
         let firstOpen = Date(timeIntervalSince1970: d.double(forKey: Keys.firstOpen))
@@ -45,6 +48,10 @@ enum DemoSeed {
         if !d.bool(forKey: Keys.interval) {
             if timer.sequences.isEmpty { timer.saveSequence(interval()) }
             d.set(true, forKey: Keys.interval)
+        }
+        if !d.bool(forKey: Keys.courses) {
+            seedCourses(courses, calendars: calendars, firstOpen: firstOpen)
+            d.set(true, forKey: Keys.courses)
         }
         if !d.bool(forKey: Keys.layout) {
             HomeLayoutDefaults.apply(reminders: reminders)
@@ -126,6 +133,47 @@ enum DemoSeed {
             skipLastRest: true
         ).withEditableSteps()
         return IntervalSequence(id: intervalId, title: zh ? "专注 35 分钟" : "Focus 35 min", stages: [stage])
+    }
+
+    /// Starter timetable using palette 1 (Milk Pastel) with short course titles.
+    private static func seedCourses(_ store: CourseStore, calendars: CalendarStore, firstOpen: Date) {
+        guard store.book.courses.isEmpty && !calendars.events.contains(where: { $0.courseSlot != nil }) else { return }
+        let term: CourseTerm
+        if let existing = store.book.currentTerm {
+            term = existing
+        } else {
+            var built = defaultTerm(today: CourseDay.epochDay(firstOpen))
+            built.id = courseTermId
+            store.update { $0.terms = [built]; $0.currentTermId = built.id }
+            term = built
+        }
+        let palette = ColorPaletteCatalog.palettes[1]
+        let endWeek = min(16, max(term.weekCount, 1))
+        let specs: [(id: String, name: String, teacher: String, color: UInt32, slots: [(wd: Int, ps: Int, pe: Int, b: String, r: String)])] = [
+            ("demo-course-calculus", zh ? "高数" : "Calculus", zh ? "陈教授" : "Prof. Chen", palette[0], [(1, 1, 2, "A", "101"), (3, 1, 2, "A", "101")]),
+            ("demo-course-english", zh ? "英语" : "English", zh ? "林老师" : "Ms. Lin", palette[5], [(1, 3, 4, "B", "204"), (4, 1, 2, "B", "204")]),
+            ("demo-course-physics", zh ? "物理" : "Physics", zh ? "周教授" : "Prof. Zhou", palette[7], [(1, 5, 6, "B", "108"), (5, 1, 2, "B", "108")]),
+            ("demo-course-coding", zh ? "编程" : "Coding", zh ? "张老师" : "Mr. Zhang", palette[4], [(2, 1, 2, "E", "302"), (5, 3, 4, "E", "302")]),
+            ("demo-course-algebra", zh ? "线代" : "Algebra", zh ? "吴老师" : "Dr. Wu", palette[6], [(2, 5, 6, "A", "203"), (4, 5, 6, "A", "203")]),
+            ("demo-course-psych", zh ? "心理" : "Psych", zh ? "苏老师" : "Ms. Su", palette[2], [(2, 9, 10, "C", "102")]),
+            ("demo-course-design", zh ? "设计" : "Design", zh ? "许老师" : "Ms. Xu", palette[1], [(3, 5, 6, "D", "105")]),
+            ("demo-course-pe", zh ? "体育" : "PE", zh ? "刘教练" : "Coach Liu", palette[3], [(4, 7, 8, "", zh ? "体育馆" : "Gym")]),
+        ]
+        let calId = store.calendarId(calendars)
+        let bell = store.book.bell
+        for spec in specs {
+            let course = Course(id: spec.id, name: spec.name, colorArgb: spec.color, teacher: spec.teacher, termId: term.id)
+            store.setCourse(course)
+            for (index, s) in spec.slots.enumerated() {
+                let slot = CourseSlot(courseId: course.id, weekday: s.wd, periodStart: s.ps, periodEnd: s.pe,
+                                      startWeek: 1, endWeek: endWeek, building: s.b, room: s.r)
+                let seedEvent = CalendarEvent(id: "\(course.id)-\(index + 1)", calendarId: calId, title: course.name,
+                                              startAt: firstOpen, endAt: firstOpen)
+                if let built = buildCourseEvent(existing: seedEvent, course: course, slot: slot, term: term, bell: bell, calendarId: calId) {
+                    calendars.saveEvent(built)
+                }
+            }
+        }
     }
 }
 

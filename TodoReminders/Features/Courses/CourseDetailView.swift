@@ -74,10 +74,11 @@ struct CourseDetailView: View {
         List {
             Section {
                 HStack(spacing: 12) {
+                    let badgeInk: Color = HomeCardPalette.luma(of: course.color) > 0.72 ? HomeCardPalette.darkInk : .white
                     Text(String(course.name.trimmingCharacters(in: .whitespaces).prefix(1)).isEmpty
                          ? "·" : String(course.name.trimmingCharacters(in: .whitespaces).prefix(1)))
                         .font(.system(size: 20, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(badgeInk)
                         .frame(width: 46, height: 46)
                         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(course.color))
                     VStack(alignment: .leading, spacing: 2) {
