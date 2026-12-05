@@ -54,7 +54,7 @@ final class DesktopWidgetPublisher: ObservableObject {
         pending = nil
         let storage = DesktopWidgetStorage.shared
         guard storage.directory != nil else {
-            DiagLog.shared.log("Desktop widgets: App Group is not available; no private-container fallback.")
+            DiagLog.shared.log("Desktop widgets: no App Group container; tried \(DesktopWidgetStorage.candidateGroups()).")
             return
         }
         let now = Date()
@@ -73,10 +73,11 @@ final class DesktopWidgetPublisher: ObservableObject {
                                              timeZoneIdentifier: TimeZone.current.identifier,
                                              localeIdentifier: Locale.current.identifier, cards: cards)
         do {
-            try storage.save(snapshot)
-            // Every kind is registered in one bundle; request reload only after the atomic write succeeds.
-            for kind in DesktopWidgetKind.allCases { WidgetCenter.shared.reloadTimelines(ofKind: kind.widgetKind) }
-        } catch { DiagLog.shared.log("Desktop widgets: snapshot export failed: \(error)") }
+            // Reload only kinds whose visible content changed, after all files are written; this keeps
+            // WidgetKit's daily reload budget for real edits.
+            let changed = try storage.save(snapshot)
+            for kind in changed { WidgetCenter.shared.reloadTimelines(ofKind: kind.widgetKind) }
+        } catch { DiagLog.shared.log("Desktop widgets: snapshot export failed (group \(storage.groupIdentifier ?? "-")): \(error)") }
     }
 }
 
@@ -98,7 +99,8 @@ private func makeDesktopTimerCards(timer: TimerStore, now: Date, until: Date) ->
             let total = active ? timer.configuredSeconds : preset.seconds
             return DesktopWidgetState(date: date, status: status, title: preset.displayTitle(String(localized: "Timer")),
                                       value: TimerFormat.clock(Int(remaining.rounded(.up))),
-                                      progress: total > 0 ? min(max(ceil(remaining) / Double(total), 0), 1) : 1,
+                                      // Elapsed fraction, same meaning as the interval card.
+                                      progress: total > 0 ? min(max(1 - ceil(remaining) / Double(total), 0), 1) : 0,
                                       start: running ? end.addingTimeInterval(-Double(total)) : nil,
                                       end: running ? end : nil, remainingSeconds: remaining, totalSeconds: Double(total))
         }

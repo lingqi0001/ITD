@@ -1,2 +1,2 @@
 // Override for a signing team with a different registered App Group.
-TODO_WIDGET_APP_GROUP = group.com.todo.app.ios
+TODO_WIDGET_APP_GROUP = group.com.lingqi.chrono

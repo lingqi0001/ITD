@@ -257,10 +257,12 @@ struct CountdownDesktopQuery: EntityQuery {
         return identifiers.compactMap { id in all.first { $0.id == id } }
     }
     func suggestedEntities() async throws -> [CountdownDesktopEntity] { values() }
-    func defaultResult() async -> CountdownDesktopEntity? { values().first }
+    // No default: a new widget asks the user to choose instead of silently showing the first item.
+    func defaultResult() async -> CountdownDesktopEntity? { nil }
+    /// Reads only the small index file, never card projections, so the picker opens instantly.
     private func values() -> [CountdownDesktopEntity] {
-        guard case .ready(let snapshot) = DesktopWidgetStorage.shared.load() else { return [] }
-        return snapshot.cards.filter { $0.kind == .countdown }.map { CountdownDesktopEntity(id: $0.id, title: $0.title) }
+        guard case .ready(let index) = DesktopWidgetStorage.shared.loadIndex() else { return [] }
+        return index.entries.filter { $0.kind == .countdown }.map { CountdownDesktopEntity(id: $0.id, title: $0.title) }
     }
 }
 

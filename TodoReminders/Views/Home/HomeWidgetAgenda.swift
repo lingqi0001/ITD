@@ -109,7 +109,7 @@ func makeDesktopAgendaCard(data: HomeWidgetData, dates: [Date]) -> DesktopWidget
                                   title: next.map(AgendaText.title) ?? String(localized: "Today's Agenda"),
                                   value: String(items.filter { !$0.isOver(date) }.count),
                                   start: next?.start, end: next?.end,
-                                  rows: items.prefix(80).map { item in
+                                  rows: items.prefix(12).map { item in  // a large widget shows at most 8
             DesktopWidgetRow(id: item.id, title: AgendaText.title(item),
                              subtitle: AgendaText.timeLabel(item, now: date, locale: .current),
                              symbol: item.isReminder ? "checklist" : "calendar", argb: TimerPalettes.argb(of: item.color),

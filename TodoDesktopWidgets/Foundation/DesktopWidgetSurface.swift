@@ -1,6 +1,7 @@
 import SwiftUI
 import WidgetKit
 import UIKit
+import ImageIO
 
 struct DesktopWidgetInk {
     var primary: Color
@@ -35,8 +36,7 @@ struct DesktopWidgetSurface<Content: View>: View {
     @Environment(\.widgetRenderingMode) private var renderingMode
 
     private var background: DesktopWidgetBackground {
-        entry.state?.background ?? entry.card?.background
-            ?? DesktopWidgetBackground(colors: [0xFFA8B0B7, 0xFF969EA6, 0xFF818991])
+        entry.state?.background ?? entry.card?.background ?? entry.kind.defaultBackground
     }
 
     private func ink(hasCover: Bool) -> DesktopWidgetInk {
@@ -51,7 +51,7 @@ struct DesktopWidgetSurface<Content: View>: View {
     }
 
     var body: some View {
-        let cover = DesktopWidgetStorage.shared.coverURL(background.coverFile).flatMap { UIImage(contentsOfFile: $0.path) }
+        let cover = DesktopWidgetCoverCache.image(named: background.coverFile)
         let ink = ink(hasCover: cover != nil)
         Group {
             if entry.status == .ready { content() }
@@ -60,6 +60,8 @@ struct DesktopWidgetSurface<Content: View>: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .foregroundStyle(ink.primary)
         .environment(\.desktopWidgetInk, ink)
+        // In Tinted / Clear Home Screen appearance (renderingMode != .fullColor) WidgetKit removes this
+        // background itself and draws its own glass; content stays readable via widgetAccentable groups.
         .containerBackground(for: .widget) {
             if renderingMode == .fullColor {
                 if let image = cover {
@@ -89,36 +91,38 @@ struct DesktopWidgetEmptyState: View {
         switch entry.status {
         case .selectItem: "Long-press to choose an item"
         case .deleted: "This item is no longer available"
-        case .expired: "Open Todo to refresh"
-        case .unavailable: "Open Todo to connect widgets"
-        default: "Open Todo to load your content"
+        case .expired: "Open Chrono to refresh"
+        case .unavailable: "Widget data sharing is unavailable. Reinstall Chrono with App Groups enabled."
+        default: "Open Chrono to load your content"
         }
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Image(systemName: entry.kind.symbol).font(.title2)
+            Image(systemName: entry.kind.symbol).font(.title2).widgetAccentable()
             Spacer(minLength: 0)
-            Text(entry.kind.displayTitle).font(.headline)
-            Text(message).font(.caption).foregroundStyle(ink.secondary)
+            Text(entry.kind.displayTitle).font(.headline).lineLimit(1).widgetAccentable()
+            Text(message).font(.caption).foregroundStyle(ink.secondary).lineLimit(3).minimumScaleFactor(0.8)
         }
     }
 }
 
-/// Baseline only; each feature agent replaces its own Content view with the finished layout.
-struct DesktopFeaturePlaceholder: View {
-    let entry: DesktopWidgetEntry
-    @Environment(\.desktopWidgetInk) private var ink
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label(entry.card?.title ?? entry.kind.displayTitle, systemImage: entry.card?.symbol ?? entry.kind.symbol)
-                .font(.headline).lineLimit(2)
-            Spacer(minLength: 0)
-            if let state = entry.state, !state.value.isEmpty {
-                Text(state.value).font(.largeTitle.weight(.semibold)).monospacedDigit()
-                Text(state.unit).font(.caption).foregroundStyle(ink.secondary)
-            }
-            Text("Open Todo for details").font(.caption).foregroundStyle(ink.secondary)
-        }
+/// Decodes App Group cover photos once per process at widget resolution.
+enum DesktopWidgetCoverCache {
+    private static let cache = NSCache<NSString, UIImage>()
+
+    static func image(named name: String?) -> UIImage? {
+        guard let name, let url = DesktopWidgetStorage.shared.coverURL(name) else { return nil }
+        if let cached = cache.object(forKey: name as NSString) { return cached }
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceThumbnailMaxPixelSize: 1200
+              ] as CFDictionary) else { return nil }
+        let image = UIImage(cgImage: cg)
+        cache.setObject(image, forKey: name as NSString)
+        return image
     }
 }
 

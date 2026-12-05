@@ -25,6 +25,15 @@ enum DesktopWidgetKind: String, Codable, CaseIterable {
     func cardID(_ selection: String? = nil) -> String {
         takesSelection ? prefix + (selection ?? "") : singletonID
     }
+    /// The kind's own in-app card colors, used whenever no user card is available (never plain grey).
+    var defaultBackground: DesktopWidgetBackground {
+        switch self {
+        case .countdown, .countdownList: DesktopWidgetBackground(colors: [0xFFF8D174, 0xFFF2BF5C, 0xFFE8AA44])
+        case .agenda: DesktopWidgetBackground(colors: [0xFFF59C9C, 0xFFEE8486, 0xFFE36C6E])
+        case .course: DesktopWidgetBackground(colors: [0xFF9FE3B3, 0xFF8CD8A1, 0xFF71C789], centerX: 0.25)
+        case .timerShortcut, .interval: DesktopWidgetBackground(colors: [0xFF7AC6FC, 0xFF65B6F2, 0xFF4E9FE7])
+        }
+    }
 }
 
 struct DesktopWidgetBackground: Codable, Equatable {
@@ -135,10 +144,20 @@ enum DesktopWidgetSchedule {
         return Array(Set(dates)).sorted()
     }
 
+    static let maxTimelineStates = 118
+
     static func timelineDates(card: DesktopWidgetCard?, now: Date, validUntil: Date) -> [Date] {
         let candidates = (card?.states.map(\.date) ?? []) + [validUntil]
         // Keep the complete projection in the entry but bound each delivered timeline.
-        return [now] + Array(Array(Set(candidates.filter { $0 > now && $0 < validUntil })).sorted().prefix(118)) + [validUntil]
+        return [now] + Array(Array(Set(candidates.filter { $0 > now && $0 < validUntil })).sorted().prefix(maxTimelineStates)) + [validUntil]
+    }
+
+    /// When WidgetKit should ask for the next timeline: at expiry, or — if the projection was capped —
+    /// at the last delivered state so the remaining projection is picked up instead of freezing.
+    static func reloadDate(card: DesktopWidgetCard?, now: Date, validUntil: Date) -> Date {
+        let future = Array(Set((card?.states.map(\.date) ?? []).filter { $0 > now && $0 < validUntil })).sorted()
+        guard future.count > maxTimelineStates else { return validUntil }
+        return future[maxTimelineStates - 1]
     }
 }
 

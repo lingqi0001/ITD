@@ -101,7 +101,7 @@ struct CountdownListDesktopContent: View {
                 .font(.system(size: metrics.titleFontSize, weight: .medium))
                 .lineLimit(2)
                 .minimumScaleFactor(0.8)
-            Text("Add a countdown in Todo")
+            Text("Add a countdown in Chrono")
                 .font(.system(size: metrics.footerFontSize))
                 .foregroundStyle(ink.secondary)
                 .lineLimit(2)

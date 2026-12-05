@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Routes cold and warm widget launches through existing pages and the existing timer actions.
 @MainActor
@@ -15,7 +16,12 @@ struct DesktopWidgetNavigationModifier: ViewModifier {
         content
             .onOpenURL { url in
                 guard let route = DesktopWidgetRoute(url: url) else { return }
-                open(route)
+                destination = nil; preview = nil; editing = nil
+                // Another page's sheet (e.g. an editor) would block a new presentation from the root;
+                // close whatever is on screen first, then route on the next turn of the run loop.
+                Self.dismissPresentedModals {
+                    Task { @MainActor in open(route) }
+                }
             }
             .sheet(item: $destination) { route in
                 switch route.kind {
@@ -58,8 +64,16 @@ struct DesktopWidgetNavigationModifier: ViewModifier {
             }
     }
 
+    private static func dismissPresentedModals(then action: @escaping () -> Void) {
+        let root = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .first { $0.isKeyWindow }?.rootViewController
+        guard let presented = root?.presentedViewController, !presented.isBeingDismissed else { action(); return }
+        presented.dismiss(animated: false, completion: action)
+    }
+
     private func open(_ route: DesktopWidgetRoute) {
-        destination = nil; preview = nil; editing = nil
         switch route.kind {
         case .countdown:
             // The detail page handles removed imports; never substitute a different countdown.

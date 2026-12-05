@@ -13,7 +13,7 @@ name: TestFlight
 #   ASC_ISSUER_ID        Issuer ID shown above the key list
 #   ASC_KEY_P8           Full contents of the AuthKey_XXXX.p8 file (the key needs the Admin role for cloud signing)
 # Optional repository variable:
-#   APP_BUNDLE_ID        Bundle ID of the app record in App Store Connect (default: the project's com.todo.app.ios)
+#   APP_GROUP_ID         App Group shared with the widget extension (default: from WidgetSettings.xcconfig)
 
 on:
   push:
@@ -28,13 +28,13 @@ on:
 
 jobs:
   testflight:
-    runs-on: xcode-27
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 
-      - name: Select Xcode 27.1
+      - name: Select Xcode
         run: |
-          sudo xcode-select -s /Applications/Xcode_27.1.app/Contents/Developer
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
 
@@ -65,7 +65,7 @@ jobs:
           TEAM: ${{ secrets.APPLE_TEAM_ID }}
           KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ISSUER: ${{ secrets.ASC_ISSUER_ID }}
-          BUNDLE_ID: ${{ vars.APP_BUNDLE_ID || 'com.todo.app.ios' }}
+          APP_GROUP: ${{ vars.APP_GROUP_ID || 'group.com.lingqi.chrono' }}
           VERSION: ${{ inputs.version || '1.0' }}
           # Build numbers must grow with every upload; the run number does.
           BUILD_NUMBER: ${{ github.run_number }}
@@ -87,15 +87,21 @@ jobs:
             DEVELOPMENT_TEAM="$TEAM" \
             CODE_SIGN_STYLE=Automatic \
             CODE_SIGNING_ALLOWED=NO \
-            PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" \
+            TODO_WIDGET_APP_GROUP="$APP_GROUP" \
             MARKETING_VERSION="$VERSION" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             INFOPLIST_KEY_ITSAppUsesNonExemptEncryption=NO \
             | tee archive.log | grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)" || true
           grep -q "ARCHIVE SUCCEEDED" archive.log
-          # The unsigned archive carries no entitlements; embed them ad hoc so the export keeps them.
+          # The unsigned archive carries no entitlements; expand build vars and embed ad hoc (extension first, then app) so export keeps them.
           APP="$RUNNER_TEMP/TodoReminders.xcarchive/Products/Applications/TodoReminders.app"
-          codesign --force --sign - --entitlements TodoReminders.entitlements --generate-entitlement-der "$APP"
+          EXT="$APP/PlugIns/TodoDesktopWidgets.appex"
+          sed "s|\$(TODO_WIDGET_APP_GROUP)|$APP_GROUP|g" TodoDesktopWidgets.entitlements > "$RUNNER_TEMP/widget.entitlements"
+          sed "s|\$(TODO_WIDGET_APP_GROUP)|$APP_GROUP|g" TodoReminders.entitlements > "$RUNNER_TEMP/app.entitlements"
+          if [ -d "$EXT" ]; then
+            codesign --force --sign - --entitlements "$RUNNER_TEMP/widget.entitlements" --generate-entitlement-der "$EXT"
+          fi
+          codesign --force --sign - --entitlements "$RUNNER_TEMP/app.entitlements" --generate-entitlement-der "$APP"
           codesign -d --entitlements - "$APP"
 
       - name: Export and upload to TestFlight

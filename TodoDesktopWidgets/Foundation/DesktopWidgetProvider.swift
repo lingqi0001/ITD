@@ -23,84 +23,146 @@ struct DesktopWidgetProvider<Intent: DesktopSelectionIntent>: AppIntentTimelineP
 
     func snapshot(for configuration: Intent, in context: Context) async -> DesktopWidgetEntry {
         if context.isPreview { return Self.example(at: Date()) }
-        return entry(configuration, now: Date()).0
+        return entry(configuration, now: Date()).entry
     }
 
     func timeline(for configuration: Intent, in context: Context) async -> Timeline<DesktopWidgetEntry> {
         let now = Date()
-        let (first, snapshot) = entry(configuration, now: now)
-        guard first.status == .ready, let snapshot else {
+        let (first, expires) = entry(configuration, now: now)
+        guard first.status == .ready, let expires else {
+            // Nothing to project: look again later in case the app has exported since.
             return Timeline(entries: [first], policy: .after(now.addingTimeInterval(30 * 60)))
         }
-        let expires = min(snapshot.validUntil, first.card?.validUntil ?? snapshot.validUntil)
         let entries = DesktopWidgetSchedule.timelineDates(card: first.card, now: now, validUntil: expires).map { date in
             var next = first
             next.date = date
             if date >= expires { next.status = .expired }
             return next
         }
-        return Timeline(entries: entries, policy: .after(min(expires, now.addingTimeInterval(30 * 60))))
+        // The projection already covers every change until expiry; the app reloads on edits.
+        return Timeline(entries: entries,
+                        policy: .after(DesktopWidgetSchedule.reloadDate(card: first.card, now: now, validUntil: expires)))
     }
 
-    private func entry(_ configuration: Intent, now: Date) -> (DesktopWidgetEntry, DesktopWidgetSnapshot?) {
+    /// Reads only the small index and the single selected card file.
+    private func entry(_ configuration: Intent, now: Date) -> (entry: DesktopWidgetEntry, expires: Date?) {
         let kind = Intent.desktopKind
         let selected = kind.takesSelection ? configuration.selectedCardID : kind.singletonID
         var result = DesktopWidgetEntry(date: now, kind: kind, card: nil, status: .openApp,
                                         route: DesktopWidgetRoute(kind: kind, cardID: selected))
-        switch DesktopWidgetStorage.shared.load() {
-        case .ready(let snapshot):
-            result.card = snapshot.card(kind: kind, selectedID: selected)
-            if min(snapshot.validUntil, result.card?.validUntil ?? snapshot.validUntil) <= now || snapshot.timeZoneIdentifier != TimeZone.current.identifier {
-                result.status = .expired
-            } else if kind.takesSelection && selected == nil {
+        let storage = DesktopWidgetStorage.shared
+        switch storage.loadIndex() {
+        case .ready(let index):
+            if kind.takesSelection && selected == nil {
                 result.status = .selectItem
-            } else {
-                result.status = result.card == nil ? .deleted : .ready
+                return (result, nil)
             }
-            return (result, snapshot)
+            guard let indexEntry = index.entry(kind: kind, selectedID: selected) else {
+                result.status = .deleted
+                return (result, nil)
+            }
+            guard let card = storage.loadCard(indexEntry) else {
+                result.status = .openApp
+                return (result, nil)
+            }
+            result.card = card
+            let expires = min(index.validUntil, card.validUntil ?? index.validUntil)
+            if expires <= now || index.timeZoneIdentifier != TimeZone.current.identifier {
+                result.status = .expired
+                return (result, nil)
+            }
+            result.status = .ready
+            return (result, expires)
         case .unavailable: result.status = .unavailable
         case .missing, .incompatible, .corrupt: result.status = .openApp
         }
         return (result, nil)
     }
 
+    /// Gallery / placeholder examples only. Real entries always come from the shared export.
     static func example(at date: Date) -> DesktopWidgetEntry {
         let kind = Intent.desktopKind
         let id = kind.cardID(kind.takesSelection ? "preview" : nil)
-        var state = DesktopWidgetState(date: date, title: kind.displayTitle, value: "12", unit: String(localized: "days"))
-        var background = DesktopWidgetBackground(colors: [0xFF7AC6FC, 0xFF65B6F2, 0xFF4E9FE7])
-        if kind == .countdown || kind == .countdownList {
-            // Gallery/placeholder examples only. Actual entries always use shared user snapshots.
-            background = DesktopWidgetBackground(colors: [0xFFF8D174, 0xFFF2BF5C, 0xFFE8AA44])
-            let target = Calendar.current.date(byAdding: .day, value: 12, to: date) ?? date
-            state.status = kind == .countdown ? "countdown.active" : "countdownList.ready"
-            state.title = kind == .countdown ? String(localized: "Vacation") : kind.displayTitle
-            state.progress = 0.38
-            state.end = target
-            state.dateText = target.formatted(date: .abbreviated, time: .omitted)
-            state.isRepeating = false
-            if kind == .countdownList {
-                state.value = "3"
-                state.unit = ""
-                let examples: [(String, String, Int, Bool)] = [
-                    (String(localized: "Vacation"), "sun.max", 12, true),
-                    (String(localized: "Birthday"), "gift", 24, false),
-                    (String(localized: "Anniversary"), "heart", 36, false)
-                ]
-                state.rows = examples.enumerated().map { index, example in
-                    let end = Calendar.current.date(byAdding: .day, value: example.2, to: date) ?? date
-                    return DesktopWidgetRow(id: "w:countdown:preview-\(index)", title: example.0,
-                                            symbol: example.1, argb: 0xFFFF9500, end: end,
-                                            value: String(example.2), unit: String(localized: "days"),
-                                            progress: 0.38, dateText: end.formatted(date: .abbreviated, time: .omitted),
-                                            isPinned: example.3, isRepeating: false)
-                }
-            }
-        }
-        let card = DesktopWidgetCard(id: id, kind: kind, title: state.title, symbol: kind.symbol,
-                                    background: background, states: [state])
+        let card = DesktopWidgetExamples.card(kind: kind, id: id, at: date)
         return DesktopWidgetEntry(date: date, kind: kind, card: card, status: .ready,
                                   route: DesktopWidgetRoute(kind: kind, cardID: id))
+    }
+}
+
+enum DesktopWidgetExamples {
+    static func card(kind: DesktopWidgetKind, id: String, at date: Date) -> DesktopWidgetCard {
+        let cal = Calendar.current
+        func at(_ minutes: Int) -> Date { date.addingTimeInterval(Double(minutes) * 60) }
+        var state = DesktopWidgetState(date: date, title: kind.displayTitle)
+        var symbol = kind.symbol
+        var title = kind.displayTitle
+        switch kind {
+        case .countdown:
+            let target = cal.date(byAdding: .day, value: 12, to: date) ?? date
+            title = String(localized: "Vacation"); symbol = "sun.max"
+            state.status = "countdown.active"; state.title = title
+            state.value = "12"; state.unit = String(localized: "days"); state.progress = 0.38
+            state.end = target; state.dateText = target.formatted(date: .abbreviated, time: .omitted)
+            state.isRepeating = false
+        case .countdownList:
+            let examples: [(String, String, Int, Bool)] = [
+                (String(localized: "Vacation"), "sun.max", 12, true),
+                (String(localized: "Birthday"), "gift", 24, false),
+                (String(localized: "Anniversary"), "heart", 36, false)
+            ]
+            state.status = "countdownList.ready"; state.value = "3"
+            state.rows = examples.enumerated().map { index, example in
+                let end = cal.date(byAdding: .day, value: example.2, to: date) ?? date
+                return DesktopWidgetRow(id: "w:countdown:preview-\(index)", title: example.0,
+                                        symbol: example.1, argb: 0xFFFF9500, end: end,
+                                        value: String(example.2), unit: String(localized: "days"),
+                                        progress: 0.38, dateText: end.formatted(date: .abbreviated, time: .omitted),
+                                        isPinned: example.3, isRepeating: false)
+            }
+        case .agenda:
+            let rows = [
+                DesktopWidgetRow(id: "a1", title: String(localized: "Team meeting"), subtitle: at(30).formatted(date: .omitted, time: .shortened),
+                                 symbol: "calendar", argb: 0xFFFF3B30, start: at(30), end: at(90)),
+                DesktopWidgetRow(id: "a2", title: String(localized: "Buy groceries"), subtitle: at(180).formatted(date: .omitted, time: .shortened),
+                                 symbol: "checklist", argb: 0xFF007AFF, start: at(180), end: at(180)),
+                DesktopWidgetRow(id: "a3", title: String(localized: "Dinner with friends"), subtitle: at(300).formatted(date: .omitted, time: .shortened),
+                                 symbol: "calendar", argb: 0xFF34C759, start: at(300), end: at(420))
+            ]
+            state.status = "agenda.ready"; state.title = rows[0].title; state.value = "3"
+            state.start = rows[0].start; state.end = rows[0].end; state.rows = rows
+        case .course:
+            let rows = [
+                DesktopWidgetRow(id: "c1", title: String(localized: "Mathematics"), subtitle: "A201", symbol: "book",
+                                 argb: 0xFF34C759, start: at(-20), end: at(25), value: "1", unit: "2"),
+                DesktopWidgetRow(id: "c2", title: String(localized: "English"), subtitle: "B105", symbol: "book",
+                                 argb: 0xFF007AFF, start: at(35), end: at(80), value: "3", unit: "4"),
+                DesktopWidgetRow(id: "c3", title: String(localized: "Physics"), subtitle: "Lab 3", symbol: "book",
+                                 argb: 0xFFAF52DE, start: at(140), end: at(185), value: "5", unit: "6")
+            ]
+            state.status = "course.inClass"; state.title = rows[0].title; state.subtitle = rows[0].subtitle
+            state.value = "25"; state.progress = 0.45; state.start = rows[0].start; state.end = rows[0].end
+            state.rows = rows
+        case .timerShortcut:
+            title = String(localized: "Focus"); symbol = "timer"
+            state.status = "timer.setup"; state.title = title; state.value = "25:00"
+            state.progress = 0; state.remainingSeconds = 1500; state.totalSeconds = 1500
+        case .interval:
+            title = String(localized: "Workout"); symbol = "figure.run"
+            let rows = (0..<6).map { index in
+                let work = index % 2 == 0
+                return DesktopWidgetRow(id: "\(index)", title: work ? String(localized: "Work") : String(localized: "Rest"),
+                                        symbol: work ? "flame" : "pause", argb: work ? 0xFFFF9500 : 0xFF34C759,
+                                        value: work ? "0:40" : "0:20", unit: String(index / 2 + 1),
+                                        durationSeconds: work ? 40 : 20, round: index / 2 + 1, rounds: 3, stage: 1, stages: 1)
+            }
+            state.status = "interval.running"; state.title = String(localized: "Work")
+            state.subtitle = String(localized: "3 rounds"); state.value = "0:28"
+            state.progress = 0.4; state.start = date.addingTimeInterval(-12); state.end = date.addingTimeInterval(28)
+            state.remainingSeconds = 28; state.rows = rows; state.currentRowIndex = 2
+            state.phaseProgress = 0.3; state.totalSeconds = 180
+        }
+        return DesktopWidgetCard(id: id, kind: kind, title: title, symbol: symbol,
+                                 background: kind.defaultBackground, states: [state])
     }
 }
 
