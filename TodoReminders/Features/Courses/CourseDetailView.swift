@@ -130,11 +130,11 @@ struct CourseDetailView: View {
                     if let slot = event.courseSlot {
                         Button { path.append(.edit(courseId: courseId)) } label: {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(slotSummary(slot, bell: book.bell)).foregroundStyle(.primary)
+                                Text(slotSummary(slot, bell: book.bell)).foregroundStyle(Color.primary)
                                 let rules = slot.roomRules.filter { !$0.weeks.isEmpty }.map {
                                     String(localized: "Wk \(formatWeekList($0.weeks))") + " " + formatRoom($0.building, $0.room)
                                 }.joined(separator: "; ")
-                                if !rules.isEmpty { Text(rules).font(.footnote).foregroundStyle(.primary) }
+                                if !rules.isEmpty { Text(rules).font(.footnote).foregroundStyle(Color.primary) }
                             }
                         }
                     }
@@ -154,12 +154,13 @@ struct CourseDetailView: View {
                     ForEach(countdowns) { item in
                         Button { openCountdown = CourseCountdownOpen(id: item.id) } label: {
                             HStack {
-                                Label(item.title, systemImage: item.icon).foregroundStyle(.primary)
+                                Label(item.title, systemImage: item.icon).foregroundStyle(Color.primary)
+                                    .tint(Color.primary)
                                 Spacer()
                                 if let date = item.displayDate() {
                                     let days = CourseDay.epochDay(date) - CourseDay.today
                                     Text(days >= 0 ? String(localized: "\(days) days") : String(localized: "\(-days) days ago"))
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(Color.secondary)
                                 }
                             }
                         }

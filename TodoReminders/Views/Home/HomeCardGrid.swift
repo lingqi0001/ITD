@@ -326,7 +326,8 @@ struct HomeCardBody<Icon: View>: View {
 
     private var showsTitle: Bool { size.w > 1 || size.h == 2 || count == nil }
     private var showsInlinePreview: Bool { size.h == 1 && size.w == 3 && !previews.isEmpty }
-    private var showsBlockPreviews: Bool { ((size.h == 1 && size.w == 4) || size.h == 2) && !previews.isEmpty }
+    // One-column tall cards have no room: the layout parks the previews at the icon, so they must stay hidden.
+    private var showsBlockPreviews: Bool { ((size.h == 1 && size.w == 4) || (size.h == 2 && size.w > 1)) && !previews.isEmpty }
 
     private var titleFontSize: CGFloat {
         size.w == 1 ? (size.h == 2 ? 13 : (count == nil ? 16 : 12)) : 16

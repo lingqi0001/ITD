@@ -103,6 +103,7 @@ struct CourseHomeView: View {
     @State private var pendingDelete: Course?
     @State private var shownTermId: String?
     @StateObject private var courseReorder = ListRowReorder()
+    @State private var headerPin = TimetableHeaderPin()
 
     var body: some View {
         let book = courseStore.book
@@ -124,13 +125,14 @@ struct CourseHomeView: View {
                 if let term {
                     TabView(selection: $week) {
                         ForEach(1...max(weekCount, 1), id: \.self) { w in
-                            TimetableGrid(book: book, term: term, week: w, path: $path)
+                            TimetableGrid(book: book, term: term, week: w, path: $path, headerPin: headerPin)
                                 .padding(.horizontal, 2)
                                 .tag(w)
                         }
                     }
                     .tabViewStyle(.page(indexDisplayMode: .never))
                     .frame(height: TimetableGrid.height(periods: book.bell.periods.count))
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { headerPin.gridTop = $0 }
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
                 }
@@ -147,6 +149,12 @@ struct CourseHomeView: View {
             }
         }
         .listStyle(.insetGrouped)
+        // Zero-height marker that sits right under the navigation bar.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            Color.clear
+                .frame(height: 0)
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { headerPin.listTop = $0 }
+        }
         .scrollContentBackground(isPixel ? .hidden : .automatic)
         .background { if isPixel { px.track.ignoresSafeArea() } }
         .navigationTitle("Timetable")
@@ -176,21 +184,35 @@ struct CourseHomeView: View {
         let isThisWeek = term.map { week == $0.weekOf(CourseDay.today) } ?? false
         let weekStart = term?.dateOf(week: week, isoWeekday: term?.weekStartDay ?? 1)
         var detail: [String] = []
-        if let weekStart {
-            let end = weekStart + 6
-            detail.append("\(CourseDay.date(weekStart).formatted(.dateTime.month(.defaultDigits).day())) – \(CourseDay.date(end).formatted(.dateTime.month(.defaultDigits).day()))")
-        }
+        if let weekStart { detail.append(weekRange(from: weekStart)) }
         if isThisWeek { detail.append(String(localized: "This week")) }
         return HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Week \(week)")
-                    .font(.title2.bold())
-                    .contentTransition(.numericText())
-                Text(detail.joined(separator: " · "))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+            Menu {
+                ForEach(1...max(weekCount, 1), id: \.self) { w in
+                    // A Toggle gives the checkmark; the second Text becomes the gray subtitle.
+                    Toggle(isOn: Binding(get: { week == w }, set: { _ in withAnimation(.snappy) { week = w } })) {
+                        Text("Week \(w)")
+                        if let start = term?.dateOf(week: w, isoWeekday: term?.weekStartDay ?? 1) {
+                            Text(weekRange(from: start))
+                        }
+                    }
+                }
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Week \(week)")
+                        .font(.title2.bold())
+                        .foregroundStyle(Color.primary)
+                        .contentTransition(.numericText())
+                    Text(detail.joined(separator: " · "))
+                        .font(.footnote)
+                        .foregroundStyle(Color.secondary)
+                        .lineLimit(1)
+                }
+                .contentShape(Rectangle())
             }
+            .menuOrder(.fixed)
+            .buttonStyle(.plain)
+            .tint(.primary)
             Spacer(minLength: 4)
             if !isThisWeek {
                 Button("This Week") { withAnimation(.snappy) { week = todayWeek } }
@@ -201,6 +223,12 @@ struct CourseHomeView: View {
             weekArrow("chevron.right", enabled: week < weekCount) { week += 1 }
         }
         .animation(.snappy, value: week)
+    }
+
+    /// "9/1 – 9/7" for the seven days starting at `start`.
+    private func weekRange(from start: Int64) -> String {
+        let style = Date.FormatStyle.dateTime.month(.defaultDigits).day()
+        return "\(CourseDay.date(start).formatted(style)) – \(CourseDay.date(start + 6).formatted(style))"
     }
 
     private func weekArrow(_ icon: String, enabled: Bool, action: @escaping () -> Void) -> some View {
@@ -241,18 +269,18 @@ struct CourseHomeView: View {
                         .background(Circle().fill(course.color))
                 }
                 Text(course.displayName)
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(Color.primary)
                     .lineLimit(1)
                 Spacer(minLength: 6)
                 if course.pinned {
                     Image(systemName: "pin.fill").font(.caption).foregroundStyle(.orange)
                 }
                 if let nextText {
-                    Text(nextText).foregroundStyle(.primary).lineLimit(1)
+                    Text(nextText).foregroundStyle(Color.primary).lineLimit(1)
                 }
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(Color(.tertiaryLabel))
             }
         }
         .swipeActions(edge: .leading) {
@@ -292,6 +320,25 @@ private struct GridBlock: Identifiable {
     var tag: String = ""
 }
 
+/// Where the list and the grid are on screen, so the weekday header can stay under the navigation
+/// bar. Observable so that scrolling only re-renders the header.
+@Observable
+final class TimetableHeaderPin {
+    var listTop: CGFloat = 0
+    var gridTop: CGFloat = .greatestFiniteMagnitude
+}
+
+/// Keeps the weekday header visible while the periods below it scroll; it leaves with the last row.
+private struct PinnedTimetableHeader<Content: View>: View {
+    let pin: TimetableHeaderPin
+    let limit: CGFloat
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        content.offset(y: min(max(pin.listTop - pin.gridTop, 0), max(limit, 0)))
+    }
+}
+
 /// One teaching week: weekday/date header, numbered periods down the side and the classes as
 /// blocks. Long-press an empty cell and drag down to add a course for those periods; tap a class
 /// for its details; long-press a class to cancel, move or make it up.
@@ -301,13 +348,17 @@ struct TimetableGrid: View {
     let term: CourseTerm
     let week: Int
     @Binding var path: [CourseRoute]
+    let headerPin: TimetableHeaderPin
     @Environment(\.isPixel) private var isPixel
+    @PixelTheme private var px
 
     static let rowHeight: CGFloat = 54
     static let labelWidth: CGFloat = 34
     static let headerHeight: CGFloat = 40
+    /// Space between the date header, the period column and the class area.
+    static let panelGap: CGFloat = 4
 
-    static func height(periods: Int) -> CGFloat { headerHeight + rowHeight * CGFloat(max(periods, 1)) }
+    static func height(periods: Int) -> CGFloat { headerHeight + panelGap + rowHeight * CGFloat(max(periods, 1)) }
 
     @State private var selection: (column: Int, from: Int, to: Int)?
 
@@ -318,22 +369,30 @@ struct TimetableGrid: View {
         let today = CourseDay.today
         let blocks = buildBlocks(days: days)
         VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                Color.clear.frame(width: Self.labelWidth)
-                ForEach(Array(days.enumerated()), id: \.offset) { index, day in
-                    let isToday = day == today
-                    VStack(spacing: 1) {
-                        Text(courseWeekdayShort(weekdays[index]))
-                            .font(.system(size: 12, weight: isToday ? .bold : .regular))
-                        Text(CourseDay.date(day).formatted(.dateTime.month(.defaultDigits).day()))
-                            .font(.system(size: 11))
+            PinnedTimetableHeader(pin: headerPin,
+                                  limit: Self.rowHeight * CGFloat(max(periods.count, 1) - 1)) {
+                HStack(spacing: 0) {
+                    ForEach(Array(days.enumerated()), id: \.offset) { index, day in
+                        let isToday = day == today
+                        VStack(spacing: 1) {
+                            Text(courseWeekdayShort(weekdays[index]))
+                                .font(.system(size: 12, weight: isToday ? .bold : .regular))
+                            Text(CourseDay.date(day).formatted(.dateTime.month(.defaultDigits).day()))
+                                .font(.system(size: 11))
+                        }
+                        .foregroundStyle(isToday ? CalendarColors.todayRed : Color.primary)
+                        .frame(maxWidth: .infinity)
                     }
-                    .foregroundStyle(isToday ? CalendarColors.todayRed : Color.secondary)
-                    .frame(maxWidth: .infinity)
                 }
+                .frame(height: Self.headerHeight)
+                .background(panelShape.fill(panelFill))
+                .padding(.leading, Self.labelWidth + Self.panelGap)
+                .padding(.bottom, Self.panelGap)
+                // Opaque page colour so rows scrolling underneath don't show through.
+                .background(isPixel ? px.track : Color(.systemGroupedBackground))
             }
-            .frame(height: Self.headerHeight)
-            HStack(spacing: 0) {
+            .zIndex(1)
+            HStack(spacing: Self.panelGap) {
                 VStack(spacing: 0) {
                     ForEach(Array(periods.enumerated()), id: \.offset) { index, period in
                         VStack(spacing: 1) {
@@ -343,6 +402,7 @@ struct TimetableGrid: View {
                         .frame(width: Self.labelWidth, height: Self.rowHeight)
                     }
                 }
+                .background(panelShape.fill(panelFill))
                 GeometryReader { geo in
                     let colWidth = geo.size.width / 7
                     ZStack(alignment: .topLeading) {
@@ -383,11 +443,17 @@ struct TimetableGrid: View {
                     }
                 }
                 .frame(height: Self.rowHeight * CGFloat(periods.count))
+                .background(panelShape.fill(panelFill))
+                .clipShape(panelShape)
             }
         }
-        .background(RoundedRectangle(cornerRadius: isPixel ? 0 : 12, style: .continuous).fill(Color.secondary.opacity(0.06)))
-        .clipShape(RoundedRectangle(cornerRadius: isPixel ? 0 : 12, style: .continuous))
     }
+
+    private var panelShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: isPixel ? 0 : 10, style: .continuous)
+    }
+
+    private var panelFill: Color { Color.secondary.opacity(0.06) }
 
     private func buildBlocks(days: [Int64]) -> [GridBlock] {
         let periods = book.bell.periods
