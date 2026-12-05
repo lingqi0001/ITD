@@ -595,7 +595,7 @@ struct ReminderScheduleSections: View {
             ToggleRow(
                 title: "Urgent",
                 systemImage: "alarm",
-                subtitle: draft.urgent ? String(localized: "Alarm on: \(UIDevice.current.model)") : nil,
+                subtitle: draft.urgent ? String(localized: "Alarm on: \(SystemSettingsLink.runsOnMac ? "Mac" : UIDevice.current.model)") : nil,
                 subtitleIsAccent: false,
                 isOn: urgentOn
             )

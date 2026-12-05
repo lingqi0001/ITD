@@ -132,3 +132,68 @@ jobs:
         with:
           name: TodoReminders-ipa
           path: TodoReminders.ipa
+
+  mac:
+    # Mac Catalyst build of the same app. Unsigned build, then signed ad hoc so it can be opened on a Mac
+    # for testing (Apple silicon and Intel). The Mac App Store build goes through TestFlight instead.
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+
+      - name: Build for Mac Catalyst
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project TodoReminders.xcodeproj \
+            -scheme TodoReminders \
+            -configuration Release \
+            -destination "generic/platform=macOS,variant=Mac Catalyst" \
+            -derivedDataPath "$PWD/dd" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            | tee mac-build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" mac-build.log
+
+      - name: Summarize errors
+        if: failure()
+        run: |
+          echo "## Mac Catalyst compile errors" >> "$GITHUB_STEP_SUMMARY"
+          grep -E "error:" mac-build.log | sort -u | head -200 | sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Package app
+        run: |
+          APP="$(find dd/Build/Products -maxdepth 2 -name TodoReminders.app -path '*maccatalyst*' | head -1)"
+          echo "App: $APP"
+          GROUP=$(sed -n 's/^TODO_WIDGET_APP_GROUP *= *//p' WidgetSettings.xcconfig | tr -d '\r ')
+          # Ad hoc test signature: keep the sandbox and App Group, drop com.apple.developer.* keys, which
+          # need a provisioning profile and would stop an ad hoc signed app from launching.
+          for name in TodoReminders TodoDesktopWidgets; do
+            sed "s|\$(TODO_WIDGET_APP_GROUP)|$GROUP|g" "$name-macOS.entitlements" > "$RUNNER_TEMP/$name.entitlements"
+            /usr/libexec/PlistBuddy -c "Delete :com.apple.developer.usernotifications.time-sensitive" "$RUNNER_TEMP/$name.entitlements" 2>/dev/null || true
+          done
+          EXT="$APP/Contents/PlugIns/TodoDesktopWidgets.appex"
+          if [ -d "$EXT" ]; then
+            codesign --force --sign - --entitlements "$RUNNER_TEMP/TodoDesktopWidgets.entitlements" "$EXT"
+          fi
+          codesign --force --sign - --entitlements "$RUNNER_TEMP/TodoReminders.entitlements" "$APP"
+          codesign -d --entitlements - "$APP"
+          lipo -info "$APP/Contents/MacOS/TodoReminders"
+          ditto -c -k --keepParent "$APP" Chrono-mac.zip
+          ls -lh Chrono-mac.zip
+
+      - name: Upload Mac app
+        uses: actions/upload-artifact@v4
+        with:
+          name: Chrono-mac
+          path: Chrono-mac.zip
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-build-log
+          path: mac-build.log

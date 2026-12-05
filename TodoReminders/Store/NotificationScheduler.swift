@@ -190,6 +190,10 @@ final class NotificationScheduler: NSObject, ObservableObject, UNUserNotificatio
     }
 
     private func scheduleLocationAlert(for r: Reminder) {
+        #if targetEnvironment(macCatalyst)
+        // Region-triggered notifications are an iPhone / iPad feature; a Mac has no geofencing.
+        return
+        #else
         guard !r.completed, r.locationEnabled,
               (r.locationPreset == .current || r.locationPreset == .home || r.locationPreset == .custom),
               let lat = r.locationLatitude, let lon = r.locationLongitude else { return }
@@ -212,6 +216,7 @@ final class NotificationScheduler: NSObject, ObservableObject, UNUserNotificatio
         let trigger = UNLocationNotificationTrigger(region: region, repeats: false)
         let request = UNNotificationRequest(identifier: "\(r.id).location", content: content, trigger: trigger)
         center.add(request, withCompletionHandler: nil)
+        #endif
     }
 
     private func scheduleSubtasks(_ parent: Reminder, keepingSnooze: Bool) {

@@ -61,7 +61,7 @@ private struct AppleCalendarIntroView: View {
                         .multilineTextAlignment(.center)
                     if sync.access != .restricted {
                         ChronoPrimaryButton("Open Settings") {
-                            if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                            if let url = SystemSettingsLink.url(.calendars) { openURL(url) }
                         }
                     }
                 default:
@@ -333,7 +333,7 @@ private struct AppleCalendarDetailView: View {
             }
             if sync.access == .denied || sync.access == .restricted || sync.access == .writeOnly {
                 Button {
-                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                    if let url = SystemSettingsLink.url(.calendars) { openURL(url) }
                 } label: {
                     Label("Chrono can no longer access Calendar. Open Settings to allow it.", systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)

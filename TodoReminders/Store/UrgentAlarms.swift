@@ -42,9 +42,15 @@ enum UrgentAlarms {
         [identifier] + followUps.map { "\(identifier).again\($0)" }
     }
 
+    /// AlarmKit is iPhone/iPad only in practice: the iOS app running on a Mac keeps the Time
+    /// Sensitive notification path instead of asking for (or scheduling) system alarms.
+    nonisolated static var alarmsSupported: Bool {
+        !ProcessInfo.processInfo.isiOSAppOnMac && !ProcessInfo.processInfo.isMacCatalystApp
+    }
+
     static var isAuthorized: Bool {
         #if canImport(AlarmKit)
-        if #available(iOS 26.0, *) { return AlarmManager.shared.authorizationState == .authorized }
+        if #available(iOS 26.0, *), alarmsSupported { return AlarmManager.shared.authorizationState == .authorized }
         #endif
         return false
     }
@@ -52,7 +58,7 @@ enum UrgentAlarms {
     /// Asks the first time Urgent is switched on; does nothing once the user has answered.
     nonisolated static func requestAuthorizationIfNeeded() {
         #if canImport(AlarmKit)
-        if #available(iOS 26.0, *), AlarmManager.shared.authorizationState == .notDetermined {
+        if #available(iOS 26.0, *), alarmsSupported, AlarmManager.shared.authorizationState == .notDetermined {
             Task { _ = try? await AlarmManager.shared.requestAuthorization() }
         }
         #endif
@@ -62,7 +68,7 @@ enum UrgentAlarms {
     /// so already saved urgent reminders move from notifications to alarms.
     static func observeAuthorization(_ onAuthorized: @escaping @MainActor () -> Void) {
         #if canImport(AlarmKit)
-        guard #available(iOS 26.0, *), !observing else { return }
+        guard #available(iOS 26.0, *), alarmsSupported, !observing else { return }
         observing = true
         let apply: @MainActor (Bool) -> Void = { granted in
             let was = UserDefaults.standard.bool(forKey: authorizedKey)
@@ -81,7 +87,7 @@ enum UrgentAlarms {
     static func schedule(identifier: String, reminderId: String, title: String, at date: Date,
                          fallback: UNNotificationRequest) {
         #if canImport(AlarmKit)
-        guard #available(iOS 26.0, *) else { return }
+        guard #available(iOS 26.0, *), alarmsSupported else { return }
         for (index, ring) in chain(identifier).enumerated() {
             let generation = bump(ring)
             let fireDate = date.addingTimeInterval(Double(index) * followUpInterval)
@@ -108,7 +114,7 @@ enum UrgentAlarms {
     /// chains whose first ring is already due: they are ringing or still have follow-ups to come.
     static func cancel(_ identifiers: [String], keepingStarted: Bool = false) {
         #if canImport(AlarmKit)
-        guard #available(iOS 26.0, *) else { return }
+        guard #available(iOS 26.0, *), alarmsSupported else { return }
         let rings = Set(identifiers.flatMap(chain))
         rings.forEach { _ = bump($0) }
         remove { rings.contains($0.identifier) && !(keepingStarted && $0.base <= Date()) }
@@ -118,7 +124,7 @@ enum UrgentAlarms {
     /// Stop / Snooze on an alarm: drops what is left of the ring chains already under way.
     static func stopRinging(reminderId: String) {
         #if canImport(AlarmKit)
-        guard #available(iOS 26.0, *) else { return }
+        guard #available(iOS 26.0, *), alarmsSupported else { return }
         let rings = Set([reminderId, "\(reminderId).snooze"].flatMap(chain))
         remove { rings.contains($0.identifier) && $0.base <= Date() }
         #endif

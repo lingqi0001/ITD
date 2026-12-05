@@ -324,7 +324,8 @@ struct AppleOnboardingView: View {
             }
             return
         }
-        if let url = URL(string: UIApplication.openSettingsURLString) {
+        let pane: SystemSettingsLink.Pane = wantsReminders && !remindersGranted ? .reminders : .calendars
+        if let url = SystemSettingsLink.url(pane) {
             openURL(url)
         }
     }

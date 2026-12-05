@@ -1005,6 +1005,8 @@ private struct HorizontalPanBridge: UIViewRepresentable {
 
             let recognizer = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
             recognizer.maximumNumberOfTouches = 1
+            // Two-finger trackpad swipes (iPad trackpad, Mac) arrive as scroll events, not touches.
+            recognizer.allowedScrollTypesMask = .continuous
             recognizer.delegate = self
             host.addGestureRecognizer(recognizer)
             attachedHost = host

@@ -130,7 +130,7 @@ private struct AppleRemindersIntroView: View {
                         .multilineTextAlignment(.center)
                     if sync.access == .denied {
                         primaryButton("Open Settings") {
-                            if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                            if let url = SystemSettingsLink.url(.reminders) { openURL(url) }
                         }
                     }
                 default:
@@ -389,7 +389,7 @@ private struct AppleRemindersDetailView: View {
             }
             if sync.access == .denied || sync.access == .restricted || sync.access == .writeOnly {
                 Button {
-                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                    if let url = SystemSettingsLink.url(.reminders) { openURL(url) }
                 } label: {
                     Label("Chrono can no longer access Reminders. Open Settings to allow it.", systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)

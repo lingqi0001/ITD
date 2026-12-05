@@ -247,7 +247,7 @@ struct CalendarAllDayRow: View {
                 .padding(.trailing, 8)
             }
             .frame(height: min(CGFloat(countdowns.count) * (isPixel ? 32 : 76) + CGFloat(occurrences.count + reminders.count) * 32 + 36,
-                               UIScreen.main.bounds.height * 0.3))
+                               WindowMetrics.height * 0.3))
         }
     }
 }

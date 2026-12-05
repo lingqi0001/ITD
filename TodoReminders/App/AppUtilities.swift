@@ -1,6 +1,40 @@
 import SwiftUI
 import UIKit
 
+/// Where "Open Settings" goes. On iPhone / iPad it is the app's own page in Settings; the iOS app
+/// running on a Mac has no such page, so it opens the matching Privacy & Security pane instead.
+/// Height of the app's own window. On a Mac the window is resizable and much smaller than the
+/// screen, so layout caps based on `UIScreen.main.bounds` would be far too tall there.
+@MainActor
+enum WindowMetrics {
+    static var height: CGFloat {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+        if let window = scene?.keyWindow ?? scene?.windows.first {
+            return window.bounds.height
+        }
+        return UIScreen.main.bounds.height
+    }
+}
+
+enum SystemSettingsLink {
+    enum Pane: String {
+        case calendars = "Privacy_Calendars"
+        case reminders = "Privacy_Reminders"
+    }
+
+    static var runsOnMac: Bool {
+        ProcessInfo.processInfo.isiOSAppOnMac || ProcessInfo.processInfo.isMacCatalystApp
+    }
+
+    static func url(_ pane: Pane) -> URL? {
+        if runsOnMac {
+            return URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane.rawValue)")
+        }
+        return URL(string: UIApplication.openSettingsURLString)
+    }
+}
+
 enum AppUtility: String, Identifiable {
     case settings, sync, shared, timerSkin
     var id: String { rawValue }
