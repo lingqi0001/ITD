@@ -301,7 +301,11 @@ final class SharingService: ObservableObject {
         let token: String
         let server: String
         if parts.count > 1 {
-            token = String(parts.last!.split(separator: "?").first!.split(separator: "#").first!).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            // A link ending right after the marker (or only "?…" / "#…") has no token; never force-unwrap here.
+            let tail = parts.last ?? ""
+            let beforeQuery = tail.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""
+            let beforeFragment = beforeQuery.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""
+            token = String(beforeFragment).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             server = parts.dropLast().joined(separator: marker).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         } else {
             token = value

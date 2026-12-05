@@ -503,7 +503,14 @@ final class CloudSyncService: ObservableObject {
     /// Scene became active (launch or return from background): catch up with the cloud and upload
     /// edits that were left pending when the app was suspended or killed.
     func appBecameActive() {
-        Task { await CloudServiceRegion.shared.refresh() }
+        Task {
+            let wasAvailable = isAvailable
+            await CloudServiceRegion.shared.refresh(showChecking: false)
+            // Transitioning into .available fires regionDidChange, which already starts polling and syncNow().
+            guard wasAvailable, isAvailable, enabled, session != nil else { return }
+            startPolling()
+            if !syncing { await syncNow() }
+        }
     }
 
     /// Scene moved to the background: flush a pending debounced upload now, inside a background task,
@@ -514,7 +521,9 @@ final class CloudSyncService: ObservableObject {
         debounce?.cancel(); debounce = nil
         endBackgroundTask()
         backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "CloudSync") { [weak self] in
-            Task { @MainActor in self?.endBackgroundTask() }
+            // iOS calls this on the main thread and terminates the app unless the task is ended before
+            // the handler returns, so end it synchronously instead of hopping through a Task.
+            MainActor.assumeIsolated { self?.endBackgroundTask() }
         }
         Task {
             await syncNow()

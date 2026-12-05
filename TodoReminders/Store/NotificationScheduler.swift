@@ -17,7 +17,8 @@ final class LocationAlertService: NSObject, ObservableObject, CLLocationManagerD
     @Published private(set) var authorizationStatus: CLAuthorizationStatus
     private let manager = CLLocationManager()
     private var locationContinuations: [CheckedContinuation<CLLocationCoordinate2D?, Never>] = []
-    private var authContinuation: CheckedContinuation<CLAuthorizationStatus, Never>?
+    /// Several callers may wait for the same permission prompt; each must be resumed exactly once.
+    private var authContinuations: [CheckedContinuation<CLAuthorizationStatus, Never>] = []
 
     private override init() {
         authorizationStatus = manager.authorizationStatus
@@ -50,8 +51,8 @@ final class LocationAlertService: NSObject, ObservableObject, CLLocationManagerD
         authorizationStatus = manager.authorizationStatus
         guard authorizationStatus == .notDetermined else { return authorizationStatus }
         return await withCheckedContinuation { continuation in
-            authContinuation = continuation
-            manager.requestWhenInUseAuthorization()
+            authContinuations.append(continuation)
+            if authContinuations.count == 1 { manager.requestWhenInUseAuthorization() }
         }
     }
 
@@ -59,10 +60,10 @@ final class LocationAlertService: NSObject, ObservableObject, CLLocationManagerD
         let status = manager.authorizationStatus
         Task { @MainActor in
             authorizationStatus = status
-            if status != .notDetermined, let cont = authContinuation {
-                authContinuation = nil
-                cont.resume(returning: status)
-            }
+            guard status != .notDetermined, !authContinuations.isEmpty else { return }
+            let waiting = authContinuations
+            authContinuations.removeAll()
+            waiting.forEach { $0.resume(returning: status) }
         }
     }
 

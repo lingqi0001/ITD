@@ -33,10 +33,12 @@ final class CloudServiceRegion: ObservableObject {
         Task { [weak self] in await self?.refresh() }
     }
 
-    func refresh() async {
+    func refresh(showChecking: Bool = true) async {
         lookupRevision += 1
         let revision = lookupRevision
-        availability = .checking
+        if showChecking || availability == .checking || availability == .unknown {
+            availability = .checking
+        }
         let storefront = await Storefront.current
         // An update or a newer lookup wins over an older suspended request.
         guard revision == lookupRevision else { return }
@@ -49,7 +51,8 @@ final class CloudServiceRegion: ObservableObject {
         lastStorefrontID = storefront?.id
         checkedAt = Date()
         checkSource = source
-        availability = .storefront(storefront?.countryCode)
+        let next = CloudServiceAvailability.storefront(storefront?.countryCode)
+        if next != availability { availability = next }
     }
 
     var diagnosticSummary: String {

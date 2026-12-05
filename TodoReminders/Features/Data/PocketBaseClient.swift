@@ -185,15 +185,31 @@ enum KeychainSessionStore {
 actor PocketBaseClient {
     let session: URLSession
     private var active: PocketBaseSession
+    private var cancelled = false
 
     init(_ session: PocketBaseSession) {
         active = session
         self.session = URLSession(configuration: .ephemeral)
     }
 
+    deinit {
+        session.finishTasksAndInvalidate()
+    }
+
     func update(_ session: PocketBaseSession) { active = session }
 
-    nonisolated func cancelRequests() { session.invalidateAndCancel() }
+    /// Cancels in-flight tasks without invalidating the underlying URLSession while actor calls may
+    /// still reach `session.data(for:)`; invalidation happens in `deinit` once no callers remain.
+    nonisolated func cancelRequests() {
+        session.getAllTasks { tasks in
+            for task in tasks { task.cancel() }
+        }
+        Task { await self.markCancelled() }
+    }
+
+    private func markCancelled() {
+        cancelled = true
+    }
 
     static func normalizeServer(_ raw: String) throws -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -392,8 +408,11 @@ actor PocketBaseClient {
 
     private func raw(_ method: HTTPMethod, path: String, body: BackupJSON?, token: String?, server: String) async throws -> Data {
         try Task.checkCancellation()
+        if cancelled { throw CancellationError() }
         // Also covers sharing, unauthenticated template imports, refreshes, and retries.
         try await CloudServiceRegion.shared.requireAvailable()
+        try Task.checkCancellation()
+        if cancelled { throw CancellationError() }
         guard let url = URL(string: server + path) else { throw PocketBaseError.invalidServer }
         var request = URLRequest(url: url)
         request.httpMethod = method.rawValue
