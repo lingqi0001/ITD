@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 import UserNotifications
 import CryptoKit
-#if canImport(AlarmKit)
+#if canImport(AlarmKit) && !targetEnvironment(macCatalyst)
 import AlarmKit
 import AppIntents
 #endif
@@ -49,7 +49,7 @@ enum UrgentAlarms {
     }
 
     static var isAuthorized: Bool {
-        #if canImport(AlarmKit)
+        #if canImport(AlarmKit) && !targetEnvironment(macCatalyst)
         if #available(iOS 26.0, *), alarmsSupported { return AlarmManager.shared.authorizationState == .authorized }
         #endif
         return false
@@ -57,7 +57,7 @@ enum UrgentAlarms {
 
     /// Asks the first time Urgent is switched on; does nothing once the user has answered.
     nonisolated static func requestAuthorizationIfNeeded() {
-        #if canImport(AlarmKit)
+        #if canImport(AlarmKit) && !targetEnvironment(macCatalyst)
         if #available(iOS 26.0, *), alarmsSupported, AlarmManager.shared.authorizationState == .notDetermined {
             Task { _ = try? await AlarmManager.shared.requestAuthorization() }
         }
@@ -67,7 +67,7 @@ enum UrgentAlarms {
     /// Calls `onAuthorized` once each time permission is newly granted (dialog or Settings),
     /// so already saved urgent reminders move from notifications to alarms.
     static func observeAuthorization(_ onAuthorized: @escaping @MainActor () -> Void) {
-        #if canImport(AlarmKit)
+        #if canImport(AlarmKit) && !targetEnvironment(macCatalyst)
         guard #available(iOS 26.0, *), alarmsSupported, !observing else { return }
         observing = true
         let apply: @MainActor (Bool) -> Void = { granted in
@@ -86,7 +86,7 @@ enum UrgentAlarms {
     /// the first one (e.g. alarm limit).
     static func schedule(identifier: String, reminderId: String, title: String, at date: Date,
                          fallback: UNNotificationRequest) {
-        #if canImport(AlarmKit)
+        #if canImport(AlarmKit) && !targetEnvironment(macCatalyst)
         guard #available(iOS 26.0, *), alarmsSupported else { return }
         for (index, ring) in chain(identifier).enumerated() {
             let generation = bump(ring)
@@ -113,7 +113,7 @@ enum UrgentAlarms {
     /// Cancels these alarms and their follow-ups. `keepingStarted` (bulk rescheduling) leaves alone
     /// chains whose first ring is already due: they are ringing or still have follow-ups to come.
     static func cancel(_ identifiers: [String], keepingStarted: Bool = false) {
-        #if canImport(AlarmKit)
+        #if canImport(AlarmKit) && !targetEnvironment(macCatalyst)
         guard #available(iOS 26.0, *), alarmsSupported else { return }
         let rings = Set(identifiers.flatMap(chain))
         rings.forEach { _ = bump($0) }
@@ -123,14 +123,14 @@ enum UrgentAlarms {
 
     /// Stop / Snooze on an alarm: drops what is left of the ring chains already under way.
     static func stopRinging(reminderId: String) {
-        #if canImport(AlarmKit)
+        #if canImport(AlarmKit) && !targetEnvironment(macCatalyst)
         guard #available(iOS 26.0, *), alarmsSupported else { return }
         let rings = Set([reminderId, "\(reminderId).snooze"].flatMap(chain))
         remove { rings.contains($0.identifier) && $0.base <= Date() }
         #endif
     }
 
-    #if canImport(AlarmKit)
+    #if canImport(AlarmKit) && !targetEnvironment(macCatalyst)
     @available(iOS 26.0, *)
     private static func remove(where matches: @escaping (Entry) -> Bool) {
         // Without permission there are no alarms to remove.
@@ -179,7 +179,7 @@ enum UrgentAlarms {
                            b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]))
     }
 
-    #if canImport(AlarmKit)
+    #if canImport(AlarmKit) && !targetEnvironment(macCatalyst)
     @available(iOS 26.0, *)
     private static func add(id: UUID, reminderId: String, title: String, at date: Date) async throws {
         let snooze = AlarmButton(text: "Snooze 9 Minutes", textColor: .white, systemImageName: "zzz")
@@ -212,7 +212,7 @@ enum UrgentAlarms {
     #endif
 }
 
-#if canImport(AlarmKit)
+#if canImport(AlarmKit) && !targetEnvironment(macCatalyst)
 @available(iOS 26.0, *)
 struct UrgentAlarmMetadata: AlarmMetadata {}
 

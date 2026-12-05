@@ -85,9 +85,7 @@ final class ListRowReorder: NSObject, ObservableObject, UIDragInteractionDelegat
         if hostDrags.object(forKey: dragHost) == nil {
             let drag = UIDragInteraction(delegate: self)
             drag.isEnabled = true
-            // Mouse / trackpad (iPad pointer, Mac): lift only after the same hold as touch, so a
-            // click-drag still scrolls or swipes the row instead of starting a drag at once.
-            drag.allowsPointerDragBeforeLiftDelay = false
+            drag.liftOnlyAfterHold()
             dragHost.addInteraction(drag)
             hostDrags.setObject(drag, forKey: dragHost)
         }
@@ -638,5 +636,16 @@ extension DynamicViewContent {
                   let actions = actions(drop.source), actions.accepts(drop.target) else { return }
             withAnimation(.snappy) { actions.commit(drop) }
         } : nil)
+    }
+}
+
+extension UIDragInteraction {
+    /// Mouse / trackpad (iPad pointer, Mac): lift only after the same hold as touch, so a click-drag
+    /// still scrolls or swipes the row instead of starting a drag at once. The property only exists on
+    /// newer SDKs/systems (not in the Xcode 26 SDK the CI builds with), so it is set by name when present.
+    func liftOnlyAfterHold() {
+        let key = "allowsPointerDragBeforeLiftDelay"
+        guard responds(to: NSSelectorFromString("setAllowsPointerDragBeforeLiftDelay:")) else { return }
+        setValue(false, forKey: key)
     }
 }

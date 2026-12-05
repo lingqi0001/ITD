@@ -207,9 +207,7 @@ private final class HomeCardDragSources: NSObject, UIDragInteractionDelegate {
         if interactions.object(forKey: host) == nil {
             let drag = UIDragInteraction(delegate: self)
             drag.isEnabled = true
-            // Mouse / trackpad (iPad pointer, Mac): lift only after the same hold as touch, so a
-            // click-drag still scrolls or swipes the row instead of starting a drag at once.
-            drag.allowsPointerDragBeforeLiftDelay = false
+            drag.liftOnlyAfterHold()
             host.addInteraction(drag)
             interactions.setObject(drag, forKey: host)
         }
