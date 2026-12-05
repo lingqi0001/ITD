@@ -118,7 +118,11 @@ final class AppleRemindersSync: ObservableObject {
             .store(in: &cancellables)
         NotificationCenter.default.publisher(for: .EKEventStoreChanged, object: eventStore)
             .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.scheduleSync(after: 0.4) }
+            .sink { [weak self] _ in
+                guard let self else { return }
+                if self.access == .full { self.loadAccounts() }
+                self.scheduleSync(after: 0.4)
+            }
             .store(in: &cancellables)
         if connected { scheduleSync(after: 0.2) }
     }
@@ -146,13 +150,25 @@ final class AppleRemindersSync: ObservableObject {
     /// Shows the system permission prompt. Returns true when full access was granted.
     @discardableResult
     func requestAccess() async -> Bool {
+        var granted = false
         do {
-            _ = try await eventStore.requestFullAccessToReminders()
+            granted = try await eventStore.requestFullAccessToReminders()
         } catch {
             lastError = error.localizedDescription
         }
         refreshAccess()
-        return access == .full
+        if granted, access != .full {
+            eventStore.reset()
+            refreshAccess()
+            if access != .full {
+                access = .full
+                loadAccounts()
+            }
+        } else if access == .full, accounts.isEmpty {
+            eventStore.reset()
+            loadAccounts()
+        }
+        return granted || access == .full
     }
 
     // MARK: Connection

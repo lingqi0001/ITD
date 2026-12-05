@@ -161,6 +161,7 @@ struct AppSettingsSheet: View {
                 }
                 Section {
                     NavigationLink("Add Widget Log") { DiagLogView() }
+                    NavigationLink("Service Availability") { CloudServiceRegionDiagnosticsView() }
                 } header: {
                     Text("Diagnostics")
                 } footer: {

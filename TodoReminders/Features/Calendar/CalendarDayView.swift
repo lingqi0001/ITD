@@ -50,7 +50,7 @@ struct CalendarDayView: View {
             )
             .id(day)
         }
-        .calendarPixelBackground()
+        .calendarPixelBackground(ignoresSafeArea: true)
         .navigationTitle(embedded ? "" : day.formatted(.dateTime.month(.wide).year()))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

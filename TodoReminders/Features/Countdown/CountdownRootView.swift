@@ -292,7 +292,7 @@ struct CountdownRootView: View {
             .padding(.top, isPixel ? 0 : 8)
             .padding(.bottom, 24)
         }
-        .background { if isPixel { px.track.ignoresSafeArea() } else { Color(uiColor: .systemGroupedBackground) } }
+        .background { if isPixel { px.track.ignoresSafeArea() } else { Color(uiColor: .systemGroupedBackground).ignoresSafeArea() } }
         .safeAreaPadding(.bottom, searchPresented ? 72 : 0)
         .animation(.spring(response: 0.3, dampingFraction: 0.86), value: countdownReorder.landing)
         .animation(.default, value: store.items)
@@ -729,7 +729,7 @@ struct CountdownRootView: View {
             .padding(.bottom, 24)
         }
         .safeAreaPadding(.bottom, searchPresented ? 72 : 0)
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
         .animation(.spring(response: 0.3, dampingFraction: 0.86), value: gridReorder.landing)
         .animation(.default, value: store.items)
     }

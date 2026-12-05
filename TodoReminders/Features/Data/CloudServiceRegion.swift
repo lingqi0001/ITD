@@ -2,28 +2,6 @@ import Combine
 import StoreKit
 import SwiftUI
 
-enum CloudServiceAvailability: Equatable {
-    case checking, available, mainlandChina, unknown
-
-    static func storefront(_ countryCode: String?) -> Self {
-        guard let countryCode, !countryCode.isEmpty else { return .unknown }
-        return countryCode.uppercased() == "CHN" ? .mainlandChina : .available
-    }
-
-    var message: String {
-        switch self {
-        case .mainlandChina:
-            return String(localized: "Accounts are used only for cloud sync. Due to applicable laws and regulations, this service is currently unavailable in mainland China. You can still use local network sync.")
-        case .checking:
-            return String(localized: "Checking service availability…")
-        case .unknown:
-            return String(localized: "Unable to verify your App Store region. You can still use local network sync.")
-        case .available:
-            return ""
-        }
-    }
-}
-
 private struct CloudServiceAccessError: LocalizedError {
     let availability: CloudServiceAvailability
     var errorDescription: String? { availability.message }
@@ -35,6 +13,11 @@ private struct CloudServiceAccessError: LocalizedError {
 final class CloudServiceRegion: ObservableObject {
     static let shared = CloudServiceRegion()
     @Published private(set) var availability: CloudServiceAvailability = .checking
+    @Published private(set) var lastCountryCode: String?
+    @Published private(set) var lastStorefrontID: String?
+    @Published private(set) var checkedAt: Date?
+    @Published private(set) var checkSource = "—"
+    static let policyVersion = "2"
     var isAvailable: Bool { availability == .available }
     private var lookupRevision = 0
     private var storefrontUpdates: Task<Void, Never>?
@@ -44,7 +27,7 @@ final class CloudServiceRegion: ObservableObject {
             for await storefront in Storefront.updates {
                 guard !Task.isCancelled, let self else { return }
                 self.lookupRevision += 1
-                self.availability = .storefront(storefront.countryCode)
+                self.apply(storefront, source: "Storefront.updates")
             }
         }
         Task { [weak self] in await self?.refresh() }
@@ -57,7 +40,29 @@ final class CloudServiceRegion: ObservableObject {
         let storefront = await Storefront.current
         // An update or a newer lookup wins over an older suspended request.
         guard revision == lookupRevision else { return }
+        apply(storefront, source: "Storefront.current")
+    }
+
+    private func apply(_ storefront: Storefront?, source: String) {
+        // Diagnostic data stays in memory and is never attached to a user profile.
+        lastCountryCode = storefront?.countryCode
+        lastStorefrontID = storefront?.id
+        checkedAt = Date()
+        checkSource = source
         availability = .storefront(storefront?.countryCode)
+    }
+
+    var diagnosticSummary: String {
+        """
+        Cloud service region policy: \(Self.policyVersion)
+        Availability: \(availability)
+        Storefront country: \(lastCountryCode ?? "nil")
+        Storefront ID: \(lastStorefrontID ?? "nil")
+        Source: \(checkSource)
+        Checked at: \(checkedAt?.ISO8601Format() ?? "—")
+        App version: \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—")
+        App build: \(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "—")
+        """
     }
 
     func requireAvailable() throws {

@@ -6,14 +6,18 @@ import UIKit
 
 struct AppleCalendarPage: View {
     @ObservedObject private var sync = AppleCalendarSync.shared
+    @State private var showScope = false
 
     var body: some View {
         Group {
             if sync.connected {
                 AppleCalendarDetailView()
             } else {
-                AppleCalendarIntroView()
+                AppleCalendarIntroView(showScope: $showScope)
             }
+        }
+        .navigationDestination(isPresented: $showScope) {
+            AppleCalendarScopeView(onDone: { showScope = false })
         }
         .onAppear { sync.refreshAccess() }
     }
@@ -23,8 +27,8 @@ struct AppleCalendarPage: View {
 
 private struct AppleCalendarIntroView: View {
     @ObservedObject private var sync = AppleCalendarSync.shared
+    @Binding var showScope: Bool
     @Environment(\.openURL) private var openURL
-    @State private var showScope = false
     @State private var requesting = false
 
     var body: some View {
@@ -77,7 +81,6 @@ private struct AppleCalendarIntroView: View {
         .menusPixelPage(title: "Apple Calendar")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
-        .navigationDestination(isPresented: $showScope) { AppleCalendarScopeView() }
     }
 
     private func connect() {
@@ -102,10 +105,12 @@ private struct AppleCalendarIntroView: View {
 // MARK: - Choose calendars and mode
 
 private struct AppleCalendarScopeView: View {
+    var onDone: () -> Void
     @ObservedObject private var sync = AppleCalendarSync.shared
+    @Environment(\.dismiss) private var dismiss
     @State private var selected: Set<String> = []
     @State private var mode: AppleCalendarSync.Mode = .twoWay
-    @State private var didLoad = false
+    @State private var userEditedSelection = false
 
     var body: some View {
         Form {
@@ -113,6 +118,7 @@ private struct AppleCalendarScopeView: View {
                 Section(account.title) {
                     ForEach(account.calendars) { calendar in
                         Button {
+                            userEditedSelection = true
                             if selected.contains(calendar.id) { selected.remove(calendar.id) } else { selected.insert(calendar.id) }
                         } label: {
                             HStack(spacing: 12) {
@@ -146,10 +152,15 @@ private struct AppleCalendarScopeView: View {
                 Button {
                     let all = Set(sync.accounts.flatMap(\.calendars).map(\.id))
                     sync.connect(mode: mode, hidden: all.subtracting(selected))
+                    onDone()
+                    dismiss()
                 } label: {
-                    Text("Done").font(.headline).frame(maxWidth: .infinity)
+                    Text("Done")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .contentShape(Rectangle())
                 }
-                .disabled(selected.isEmpty)
+                .tint(Color.primary)
             }
         }
         .navigationTitle("Choose What to Show")
@@ -157,10 +168,15 @@ private struct AppleCalendarScopeView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .onAppear {
-            guard !didLoad else { return }
-            didLoad = true
             sync.refreshAccess()
-            selected = Set(sync.accounts.flatMap(\.calendars).map(\.id))
+            if !userEditedSelection {
+                selected = Set(sync.accounts.flatMap(\.calendars).map(\.id))
+            }
+        }
+        .onChange(of: sync.accounts) { _, accounts in
+            if !userEditedSelection {
+                selected = Set(accounts.flatMap(\.calendars).map(\.id))
+            }
         }
     }
 
