@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 /// Shared, platform-independent decisions for the pixel menu. Durations are an iOS recipe,
 /// rather than a conversion of Compose's spring parameters.

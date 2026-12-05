@@ -79,14 +79,21 @@ private struct PixelButtonSurface: View {
     var body: some View {
         let u = self.u
         let colors = px
-        let fill = self.fill, hi = self.hi, shade = self.shade, down = self.down
+        // Pick the pressed / released colours here, outside the Canvas closure: choosing between
+        // captured `Color`s inside it crashed the Swift 6.2 optimizer (SIL ownership verifier) in
+        // Release builds.
+        let fill = self.fill, down = self.down
+        let panelHi = down ? shade : hi
+        let panelShade = down ? hi : shade
+        let panelY0: CGFloat = down ? u : 0
+        let shadow = colors.shadow, outline = colors.outline
         Canvas { ctx, size in
             let w = Int(floor(size.width / u))
             let h = Int(floor(size.height / u)) - 1
             let x0 = floor((size.width - CGFloat(w) * u) / 2)
-            if !down { ctx.drawPixelShadow(u: u, x0: x0, y0: u, w: w, h: h, color: colors.shadow) }
-            ctx.drawPixelPanel(u: u, x0: x0, y0: down ? u : 0, w: w, h: h, fill: fill,
-                               hi: down ? shade : hi, shade: down ? hi : shade, outline: colors.outline)
+            if !down { ctx.drawPixelShadow(u: u, x0: x0, y0: u, w: w, h: h, color: shadow) }
+            ctx.drawPixelPanel(u: u, x0: x0, y0: panelY0, w: w, h: h, fill: fill,
+                               hi: panelHi, shade: panelShade, outline: outline)
         }
         .allowsHitTesting(false)
     }

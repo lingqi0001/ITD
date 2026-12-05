@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 private var checks = 0
 private func expect(_ condition: @autoclosure () -> Bool, _ message: String) {
