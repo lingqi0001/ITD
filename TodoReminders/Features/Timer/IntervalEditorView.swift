@@ -179,6 +179,7 @@ struct IntervalEditorView: View {
                         onSave(seq)
                         dismiss()
                     }
+                        .appConfirmationButton()
                     .fontWeight(.semibold)
                     .disabled(!canSave)
                 }

@@ -128,6 +128,7 @@ struct SmartListDetailView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 if selecting {
                     Button("Done") { selecting = false; selectedIds.removeAll() }
+                        .appConfirmationButton()
                 } else {
                     Menu {
                         Button { selecting = true; selectedIds.removeAll() } label: { Label("Select Reminders", systemImage: "checkmark.circle") }

@@ -17,6 +17,21 @@ jobs:
           sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
           xcodebuild -version
 
+      - name: Test cloud service region policy
+        run: |
+          swiftc TodoReminders/Features/Data/CloudServiceAvailability.swift \
+            Tests/CloudServiceAvailability/main.swift \
+            -o "$RUNNER_TEMP/cloud-region-tests"
+          "$RUNNER_TEMP/cloud-region-tests"
+
+      - name: Test desktop widget contract
+        run: |
+          swiftc DesktopWidgetShared/DesktopWidgetContract.swift \
+            DesktopWidgetShared/DesktopWidgetStorage.swift \
+            Tests/DesktopWidgets/main.swift \
+            -o "$RUNNER_TEMP/desktop-widget-tests"
+          "$RUNNER_TEMP/desktop-widget-tests"
+
       - name: Build for iOS Simulator
         run: |
           set -o pipefail

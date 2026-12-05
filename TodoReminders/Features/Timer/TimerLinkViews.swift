@@ -115,7 +115,7 @@ private struct TimerLinkHeaderContent: View {
                 TimerLinkDetailView(link: link)
                     .navigationTitle("Logged Time").navigationBarTitleDisplayMode(.inline)
                     .menusPixelPage()
-                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { logLink = nil } }
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { logLink = nil }.appConfirmationButton() }
                     .pixelHidesGlass() }
             }
         }
@@ -712,6 +712,7 @@ struct TimerLinkPickerSheet: View {
                 if allowsMultiple {
                     ToolbarItem(placement: .confirmationAction) {
                         Button { onSelect?(selected); dismiss() } label: { Image(systemName: "checkmark") }
+                            .appConfirmationButton()
                             .accessibilityLabel("Done")
                     }
                     .pixelHidesGlass()

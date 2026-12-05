@@ -608,13 +608,13 @@ struct CalendarAgendaList: View {
             agendaListBody(sections)
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
-                .calendarPageBackground()
+                .calendarPageBackground(ignoresSafeArea: true)
         } else {
             // Android CalendarDayDisplay.List: plain list on grouped page background so countdowns stand out as rounded cards.
             agendaListBody(sections)
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
-                .background(Color(uiColor: .systemGroupedBackground))
+                .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
         }
     }
 
@@ -746,7 +746,7 @@ struct CalendarSearchView: View {
         .listStyle(.plain)
         .safeAreaPadding(.bottom, 72)
         .scrollContentBackground(.hidden)
-        .calendarPageBackground()
+        .calendarPageBackground(ignoresSafeArea: true)
         .navigationTitle("Search")
         .navigationBarTitleDisplayMode(.inline)
         // Android: the calendar's search is the bottom search bar; closing it leaves search.

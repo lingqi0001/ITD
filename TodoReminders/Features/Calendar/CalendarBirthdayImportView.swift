@@ -136,6 +136,7 @@ struct CalendarBirthdayImportView: View {
                         countdownStore.importContactBirthdays(candidates.filter { selectedIds.contains($0.id) })
                         dismiss()
                     }
+                        .appConfirmationButton()
                     .fontWeight(.semibold)
                     .disabled(selectedIds.isEmpty || loading)
                 }

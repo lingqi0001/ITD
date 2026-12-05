@@ -94,6 +94,7 @@ struct CountdownItemEditor: View {
                 .pixelHidesGlass()
                 ToolbarItem(placement: .confirmationAction) {
                     Button(original == nil ? "Add" : "Done") { save() }
+                        .appConfirmationButton()
                         .fontWeight(.semibold)
                         .disabled(!canSave)
                 }

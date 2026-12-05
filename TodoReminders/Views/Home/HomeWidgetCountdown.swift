@@ -51,9 +51,18 @@ private enum CountdownWidgetText {
     }
 
     /// Progress toward the target: from the previous repeat (or creation) to the next occurrence.
-    static func progress(_ item: CountdownItem, now: Date) -> Double {
+    static func progress(_ item: CountdownItem, now: Date, cache: HomeWidgetMemo? = nil) -> Double {
         if item.isEnded(now: now) { return 1 }
         guard let target = item.targetDate(now: now) else { return 0 }
+        let start = cache?.value("countdown.progress.\(item.id).\(target.timeIntervalSince1970)") {
+            progressStart(item, target: target)
+        } ?? progressStart(item, target: target)
+        let total = target.timeIntervalSince(start)
+        guard total > 0 else { return 0 }
+        return min(1, max(0, now.timeIntervalSince(start) / total))
+    }
+
+    private static func progressStart(_ item: CountdownItem, target: Date) -> Date {
         let day: TimeInterval = 86_400
         var start = item.reminder.createdAt
         if item.isRepeating {
@@ -67,9 +76,7 @@ private enum CountdownWidgetText {
             if let prev { start = max(start, prev) }
         }
         if start >= target { start = target.addingTimeInterval(-30 * day) }
-        let total = target.timeIntervalSince(start)
-        guard total > 0 else { return 0 }
-        return min(1, max(0, now.timeIntervalSince(start) / total))
+        return start
     }
 
     /// Shrinks the big number as it gets longer so it never overflows its slot (3+ digits get smaller).
@@ -514,18 +521,7 @@ struct CountdownListHomeWidget: View {
     @EnvironmentObject private var countdownStore: CountdownStore
 
     private var upcoming: [CountdownItem] {
-        let own = data.countdowns.filter { countdownStore.showHidden || !countdownStore.isHidden($0.id) }
-        let pinnedImported = data.imported.map(\.item).filter(\.pinned)
-        return (own + pinnedImported)
-            .compactMap { c -> (CountdownItem, Date)? in
-                guard !c.isEnded(now: now), let target = c.targetDate(now: now) else { return nil }
-                return (c, target)
-            }
-            .sorted { a, b in
-                if a.0.pinned != b.0.pinned { return a.0.pinned }
-                return a.1 < b.1
-            }
-            .map(\.0)
+        homeUpcomingCountdowns(data: data, store: countdownStore, now: now)
     }
 
     var body: some View {
@@ -713,6 +709,72 @@ enum CountdownHomeWidgetAdd {
             HomeWidgetBridge.requestAdd(HomeWidgetKind.countdown.id(itemId))
         }
     }
+}
+
+@MainActor
+private func homeUpcomingCountdowns(data: HomeWidgetData, store: CountdownStore, now: Date) -> [CountdownItem] {
+    let own = data.countdowns.filter { store.showHidden || !store.isHidden($0.id) }
+    let pinnedImported = data.imported.map(\.item).filter(\.pinned)
+    return (own + pinnedImported).compactMap { item -> (CountdownItem, Date)? in
+        guard !item.isEnded(now: now), let target = item.targetDate(now: now) else { return nil }
+        return (item, target)
+    }.sorted { a, b in
+        if a.0.pinned != b.0.pinned { return a.0.pinned }
+        return a.1 < b.1
+    }.map(\.0)
+}
+
+@MainActor
+func makeDesktopCountdownCards(data: HomeWidgetData, store: CountdownStore, dates: [Date], until: Date) -> [DesktopWidgetCard] {
+    guard let now = dates.first else { return [] }
+    let own = data.countdowns.filter { store.showHidden || !store.isHidden($0.id) }
+    var seen = Set<String>()
+    let items = (own + data.imported.map(\.item)).filter { seen.insert($0.id).inserted }
+    var cards = items.map { item -> DesktopWidgetCard in
+        var boundaries = dates
+        var cursor = now
+        var expires = until
+        // Use RepeatEngine through CountdownItem; do not derive repeats in the extension.
+        for index in 0..<512 {
+            guard let target = item.targetDate(now: cursor), target < until else { break }
+            let after = target.addingTimeInterval(0.01)
+            guard after > cursor else { break }
+            boundaries.append(after)
+            cursor = after
+            if index == 511 { expires = after }
+        }
+        let states = Array(Set(boundaries)).sorted().filter { $0 < expires }.map { date -> DesktopWidgetState in
+            let phrase = CountdownWidgetText.phrase(item, now: date)
+            return DesktopWidgetState(date: date, status: item.isEnded(now: date) ? "countdown.ended" : "countdown.active",
+                                      title: CountdownWidgetText.title(item), subtitle: item.descriptionText,
+                                      value: phrase.value, unit: phrase.unit,
+                                      progress: CountdownWidgetText.progress(item, now: date, cache: data.memo), end: item.displayDate(now: date),
+                                      dateText: CountdownFormat.rowDate(for: item, now: date), isRepeating: item.isRepeating)
+        }
+        var card = DesktopWidgetProjection.card(kind: .countdown, id: HomeWidgetKind.countdown.id(item.id),
+                                               title: CountdownWidgetText.title(item), symbol: item.icon,
+                                               argb: item.resolvedArgb,
+                                               coverPath: item.imagePath, states: states)
+        card.validUntil = expires
+        return card
+    }
+    let states = dates.map { date -> DesktopWidgetState in
+        let upcoming = homeUpcomingCountdowns(data: data, store: store, now: date)
+        return DesktopWidgetState(date: date, status: upcoming.isEmpty ? "empty" : "countdownList.ready",
+                                  title: String(localized: "Countdowns"), value: String(upcoming.count),
+                                  rows: upcoming.prefix(24).map { item in
+            let phrase = CountdownWidgetText.phrase(item, now: date, compact: true)
+            return DesktopWidgetRow(id: HomeWidgetKind.countdown.id(item.id), title: CountdownWidgetText.title(item),
+                                    symbol: item.icon, argb: item.resolvedArgb, end: item.targetDate(now: date),
+                                    value: phrase.value, unit: phrase.unit,
+                                    progress: CountdownWidgetText.progress(item, now: date, cache: data.memo),
+                                    dateText: CountdownFormat.rowDate(for: item, now: date), isPinned: item.pinned,
+                                    isRepeating: item.isRepeating)
+        })
+    }
+    cards.append(DesktopWidgetProjection.card(kind: .countdownList, title: String(localized: "Countdowns"),
+                                              symbol: "calendar.badge.clock", argb: CountdownPalette.orangeArgb, states: states))
+    return cards
 }
 
 /// Menu / toolbar button: "Add to Reminders Home".

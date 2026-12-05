@@ -75,14 +75,18 @@ extension AppleRemindersSync {
 
 struct AppleRemindersPage: View {
     @ObservedObject private var sync = AppleRemindersSync.shared
+    @State private var showScope = false
 
     var body: some View {
         Group {
             if sync.connected {
                 AppleRemindersDetailView()
             } else {
-                AppleRemindersIntroView()
+                AppleRemindersIntroView(showScope: $showScope)
             }
+        }
+        .navigationDestination(isPresented: $showScope) {
+            AppleRemindersScopeView(onDone: { showScope = false })
         }
         .onAppear { sync.refreshAccess() }
     }
@@ -92,8 +96,8 @@ struct AppleRemindersPage: View {
 
 private struct AppleRemindersIntroView: View {
     @ObservedObject private var sync = AppleRemindersSync.shared
+    @Binding var showScope: Bool
     @Environment(\.openURL) private var openURL
-    @State private var showScope = false
     @State private var requesting = false
 
     var body: some View {
@@ -146,7 +150,6 @@ private struct AppleRemindersIntroView: View {
         .menusPixelPage(title: "Apple Reminders")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
-        .navigationDestination(isPresented: $showScope) { AppleRemindersScopeView() }
     }
 
     private func connect() {
@@ -175,10 +178,12 @@ private struct AppleRemindersIntroView: View {
 // MARK: - First connection: choose lists and mode
 
 private struct AppleRemindersScopeView: View {
+    var onDone: () -> Void
     @ObservedObject private var sync = AppleRemindersSync.shared
+    @Environment(\.dismiss) private var dismiss
     @State private var selected: Set<String> = []
     @State private var mode: AppleRemindersSync.Mode = .twoWay
-    @State private var didLoad = false
+    @State private var userEditedSelection = false
 
     var body: some View {
         Form {
@@ -186,6 +191,7 @@ private struct AppleRemindersScopeView: View {
                 Section(account.title) {
                     ForEach(account.calendars) { calendar in
                         Button {
+                            userEditedSelection = true
                             if selected.contains(calendar.id) { selected.remove(calendar.id) } else { selected.insert(calendar.id) }
                         } label: {
                             HStack(spacing: 12) {
@@ -219,10 +225,15 @@ private struct AppleRemindersScopeView: View {
                 Button {
                     let all = Set(sync.accounts.flatMap(\.calendars).map(\.id))
                     sync.connect(mode: mode, hidden: all.subtracting(selected))
+                    onDone()
+                    dismiss()
                 } label: {
-                    Text("Done").font(.headline).frame(maxWidth: .infinity)
+                    Text("Done")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .contentShape(Rectangle())
                 }
-                .disabled(selected.isEmpty)
+                .tint(Color.primary)
             }
         }
         .navigationTitle("Choose What to Show")
@@ -230,10 +241,15 @@ private struct AppleRemindersScopeView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .onAppear {
-            guard !didLoad else { return }
-            didLoad = true
             sync.refreshAccess()
-            selected = Set(sync.accounts.flatMap(\.calendars).map(\.id))
+            if !userEditedSelection {
+                selected = Set(sync.accounts.flatMap(\.calendars).map(\.id))
+            }
+        }
+        .onChange(of: sync.accounts) { _, accounts in
+            if !userEditedSelection {
+                selected = Set(accounts.flatMap(\.calendars).map(\.id))
+            }
         }
     }
 
@@ -470,6 +486,7 @@ private struct AppleNewListSheet: View {
                         }
                         dismiss()
                     }
+                        .appConfirmationButton()
                     .fontWeight(.semibold)
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }

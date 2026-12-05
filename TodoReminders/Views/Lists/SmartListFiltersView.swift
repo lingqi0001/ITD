@@ -68,6 +68,7 @@ struct SmartListFiltersView: View {
                 .pixelHidesGlass()
                 ToolbarItem(placement: .confirmationAction) {
                     Button { onSave(draft); dismiss() } label: { Image(systemName: "checkmark") }
+                        .appConfirmationButton()
                         .accessibilityLabel("Done")
                 }
                 .pixelHidesGlass()

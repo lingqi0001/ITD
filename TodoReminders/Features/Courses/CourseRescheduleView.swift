@@ -65,6 +65,7 @@ struct CourseRescheduleView: View {
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button { save() } label: { Image(systemName: "checkmark") }
+                    .appConfirmationButton()
                     .accessibilityLabel(Text("Save"))
                     .disabled(event == nil)
             }

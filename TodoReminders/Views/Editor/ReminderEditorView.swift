@@ -142,6 +142,7 @@ struct ReminderEditorView: View {
                         Button(action: save) {
                             Image(systemName: "checkmark")
                         }
+                            .appConfirmationButton()
                         .disabled(!canSave)
                         .accessibilityLabel("Done")
                     }
@@ -791,6 +792,7 @@ struct ReminderScheduleSections: View {
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
                             Button { showCustomRepeat = false } label: { Image(systemName: "checkmark") }
+                                .appConfirmationButton()
                                 .accessibilityLabel("Done")
                         }
                         .pixelHidesGlass()

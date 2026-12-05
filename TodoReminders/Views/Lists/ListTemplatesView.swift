@@ -28,10 +28,19 @@ struct ListTemplatesView: View {
                     .navigationTitle("Templates")
                     .menusPixelPage(title: "Templates")
                     .navigationBarTitleDisplayMode(.inline)
+                    .environment(\.editMode, $editMode)
                     .toolbar {
                         ToolbarItem(placement: .topBarLeading) { Button("Done") { dismiss() } }
                         .pixelHidesGlass()
-                        ToolbarItem(placement: .topBarTrailing) { EditButton().disabled(store.templates.isEmpty) }
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Group {
+                                if editMode.isEditing {
+                                    EditButton().appConfirmationButton()
+                                } else {
+                                    EditButton()
+                                }
+                            }.disabled(store.templates.isEmpty)
+                        }
                         .pixelHidesGlass()
                     }
             }
@@ -240,6 +249,7 @@ private struct TemplateEditorView: View {
                 .pixelHidesGlass()
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { store.updateTemplate(draft); dismiss() }
+                        .appConfirmationButton()
                         .disabled(draft.snapshot.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 .pixelHidesGlass()
@@ -302,6 +312,7 @@ private struct TemplateReminderEditor: View {
                 .pixelHidesGlass()
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { reminder = draft; dismiss() }
+                        .appConfirmationButton()
                         .disabled(draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 .pixelHidesGlass()

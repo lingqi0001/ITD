@@ -607,6 +607,7 @@ extension Notification.Name {
 }
 
 private struct SidebarToggleModifier: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.appChrome) private var chrome
     let enabled: Bool
@@ -617,7 +618,7 @@ private struct SidebarToggleModifier: ViewModifier {
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
                         withAnimation(.snappy) { chrome?.sidebarExpanded.toggle() }
-                    } label: { Image(systemName: "sidebar.left") }
+                    } label: { Image(systemName: "sidebar.left").foregroundStyle(colorScheme == .dark ? Color.white : Color.black) }
                         .accessibilityLabel("Show Sidebar")
                 }
                 .pixelHidesGlass()

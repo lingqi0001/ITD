@@ -307,16 +307,25 @@ struct CalendarSkinText: View {
 /// Page colour of the calendar: the skin's track colour in Pixel, the system background otherwise.
 private struct CalendarPageBackground: ViewModifier {
     var pixelOnly: Bool
+    var ignoresSafeArea: Bool = false
     @Environment(\.isPixel) private var isPixel
     @PixelTheme private var px
 
     func body(content: Content) -> some View {
         if isPixel {
-            content.background(px.track)
+            if ignoresSafeArea {
+                content.background(px.track.ignoresSafeArea())
+            } else {
+                content.background(px.track)
+            }
         } else if pixelOnly {
             content
         } else {
-            content.background(Color(.systemBackground))
+            if ignoresSafeArea {
+                content.background(Color(.systemBackground).ignoresSafeArea())
+            } else {
+                content.background(Color(.systemBackground))
+            }
         }
     }
 }
@@ -375,10 +384,14 @@ private struct CalendarChipBackground: ViewModifier {
 
 extension View {
     /// System background, or the pixel track colour (Android pixel page background).
-    func calendarPageBackground() -> some View { modifier(CalendarPageBackground(pixelOnly: false)) }
+    func calendarPageBackground(ignoresSafeArea: Bool = false) -> some View {
+        modifier(CalendarPageBackground(pixelOnly: false, ignoresSafeArea: ignoresSafeArea))
+    }
 
     /// Pixel track colour only; no background in the other skins.
-    func calendarPixelBackground() -> some View { modifier(CalendarPageBackground(pixelOnly: true)) }
+    func calendarPixelBackground(ignoresSafeArea: Bool = false) -> some View {
+        modifier(CalendarPageBackground(pixelOnly: true, ignoresSafeArea: ignoresSafeArea))
+    }
 
     func calendarBlockBackground(color: Color, selected: Bool) -> some View {
         modifier(CalendarBlockBackground(color: color, selected: selected))

@@ -19,63 +19,39 @@ struct CountdownBadgeView: View {
 struct CountdownRemainingView: View {
     let phrase: CountdownPhrase
     var onPhoto: Bool = false
-    /// 0 = a normal row, 1 = the tallest row: the number grows smoothly in between.
-    var growth: CGFloat = 0
+    var valueSize: CGFloat = 22
+    var unitSize: CGFloat = 12
+
+    private var scaledValueSize: CGFloat {
+        let len = phrase.value.count
+        let factor: CGFloat = len <= 2 ? 1 : len == 3 ? 0.88 : len == 4 ? 0.76 : 0.65
+        return valueSize * factor
+    }
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 0) {
+        VStack(alignment: .trailing, spacing: 1) {
             Text(phrase.value)
-                .font(.system(size: 22 + 34 * growth, weight: .heavy))
+                .font(.system(size: scaledValueSize, weight: .heavy))
+                .monospacedDigit()
                 .foregroundStyle(onPhoto ? Color.white : Color.primary)
-                .shadow(color: onPhoto ? Color.black.opacity(0.45) : Color.clear, radius: 3, x: 0, y: 1)
+                .shadow(color: onPhoto ? Color.black.opacity(0.42) : Color.clear, radius: 6, x: 0, y: 2)
                 .lineLimit(1)
                 .fixedSize()
             if !phrase.unit.isEmpty {
                 Text(phrase.unit)
-                    .font(.system(size: 12 + 4 * growth, weight: .semibold))
-                    .foregroundStyle(onPhoto ? Color.white.opacity(0.9) : Color.secondary)
+                    .font(.system(size: unitSize, weight: .semibold))
+                    .foregroundStyle(onPhoto ? Color.white.opacity(0.92) : Color.secondary)
+                    .shadow(color: onPhoto ? Color.black.opacity(0.36) : Color.clear, radius: 4, x: 0, y: 1)
                     .lineLimit(1)
                     .fixedSize()
-                    .offset(y: -3 - 5 * growth)
             }
         }
     }
 }
 
-/// Places the details block and the number of a countdown row. At growth 0 both sit centred on one line;
-/// as the row grows the details glide to the top and the number to the bottom-right, so a resize never
-/// switches layouts (Android-style smooth card growth).
-private struct CountdownRowLayout: Layout {
-    var growth: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        CGSize(width: proposal.width ?? 320, height: proposal.height ?? 68)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard subviews.count == 2 else { return }
-        let number = subviews[1].sizeThatFits(.unspecified)
-        // The details take what the number leaves on the line; once the number drops to its own line
-        // (growth near 1) they may use the whole width.
-        let reserve = (number.width + 8) * (1 - growth)
-        let detailsWidth = max(0, bounds.width - reserve)
-        let details = subviews[0].sizeThatFits(ProposedViewSize(width: detailsWidth, height: nil))
-        func lerp(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * growth }
-        subviews[0].place(
-            at: CGPoint(x: bounds.minX, y: lerp(bounds.midY - details.height / 2, bounds.minY)),
-            anchor: .topLeading,
-            proposal: ProposedViewSize(width: detailsWidth, height: details.height)
-        )
-        subviews[1].place(
-            at: CGPoint(x: bounds.maxX, y: lerp(bounds.midY - number.height / 2, bounds.maxY - number.height)),
-            anchor: .topTrailing,
-            proposal: ProposedViewSize(number)
-        )
-    }
-}
-
 /// One countdown row: badge, title, optional description, date (+ repeat / bell marks), remaining value.
-/// Height is 68 pt, or 92 pt with a description (Android CountdownRow); edit mode can make it taller.
+/// Below `expandedThreshold` (160 pt) the text sits beside the badge in one compact row; at or above it
+/// the badge and number anchor to the top corners while the title, description and date expand full-width at the bottom.
 struct CountdownItemRow: View {
     let item: CountdownItem
     let now: Date
@@ -83,14 +59,28 @@ struct CountdownItemRow: View {
     var height: CGFloat? = nil
 
     static func height(for item: CountdownItem) -> CGFloat { item.hasDescription ? 92 : 68 }
+    /// Height at which the row switches from compact inline layout to full-width bottom-anchored typography.
+    static let expandedThreshold: CGFloat = 160
     /// Tallest a row can be made in edit mode.
     static let maxHeight: CGFloat = 300
 
-    /// 0 at the natural height, 1 at `maxHeight`: drives the title / number size and their positions.
-    private var growth: CGFloat {
+    private var effectiveHeight: CGFloat {
+        height ?? Self.height(for: item)
+    }
+
+    private var isExpanded: Bool {
+        effectiveHeight >= Self.expandedThreshold
+    }
+
+    private var compactGrow: CGFloat {
+        guard !isExpanded else { return 0 }
         let natural = Self.height(for: item)
-        guard let height, height > natural else { return 0 }
-        return min(1, (height - natural) / (Self.maxHeight - natural))
+        return min(1, max(0, (effectiveHeight - natural) / (Self.expandedThreshold - natural)))
+    }
+
+    private var extra: CGFloat {
+        guard isExpanded else { return 0 }
+        return min(1, max(0, (effectiveHeight - Self.expandedThreshold) / (Self.maxHeight - Self.expandedThreshold)))
     }
 
     @Environment(\.isPixel) private var isPixel
@@ -100,65 +90,127 @@ struct CountdownItemRow: View {
             PixelCountdownRowContent(item: item, now: now, onPhoto: CountdownCoverStore.url(for: item.imagePath) != nil)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .frame(height: height ?? Self.height(for: item))
+                .frame(height: effectiveHeight)
                 .accessibilityElement(children: .combine)
         } else {
             glassRow
+                .animation(.spring(response: 0.28, dampingFraction: 0.86), value: isExpanded)
         }
     }
 
+    @ViewBuilder
     private var glassRow: some View {
         let onPhoto = CountdownCoverStore.url(for: item.imagePath) != nil
-        let g = growth
-        return CountdownRowLayout(growth: g) {
-            HStack(alignment: g > 0 ? .top : .center, spacing: 0) {
+        let h = effectiveHeight
+        if isExpanded {
+            let ex = extra
+            let padY = 14 + 4 * ex
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .top) {
+                    CountdownBadgeView(color: item.badgeColor, systemName: item.icon)
+                    Spacer(minLength: 12)
+                    CountdownRemainingView(
+                        phrase: CountdownFormat.rowPhrase(for: item, now: now),
+                        onPhoto: onPhoto,
+                        valueSize: 34 + 10 * ex,
+                        unitSize: 13 + 1.5 * ex
+                    )
+                }
+                Spacer(minLength: 8)
+                expandedDetails(onPhoto: onPhoto, height: h, extra: ex)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, padY)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: h)
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .combine)
+        } else {
+            let cg = compactGrow
+            HStack(alignment: .center, spacing: 0) {
                 CountdownBadgeView(color: item.badgeColor, systemName: item.icon)
                     .padding(.trailing, 12)
-                details(onPhoto: onPhoto, growth: g)
+                compactDetails(onPhoto: onPhoto, grow: cg)
+                Spacer(minLength: 8)
+                CountdownRemainingView(
+                    phrase: CountdownFormat.rowPhrase(for: item, now: now),
+                    onPhoto: onPhoto,
+                    valueSize: 22 + 4 * cg,
+                    unitSize: 12 + 1 * cg
+                )
             }
-            CountdownRemainingView(phrase: CountdownFormat.rowPhrase(for: item, now: now), onPhoto: onPhoto, growth: g)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: h)
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .combine)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10 + 4 * g)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: height ?? Self.height(for: item))
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
     }
 
-    private func details(onPhoto: Bool, growth g: CGFloat) -> some View {
+    private func compactDetails(onPhoto: Bool, grow cg: CGFloat) -> some View {
         let titleColor = onPhoto ? Color.white : Color.primary
-        let subColor = onPhoto ? Color.white.opacity(0.82) : Color.secondary
-        return VStack(alignment: .leading, spacing: 1 + 3 * g) {
-            // Only the title grows with the row; description and date keep their size.
+        let subColor = onPhoto ? Color.white.opacity(0.88) : Color.secondary
+        return VStack(alignment: .leading, spacing: 3) {
             Text(item.title)
-                .font(.system(size: 17 + 11 * g, weight: g > 0.05 ? .semibold : .regular))
+                .font(.system(size: 17 + 2 * cg, weight: cg > 0.1 ? .semibold : .medium))
                 .foregroundStyle(titleColor)
-                .lineLimit(g > 0.5 ? 2 : 1)
+                .shadow(color: onPhoto ? Color.black.opacity(0.32) : Color.clear, radius: 4, x: 0, y: 1)
+                .lineLimit(cg > 0.4 ? 2 : 1)
             if item.hasDescription {
                 Text(item.descriptionText)
                     .font(.system(size: 13))
-                    .foregroundStyle(onPhoto ? Color.white.opacity(0.7) : Color.secondary.opacity(0.8))
+                    .foregroundStyle(onPhoto ? Color.white.opacity(0.8) : Color.secondary.opacity(0.85))
                     .lineLimit(1)
             }
-            HStack(spacing: 6) {
-                Text(CountdownFormat.rowDate(for: item, now: now))
-                    .font(.system(size: 14))
-                    .lineLimit(1)
-                if item.isRepeating {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 11, weight: .semibold))
-                }
-                if item.hasEarlyReminder {
-                    Image(systemName: "bell")
-                        .font(.system(size: 11, weight: .semibold))
-                }
-            }
-            .foregroundStyle(subColor)
+            metaRow(size: 13.5, weight: .medium, color: subColor, onPhoto: onPhoto)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         // Separators start under the title, like Android (row inset 16 + badge 32 + gap 12).
         .alignmentGuide(.listRowSeparatorLeading) { d in d[.leading] }
+    }
+
+    private func expandedDetails(onPhoto: Bool, height h: CGFloat, extra ex: CGFloat) -> some View {
+        let titleColor = onPhoto ? Color.white : Color.primary
+        let subColor = onPhoto ? Color.white.opacity(0.92) : Color.secondary.opacity(0.95)
+        let gap = round(4 + 2 * ex)
+        let descLines = h >= 220 ? 2 : 1
+        return VStack(alignment: .leading, spacing: gap) {
+            Text(item.title)
+                .font(.system(size: 24 + 6 * ex, weight: .bold))
+                .foregroundStyle(titleColor)
+                .shadow(color: onPhoto ? Color.black.opacity(0.36) : Color.clear, radius: 6, x: 0, y: 2)
+                .lineLimit(2)
+                .minimumScaleFactor(0.84)
+                .padding(.bottom, -1)
+            if item.hasDescription {
+                Text(item.descriptionText)
+                    .font(.system(size: 14 + 0.5 * ex))
+                    .foregroundStyle(onPhoto ? Color.white.opacity(0.86) : Color.secondary)
+                    .shadow(color: onPhoto ? Color.black.opacity(0.32) : Color.clear, radius: 4, x: 0, y: 1)
+                    .lineLimit(descLines)
+            }
+            metaRow(size: 14 + 0.5 * ex, weight: .semibold, color: subColor, onPhoto: onPhoto)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func metaRow(size: CGFloat, weight: Font.Weight, color: Color, onPhoto: Bool) -> some View {
+        HStack(spacing: 6) {
+            Text(CountdownFormat.rowDate(for: item, now: now))
+                .font(.system(size: size, weight: weight))
+                .lineLimit(1)
+            if item.isRepeating {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 11, weight: .semibold))
+            }
+            if item.hasEarlyReminder {
+                Image(systemName: "bell")
+                    .font(.system(size: 11, weight: .semibold))
+            }
+        }
+        .foregroundStyle(color)
+        .shadow(color: onPhoto ? Color.black.opacity(0.32) : Color.clear, radius: 4, x: 0, y: 1)
     }
 }
 

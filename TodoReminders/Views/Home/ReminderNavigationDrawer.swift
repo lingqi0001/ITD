@@ -44,7 +44,7 @@ struct ReminderNavigationDrawer: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button { showSmartSettings = true } label: { Image(systemName: "slider.horizontal.3") }.accessibilityLabel("Smart List Settings") }
                 .pixelHidesGlass()
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.appConfirmationButton() }
                 .pixelHidesGlass()
             }
             .sheet(isPresented: $showSmartSettings) { SmartListSettingsView().environmentObject(store) }

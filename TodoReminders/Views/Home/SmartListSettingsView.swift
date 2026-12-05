@@ -35,7 +35,15 @@ struct SmartListSettingsView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
                 .pixelHidesGlass()
-                ToolbarItem(placement: .confirmationAction) { EditButton() }
+                ToolbarItem(placement: .confirmationAction) {
+                    Group {
+                        if editMode.isEditing {
+                            EditButton().appConfirmationButton()
+                        } else {
+                            EditButton()
+                        }
+                    }
+                }
                 .pixelHidesGlass()
             }
         }

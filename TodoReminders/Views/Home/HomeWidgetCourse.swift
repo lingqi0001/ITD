@@ -268,6 +268,51 @@ struct CourseHomeWidget: View {
     }
 }
 
+extension CourseHomeWidget {
+    @MainActor
+    static func desktopCard(data: HomeWidgetData, dates: [Date]) -> DesktopWidgetCard {
+        var boundaries = dates
+        for date in dates {
+            boundaries += memoBlocks(CourseDay.epochDay(date), data).flatMap { [$0.startAt, $0.endAt] }
+        }
+        let lower = dates.first ?? Date()
+        let upper = dates.last ?? lower
+        let states = Array(Set(boundaries)).sorted().filter { $0 >= lower && $0 <= upper }.map { date -> DesktopWidgetState in
+            let day = CourseDay.epochDay(date)
+            let blocks = memoBlocks(day, data)
+            let current = state(book: data.courseBook, today: day, todayBlocks: blocks, now: date, data: data)
+            var result = DesktopWidgetState(date: date)
+            var shown = blocks
+            switch current {
+            case .empty: result.status = "empty"
+            case .inClass(let block, let minutes, let progress):
+                result.status = "course.inClass"; result.title = block.name
+                result.subtitle = block.room; result.value = String(minutes); result.progress = progress
+                result.start = block.startAt; result.end = block.endAt
+                result.background = DesktopWidgetProjection.background(argb: block.argb)
+            case .upcoming(let block, let minutes):
+                result.status = "course.upcoming"; result.title = block.name
+                result.subtitle = block.room; result.value = String(minutes)
+                result.start = block.startAt; result.end = block.endAt
+                result.background = DesktopWidgetProjection.background(argb: block.argb)
+            case .done(_, let next):
+                result.status = "course.done"; shown = next
+            case .noClass(_, let next, let breakName):
+                result.status = "course.noClass"; result.subtitle = breakName ?? ""; shown = next
+            }
+            result.rows = shown.map { block in
+                DesktopWidgetRow(id: block.id, title: block.name, subtitle: block.room, symbol: "book",
+                                 argb: block.argb, start: block.startAt, end: block.endAt,
+                                 value: block.periodStart > 0 ? String(block.periodStart) : "",
+                                 unit: block.periodEnd > 0 ? String(block.periodEnd) : "")
+            }
+            return result
+        }
+        return DesktopWidgetProjection.card(kind: .course, title: String(localized: "Course Table"), symbol: "book",
+                                            argb: defaultCourseArgb, states: states)
+    }
+}
+
 // MARK: - Building blocks
 
 private struct WText: View {

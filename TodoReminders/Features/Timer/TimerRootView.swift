@@ -1325,6 +1325,7 @@ struct TimerPresetEditor: View {
                     } label: {
                         Image(systemName: "checkmark")
                     }
+                        .appConfirmationButton()
                     .accessibilityLabel(Text("Save"))
                 }
                 .pixelHidesGlass()

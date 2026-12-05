@@ -114,12 +114,12 @@ struct CalendarRootView: View {
         NavigationStack(path: pathBinding) {
             VStack(spacing: 0) {
                 modePicker
+                    .zIndex(1)
                 content
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .clipped()
             }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .calendarPageBackground()
+                .calendarPageBackground(ignoresSafeArea: true)
                 .navigationTitle("")
                 .appUtilityNavigation()
                 .navigationBarTitleDisplayMode(.inline)
@@ -938,7 +938,7 @@ private struct CalendarDayItemsList: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .calendarPageBackground()
+        .calendarPageBackground(ignoresSafeArea: true)
         .calendarDeleteConfirmation($pendingDelete)
     }
 }

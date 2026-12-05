@@ -282,7 +282,7 @@ struct RecentlyDeletedView: View {
                 } label: {
                     Image(systemName: "checkmark")
                 }
-                .tint(Color(argb: 0xFF0A84FF))
+                    .appConfirmationButton()
                 .accessibilityLabel("Done")
             }
             .pixelHidesGlass()
@@ -694,7 +694,7 @@ struct RecentlyDeletedView: View {
                     } label: {
                         Image(systemName: "checkmark")
                     }
-                    .tint(Color(argb: 0xFF0A84FF))
+                        .appConfirmationButton()
                     .disabled(moveTargetListId.isEmpty)
                     .accessibilityLabel("Done")
                 }

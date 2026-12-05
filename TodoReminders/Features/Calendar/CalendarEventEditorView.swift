@@ -282,6 +282,7 @@ struct CalendarEventEditorView: View {
                         Button(action: save) {
                             Image(systemName: "checkmark")
                         }
+                            .appConfirmationButton()
                         .disabled(!draft.canSave || importingImages)
                         .accessibilityLabel(isNew ? Text("Add") : Text("Done"))
                     }

@@ -348,31 +348,38 @@ enum HomeHaptics {
     static func lift() { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
 }
 
-/// Toolbar Done ✓: white checkmark on a solid blue circle (Android's filled blue Done). Prominent glass on
-/// iOS 26, a prominent bordered circle before.
+/// Shared toolbar confirmation: white symbols/text on the fixed blue prominent glass surface.
 struct HomeDoneButtonStyle: ViewModifier {
     static let blue = Color(argb: 0xFF0A84FF)
-    @Environment(\.isPixel) private var isPixel
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if isPixel {
-            content.buttonStyle(PixelButtonStyle(tone: .accent))
-        } else {
-            glass(content)
-        }
-    }
-
-    @ViewBuilder
-    private func glass(_ content: Content) -> some View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            content.buttonStyle(.glassProminent).tint(Self.blue)
+            content
+                .foregroundStyle(.white)
+                .buttonStyle(.glassProminent)
+                .buttonBorderShape(.capsule)
+                .tint(Self.blue)
         } else {
-            content.buttonStyle(.borderedProminent).buttonBorderShape(.circle).tint(Self.blue)
+            fallback(content)
         }
         #else
-        content.buttonStyle(.borderedProminent).buttonBorderShape(.circle).tint(Self.blue)
+        fallback(content)
         #endif
+    }
+
+    private func fallback(_ content: Content) -> some View {
+        content
+            .foregroundStyle(.white)
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            .tint(Self.blue)
+    }
+}
+
+extension View {
+    func appConfirmationButton() -> some View {
+        modifier(HomeDoneButtonStyle())
     }
 }

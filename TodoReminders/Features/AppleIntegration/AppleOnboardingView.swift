@@ -34,6 +34,8 @@ struct AppleOnboardingView: View {
 
     @ObservedObject private var reminders = AppleRemindersSync.shared
     @ObservedObject private var calendar = AppleCalendarSync.shared
+    @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
     @State private var path: [Step] = []
     @State private var wantsReminders = true
     @State private var wantsCalendar = true
@@ -56,6 +58,12 @@ struct AppleOnboardingView: View {
                 }
         }
         .tint(Color.primary)
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { reconcileAccessOnReturn() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            reconcileAccessOnReturn()
+        }
     }
 
     // MARK: 1. Connect?
@@ -108,10 +116,10 @@ struct AppleOnboardingView: View {
     // MARK: 2. What comes over
 
     private var contents: some View {
-        page(title: "What Can Sync", subtitle: nil) {
+        page(title: "What Will Be Synced", subtitle: nil) {
             group("Syncs Both Ways", symbol: "checkmark", items: syncItems)
             group("View Only", symbol: "eye", items: viewOnlyItems)
-            group("Apple-Only, Not Imported", symbol: "xmark", items: notImportedItems)
+            group("Apple-only functions will not be imported", symbol: "xmark", items: notImportedItems)
             note("You can add sections, subtasks, tags and more to Apple items in Chrono. They are kept in Chrono only and do not appear in Apple's apps.")
         } buttons: {
             ChronoPrimaryButton("Got It") { path.append(.mode) }
@@ -232,8 +240,19 @@ struct AppleOnboardingView: View {
 
     // MARK: 4. Done
 
+    private var remindersConnected: Bool {
+        wantsReminders && (remindersGranted || reminders.access == .full)
+    }
+
+    private var calendarConnected: Bool {
+        wantsCalendar && (calendarGranted || calendar.access == .full)
+    }
+
     private var done: some View {
-        let anyConnected = remindersGranted || calendarGranted
+        let remindersOK = remindersConnected
+        let calendarOK = calendarConnected
+        let anyConnected = remindersOK || calendarOK
+        let needsReconnect = (wantsReminders && !remindersOK) || (wantsCalendar && !calendarOK)
         return page(title: anyConnected ? "Connected" : "Not Connected", subtitle: nil, header: {
             Image(systemName: anyConnected ? "checkmark" : "xmark")
                 .font(.system(size: 30, weight: .bold))
@@ -244,32 +263,93 @@ struct AppleOnboardingView: View {
         }) {
             if anyConnected {
                 card {
-                    if remindersGranted {
+                    if remindersOK {
                         resultRow(symbol: "checklist",
                                   text: String(localized: "Reminders: \(reminderListCount) lists, \(reminders.mirroredItemCount) items"))
                     }
-                    if remindersGranted && calendarGranted { Divider().padding(.leading, 34) }
-                    if calendarGranted {
+                    if remindersOK && calendarOK { Divider().padding(.leading, 34) }
+                    if calendarOK {
                         resultRow(symbol: "calendar", text: String(localized: "Calendar: \(calendarCount) calendars"))
                     }
                 }
                 VStack(alignment: .leading, spacing: 8) {
-                    if remindersGranted { hint("Lists from iCloud appear on Home below My Lists") }
-                    if calendarGranted { hint("Apple Calendar events appear on the Calendar page") }
+                    if remindersOK { hint("Lists from iCloud appear on Home below My Lists") }
+                    if calendarOK { hint("Apple Calendar events appear on the Calendar page") }
                     hint("Items deleted on the Apple side are struck through, and you decide what to do with them")
                 }
                 .padding(.horizontal, 4)
             }
-            if wantsReminders && !remindersGranted {
+            if wantsReminders && !remindersOK {
                 note("Reminders not allowed · You can turn it on later in Settings")
             }
-            if wantsCalendar && !calendarGranted {
+            if wantsCalendar && !calendarOK {
                 note("Calendar not allowed · You can turn it on later in Settings")
             }
         } buttons: {
-            ChronoPrimaryButton("Get Started") { onFinish() }
+            if needsReconnect {
+                ChronoPrimaryButton("Reconnect", busy: connecting) { reconnect() }
+                    .disabled(connecting)
+                ChronoSecondaryButton("Skip") { onFinish() }
+            } else {
+                ChronoPrimaryButton("Get Started") { onFinish() }
+            }
         }
         .navigationBarBackButtonHidden()
+        .onAppear { reconcileAccessOnReturn() }
+    }
+
+    private func reconnect() {
+        let needRemindersPrompt = wantsReminders && reminders.access == .notDetermined
+        let needCalendarPrompt = wantsCalendar && calendar.access == .notDetermined
+        if needRemindersPrompt || needCalendarPrompt {
+            connecting = true
+            Task {
+                if needRemindersPrompt {
+                    let ok = await reminders.requestAccess()
+                    remindersGranted = ok
+                    if ok {
+                        reminders.connect(mode: mode, hidden: [])
+                        await reminders.syncNow()
+                    }
+                }
+                if needCalendarPrompt {
+                    let ok = await calendar.requestAccess()
+                    calendarGranted = ok
+                    if ok {
+                        calendar.connect(mode: mode, hidden: [])
+                        await calendar.syncNow()
+                    }
+                }
+                connecting = false
+            }
+            return
+        }
+        if let url = URL(string: UIApplication.openSettingsURLString) {
+            openURL(url)
+        }
+    }
+
+    private func reconcileAccessOnReturn() {
+        guard path.last == .done else { return }
+        reminders.refreshAccess()
+        calendar.refreshAccess()
+        remindersGranted = reminders.access == .full
+        calendarGranted = calendar.access == .full
+        let needReminders = wantsReminders && reminders.access == .full && !reminders.connected
+        let needCalendar = wantsCalendar && calendar.access == .full && !calendar.connected
+        guard needReminders || needCalendar else { return }
+        connecting = true
+        Task {
+            if needReminders {
+                reminders.connect(mode: mode, hidden: [])
+                await reminders.syncNow()
+            }
+            if needCalendar {
+                calendar.connect(mode: mode, hidden: [])
+                await calendar.syncNow()
+            }
+            connecting = false
+        }
     }
 
     private var reminderListCount: Int {
@@ -336,10 +416,9 @@ struct AppleOnboardingView: View {
             VStack(spacing: 10) { buttons() }
                 .padding(.horizontal, 24)
                 .padding(.top, 10)
-                .padding(.bottom, 8)
+                .padding(.bottom, 4)
                 .frame(maxWidth: 560)
                 .frame(maxWidth: .infinity)
-                .background(Color(uiColor: .systemGroupedBackground).opacity(0.94))
         }
         .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
     }

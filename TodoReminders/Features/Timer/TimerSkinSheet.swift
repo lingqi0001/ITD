@@ -70,6 +70,7 @@ struct TimerSkinSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
+                        .appConfirmationButton()
                 }
                 .pixelHidesGlass()
             }

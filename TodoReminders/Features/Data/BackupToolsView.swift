@@ -56,7 +56,7 @@ struct BackupToolsView: View {
             .navigationTitle("Backup & Restore")
             .menusPixelPage(title: "Backup & Restore")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.appConfirmationButton() }
             .pixelHidesGlass() }
             .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json]) { result in
                 switch result {

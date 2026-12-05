@@ -551,6 +551,7 @@ struct ReminderDateTimeSheet: View {
                         onSave(updated)
                         dismiss()
                     }
+                        .appConfirmationButton()
                 }
                 .pixelHidesGlass()
             }

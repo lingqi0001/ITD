@@ -1301,7 +1301,7 @@ struct HomeView: View {
         // The sidebar toggle lives on the detail/content toolbar; the sidebar itself has no leading button.
         if showsSidebarButton {
             ToolbarItem(placement: .topBarLeading) {
-                Button { sheet = HomeSheet.navigation } label: { Image(systemName: "sidebar.left") }
+                Button { sheet = HomeSheet.navigation } label: { Image(systemName: "sidebar.left").foregroundStyle(colorScheme == .dark ? Color.white : Color.black) }
                     .accessibilityLabel(Text("Show Sidebar"))
             }
             .pixelHidesGlass()
@@ -1321,9 +1321,6 @@ struct HomeView: View {
     }
 
     // Split out so each builder type-checks quickly.
-    /// Android: the ✓ on the blue Done surface is white in light mode, black in dark mode.
-    private var doneCheckColor: Color { colorScheme == .dark ? .black : .white }
-
     @ToolbarContentBuilder
     private var adjustToolbar: some ToolbarContent {
         // Home card adjust mode: Cancel (asks before discarding) and Done, like Android.
@@ -1337,7 +1334,7 @@ struct HomeView: View {
         }
         .pixelHidesGlass()
         ToolbarItem(placement: .confirmationAction) {
-            Button { commitAdjust() } label: { Image(systemName: "checkmark").foregroundStyle(doneCheckColor) }
+            Button { commitAdjust() } label: { Image(systemName: "checkmark") }
                 .modifier(HomeDoneButtonStyle())
                 .accessibilityLabel("Done")
         }
@@ -1358,7 +1355,7 @@ struct HomeView: View {
         .pixelHidesGlass()
         ToolbarItem(placement: .confirmationAction) {
             Button { withAnimation { isEditingLists = false } } label: {
-                Image(systemName: "checkmark").foregroundStyle(doneCheckColor)
+                Image(systemName: "checkmark")
             }
             .modifier(HomeDoneButtonStyle())
             .accessibilityLabel("Done")

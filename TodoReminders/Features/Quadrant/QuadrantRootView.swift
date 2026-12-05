@@ -376,7 +376,7 @@ private struct QuadrantDetailView: View {
 
     @ToolbarContentBuilder private func toolbarContent(_ rows: [QuadrantItem]) -> some ToolbarContent {
         if editMode.isEditing {
-            ToolbarItem(placement: .topBarTrailing) { Button("Done") { editMode = .inactive; selection = [] }.fontWeight(.semibold) }
+            ToolbarItem(placement: .topBarTrailing) { Button("Done") { editMode = .inactive; selection = [] }.appConfirmationButton().fontWeight(.semibold) }
             .pixelHidesGlass()
             ToolbarItemGroup(placement: .bottomBar) {
                 Menu {
@@ -715,7 +715,7 @@ private struct QuadrantScheduleSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 .pixelHidesGlass()
-                ToolbarItem(placement: .confirmationAction) { Button("Set") { onSet(date); dismiss() }.fontWeight(.semibold) }
+                ToolbarItem(placement: .confirmationAction) { Button("Set") { onSet(date); dismiss() }.appConfirmationButton().fontWeight(.semibold) }
                 .pixelHidesGlass()
             }
         }

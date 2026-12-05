@@ -127,6 +127,7 @@ struct ListEditorView: View {
                 .pixelHidesGlass()
                 ToolbarItem(placement: .confirmationAction) {
                     Button { save() } label: { Image(systemName: "checkmark") }
+                        .appConfirmationButton()
                         .disabled(tab != .newList || trimmedName.isEmpty)
                         .accessibilityLabel("Done")
                 }

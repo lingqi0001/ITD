@@ -160,6 +160,7 @@ struct ListDetailView: View {
         ToolbarItem(placement: .topBarTrailing) {
             if selecting {
                 Button("Done") { selecting = false; selectedIds.removeAll() }
+                    .appConfirmationButton()
             } else {
                 optionsMenu(list)
                     .tint(.primary)

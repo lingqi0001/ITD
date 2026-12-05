@@ -94,6 +94,7 @@ struct ReminderQuickActionBar: View {
                                 apply { $0.tags = tags }
                                 showTags = false
                             } label: { Image(systemName: "checkmark") }
+                                .appConfirmationButton()
                                 .accessibilityLabel("Done")
                         }
                         .pixelHidesGlass()

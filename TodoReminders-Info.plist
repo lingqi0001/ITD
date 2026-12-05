@@ -19,5 +19,18 @@
 	<array>
 		<string>_chronosync._tcp</string>
 	</array>
+	<key>TodoWidgetAppGroup</key>
+	<string>$(TODO_WIDGET_APP_GROUP)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.todo.app.desktop</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>todo-widget</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

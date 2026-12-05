@@ -52,7 +52,8 @@ struct CalendarManagerSheet: View {
                 }
                 .pixelHidesGlass()
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }.fontWeight(.semibold)
+                    Button("Done") { dismiss() }
+                        .appConfirmationButton().fontWeight(.semibold)
                 }
                 .pixelHidesGlass()
                 ToolbarItem(placement: .bottomBar) {
@@ -332,6 +333,7 @@ struct CalendarNewView: View {
                         calendarStore.addCalendar(name: name, colorArgb: colorArgb, eventAlerts: eventAlerts)
                         dismiss()
                     }
+                        .appConfirmationButton()
                     .fontWeight(.semibold)
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
@@ -405,6 +407,7 @@ struct CalendarSubscriptionView: View {
                         ProgressView()
                     } else {
                         Button("Subscribe") { Task { await subscribe() } }
+                            .appConfirmationButton()
                             .fontWeight(.semibold)
                             .disabled(url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
@@ -539,6 +542,7 @@ struct CalendarHolidayPreview: View {
                     )
                     onAdded()
                 }
+                    .appConfirmationButton()
                 .fontWeight(.semibold)
             }
             .pixelHidesGlass()

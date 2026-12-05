@@ -1363,10 +1363,10 @@
 "Including subscribed, holiday and birthday calendars" = "包括订阅、节假日和生日日历";
 "Your data stays on this iPhone and is not uploaded. You can change or disconnect this anytime in Settings → Apple Integration." = "数据只保存在这台 iPhone 上，不会自动上传。之后随时可以在「设置 → Apple 集成」里修改或断开。";
 "Not Now" = "以后再说";
-"What Can Sync" = "哪些内容能同步";
+"What Will Be Synced" = "将同步哪些内容";
 "Syncs Both Ways" = "可以同步，两边改都会更新";
 "View Only" = "只能查看";
-"Apple-Only, Not Imported" = "Apple 特有，无法导入";
+"Apple-only functions will not be imported" = "Apple 特有功能不会被导入";
 "You can add sections, subtasks, tags and more to Apple items in Chrono. They are kept in Chrono only and do not appear in Apple's apps." = "你可以在晨序清单里给 Apple 事项另外加分区、子任务、标签等，但这些只保存在晨序清单，Apple 那边看不到。";
 "Got It" = "我知道了";
 "Title, notes and URL" = "标题、备注、链接";
@@ -1397,6 +1397,7 @@
 "Reminders not allowed · You can turn it on later in Settings" = "提醒事项未获授权 · 可稍后在设置中开启";
 "Calendar not allowed · You can turn it on later in Settings" = "日历未获授权 · 可稍后在设置中开启";
 "Get Started" = "开始使用";
+"Reconnect" = "重新连接";
 "Read only. Tags, subtasks and other Chrono details can still be edited." = "只读 · 这个列表只能查看，标签、子任务等晨序清单内容仍可编辑";
 "%lld min before" = "提前 %lld 分钟";
 "Timer Logs" = "计时记录";
@@ -1408,3 +1409,11 @@
 "Events in “%@” can only be viewed in Chrono." = "「%@」里的日程在晨序清单中只能查看。";
 "Apple Calendar is connected read only. Change this in Settings → Apple Integration." = "Apple 日历以只读方式连接。可在「设置 → Apple 集成」中修改。";
 "Delete This and Future Events" = "删除此日程及以后";
+
+"Service Availability" = "服务可用性";
+"Cloud services are available." = "云服务当前可用。";
+"Region Policy Version" = "地区判断版本";
+"Storefront Country" = "商店地区代码";
+"Storefront ID" = "商店编号";
+"Checked At" = "检查时间";
+"Check Again" = "重新检查";

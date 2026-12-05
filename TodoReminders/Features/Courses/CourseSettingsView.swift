@@ -299,6 +299,7 @@ struct CourseAddHolidayView: View {
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button { save() } label: { Image(systemName: "checkmark") }
+                    .appConfirmationButton()
                     .accessibilityLabel(Text("Save"))
                     .disabled(term == nil || (fromCalendar && chosen.isEmpty))
             }
@@ -456,6 +457,7 @@ struct CourseIcsImportView: View {
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button { save() } label: { Image(systemName: "checkmark") }
+                    .appConfirmationButton()
                     .accessibilityLabel(Text("Import"))
                     .disabled(chosen.isEmpty)
             }

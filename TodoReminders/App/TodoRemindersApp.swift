@@ -10,6 +10,7 @@ struct TodoRemindersApp: App {
     @StateObject private var courseStore: CourseStore
     @StateObject private var backupService: TodoBackupService
     @StateObject private var cloudSync: CloudSyncService
+    @StateObject private var desktopWidgets: DesktopWidgetPublisher
     @StateObject private var sharing = SharingService()
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var notificationScheduler = NotificationScheduler.shared
@@ -39,6 +40,8 @@ struct TodoRemindersApp: App {
         _courseStore = StateObject(wrappedValue: courses)
         _backupService = StateObject(wrappedValue: backup)
         _cloudSync = StateObject(wrappedValue: CloudSyncService(backup: backup))
+        _desktopWidgets = StateObject(wrappedValue: DesktopWidgetPublisher(reminders: reminders, countdowns: countdowns,
+                                                                         calendar: calendars, courses: courses, timer: timer))
     }
 
     var body: some Scene {
@@ -56,6 +59,7 @@ struct TodoRemindersApp: App {
                 .environment(\.countdownStoreRef, countdownStore)
                 .pixelSkinRoot(skinController)
                 .task { await NotificationScheduler.shared.requestAuthorization() }
+                .task { desktopWidgets.refreshNow() }
                 // Android CloudSyncManager: local edits schedule a debounced upload.
                 .onReceive(store.$revision.dropFirst()) { _ in cloudSync.localChanged() }
                 .onReceive(courseStore.$book.dropFirst()) { _ in cloudSync.localChanged() }
@@ -68,6 +72,7 @@ struct TodoRemindersApp: App {
                 .onReceive(timerStore.$sequences.dropFirst()) { _ in cloudSync.localChanged() }
                 .onReceive(timerStore.logs.$entries.dropFirst()) { _ in cloudSync.localChanged() }
                 .onChange(of: scenePhase) { _, phase in
+                    if phase == .active || phase == .background { desktopWidgets.refreshNow() }
                     switch phase {
                     case .active:
                         cloudSync.appBecameActive()
@@ -389,6 +394,7 @@ struct RootTabView: View {
         .sheet(item: $courseRoute) { route in
             CourseNavigator(initial: route, inSheet: true)
         }
+        .modifier(DesktopWidgetNavigationModifier(chrome: chrome, visibleTabs: tabs))
     }
 
     private func tabPage(_ tab: AppTab) -> some View {

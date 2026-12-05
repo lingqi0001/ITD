@@ -90,6 +90,36 @@ private enum AgendaBuilder {
 
 // MARK: - Text
 
+@MainActor
+func makeDesktopAgendaCard(data: HomeWidgetData, dates: [Date]) -> DesktopWidgetCard {
+    let cal = Calendar.current
+    var boundaries = dates
+    for date in dates {
+        let day = cal.startOfDay(for: date)
+        let items = data.memo.value("desktop.agenda.\(day.timeIntervalSince1970)") { AgendaBuilder.items(on: day, data: data, cal: cal) }
+        boundaries += items.flatMap { [$0.start, $0.end] }
+    }
+    let lower = dates.first ?? Date()
+    let upper = dates.last ?? lower
+    let states = Array(Set(boundaries)).sorted().filter { $0 >= lower && $0 <= upper }.map { date -> DesktopWidgetState in
+        let day = cal.startOfDay(for: date)
+        let items = data.memo.value("desktop.agenda.\(day.timeIntervalSince1970)") { AgendaBuilder.items(on: day, data: data, cal: cal) }
+        let next = AgendaBuilder.next(items, now: date)
+        return DesktopWidgetState(date: date, status: items.isEmpty ? "empty" : "agenda.ready",
+                                  title: next.map(AgendaText.title) ?? String(localized: "Today's Agenda"),
+                                  value: String(items.filter { !$0.isOver(date) }.count),
+                                  start: next?.start, end: next?.end,
+                                  rows: items.prefix(80).map { item in
+            DesktopWidgetRow(id: item.id, title: AgendaText.title(item),
+                             subtitle: AgendaText.timeLabel(item, now: date, locale: .current),
+                             symbol: item.isReminder ? "checklist" : "calendar", argb: TimerPalettes.argb(of: item.color),
+                             start: item.start, end: item.end, allDay: item.allDay)
+        })
+    }
+    return DesktopWidgetProjection.card(kind: .agenda, title: String(localized: "Today's Agenda"), symbol: "calendar",
+                                        argb: agendaRedArgb, states: states)
+}
+
 private enum AgendaText {
     static func weekday(_ date: Date, full: Bool, locale: Locale) -> String {
         date.formatted(.dateTime.weekday(full ? .wide : .abbreviated).locale(locale)).uppercased(with: locale)
