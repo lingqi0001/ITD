@@ -5,6 +5,10 @@
 "Timer Shortcut" = "计时器快捷方式";
 "Interval Timer" = "间歇计时器";
 "Item" = "内容";
+"Show Photo" = "显示图片";
+"Show Upcoming Classes" = "显示后续课程";
+"Until class ends" = "距离下课";
+"Until class starts" = "距离上课";
 "days" = "天";
 "Vacation" = "假期";
 "Birthday" = "生日";
@@ -35,7 +39,6 @@
 "Work" = "运动";
 "Rest" = "休息";
 "3 rounds" = "3 组";
-"Tap to start" = "轻点开始";
 "Running" = "计时中";
 "Paused" = "已暂停";
 "Done" = "已完成";

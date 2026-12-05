@@ -5,7 +5,18 @@ import WidgetKit
 struct CourseDesktopIntent: DesktopSelectionIntent {
     static var title: LocalizedStringResource = "Course Table"
     static var desktopKind: DesktopWidgetKind { .course }
+    @Parameter(title: "Show Upcoming Classes", default: false) var showUpcoming: Bool
     var selectedCardID: String? { nil }
+    var showsUpcoming: Bool { showUpcoming }
+
+    /// The switch only changes the small size, so only that size offers it.
+    static var parameterSummary: some ParameterSummary {
+        When(widgetFamily: .equalTo, .systemSmall) {
+            Summary { \.$showUpcoming }
+        } otherwise: {
+            Summary()
+        }
+    }
 }
 
 struct CourseDesktopWidget: Widget {
@@ -22,7 +33,7 @@ struct CourseDesktopWidget: Widget {
 }
 
 /// Mirrors the in-app course card (HomeWidgetCourse.swift):
-///   small  = the in-app 2×2: focus card (current / next class, or the off-day summary) + remaining rows
+///   small  = one large countdown to the end of class (or to the next class); later classes are opt-in
 ///   medium = the in-app 4×2: date header with status, progress, today's rows | current / next class.
 ///            Off days list the next class day's blocks (the export carries no today list for them).
 ///   large  = header, a larger focus card with a live countdown, then the rest of the day's rows.
@@ -60,11 +71,54 @@ struct CourseDesktopContent: View {
 
     // MARK: Families
 
+    @ViewBuilder
     private func small(_ model: CourseDesktopModel, scale: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            focusCard(model, scale: scale)
-            restList(model, rowHeight: 18 * scale, detailed: false, scale: scale)
+        if entry.showsUpcoming {
+            VStack(alignment: .leading, spacing: 6) {
+                smallCountdown(model, size: 30 * scale, scale: scale)
+                if model.isLive {
+                    restList(model, rowHeight: 18 * scale, detailed: false, scale: scale)
+                } else if !model.rows.isEmpty {
+                    // With nothing to list, the status above already says it all.
+                    offDayList(model, rowHeight: 18 * scale, detailed: false, scale: scale)
+                }
+            }
+            .frame(maxHeight: .infinity, alignment: .topLeading)
+        } else {
+            smallCountdown(model, size: 42 * scale, scale: scale)
+                .frame(maxHeight: .infinity, alignment: .leading)
         }
+    }
+
+    /// "Until class ends" over a seconds countdown that ticks by itself; off days show only their status.
+    private func smallCountdown(_ model: CourseDesktopModel, size: CGFloat, scale: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if model.isLive, let focus = model.focus {
+                let inClass = model.phase == .inClass
+                let target = inClass ? focus.end : focus.start
+                Text(inClass ? "Until class ends" : "Until class starts")
+                    .font(.system(size: 13 * scale, weight: .semibold))
+                    .foregroundStyle(ink.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                (model.countdown(to: target, from: inClass ? focus.start : nil)
+                    ?? Text(verbatim: CourseDesktopText.time(target)))
+                    .font(.system(size: size, weight: .bold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .widgetAccentable()
+            } else {
+                Text(verbatim: model.offTitle)
+                    .font(.system(size: 16 * scale, weight: .semibold))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.75)
+                    .widgetAccentable()
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func medium(_ model: CourseDesktopModel, size: CGSize, scale: CGFloat) -> some View {
@@ -139,50 +193,6 @@ struct CourseDesktopContent: View {
         }
     }
 
-    /// The in-app 2×2 focus card.
-    private func focusCard(_ model: CourseDesktopModel, scale: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            switch model.phase {
-            case .inClass, .upcoming:
-                if let focus = model.focus {
-                    let label = model.phase == .inClass ? String(localized: "In class") : String(localized: "Up next")
-                    caption("\(label) · \(CourseDesktopText.period(focus))", scale: scale)
-                    courseName(focus.title, size: 16 * scale, lines: 1)
-                    detail(focus.subtitle.isEmpty ? CourseDesktopText.range(focus) : focus.subtitle, scale: scale)
-                    liveStatus(model, focus: focus)
-                        .font(.system(size: 12 * scale, weight: .semibold))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                    if model.phase == .inClass {
-                        CourseDesktopProgress(value: model.progress(focus), height: 3)
-                            .padding(.top, 4)
-                    }
-                }
-            default:
-                caption(model.offTitle, scale: scale)
-                if let first = model.rows.first {
-                    courseName(first.title, size: 16 * scale, lines: 1)
-                    detail(first.subtitle.isEmpty ? CourseDesktopText.period(first) : first.subtitle, scale: scale)
-                    Text(verbatim: "\(CourseDesktopText.day(first.start, now: model.now)) \(CourseDesktopText.starts(first))")
-                        .font(.system(size: 12 * scale, weight: .semibold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                } else {
-                    Text("No upcoming classes")
-                        .font(.system(size: 15 * scale, weight: .semibold))
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.8)
-                        .widgetAccentable()
-                }
-            }
-        }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 7)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(ink.primary.opacity(0.10)))
-    }
-
     /// Right column of the medium widget: the current / next class with a large live time.
     private func mediumFocus(_ model: CourseDesktopModel, scale: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 1) {
@@ -245,10 +255,7 @@ struct CourseDesktopContent: View {
                 }
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, compact ? 8 : 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(ink.primary.opacity(0.10)))
     }
 
     /// Today's classes after the focus class (small / large), with an in-app style empty line.
@@ -358,20 +365,6 @@ struct CourseDesktopContent: View {
             .foregroundStyle(ink.secondary)
             .lineLimit(1)
             .minimumScaleFactor(0.75)
-    }
-
-    /// "12:34 left · Ends 10:45" / "Starts 10:00 · in 12:34" (in-app 2×2 status line), ticking live.
-    private func liveStatus(_ model: CourseDesktopModel, focus: DesktopWidgetRow) -> Text {
-        if model.phase == .inClass {
-            if let timer = model.countdown(to: focus.end, from: focus.start) {
-                return Text("\(timer) left") + Text(verbatim: " · " + CourseDesktopText.ends(focus))
-            }
-            return Text(verbatim: CourseDesktopText.ends(focus))
-        }
-        if model.startsWithinHour(focus), let timer = model.countdown(to: focus.start, from: nil) {
-            return Text(verbatim: CourseDesktopText.starts(focus) + " · ") + Text("in \(timer)")
-        }
-        return Text(verbatim: CourseDesktopText.starts(focus))
     }
 
     /// Line under the large number; avoids repeating the start time when the number already shows it.
@@ -622,13 +615,7 @@ private struct CourseDesktopClassRow: View {
         Group {
             if detailed { detailedBody } else { compactBody }
         }
-        .padding(.horizontal, isCurrent ? 4 : 0)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .background {
-            if isCurrent {
-                RoundedRectangle(cornerRadius: 5, style: .continuous).fill(ink.primary.opacity(0.14))
-            }
-        }
         .opacity(isPast ? 0.45 : 1)
         .accessibilityElement(children: .combine)
     }

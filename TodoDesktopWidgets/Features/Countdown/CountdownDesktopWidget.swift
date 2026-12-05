@@ -6,7 +6,9 @@ struct CountdownDesktopIntent: DesktopSelectionIntent {
     static var title: LocalizedStringResource = "Countdown"
     static var desktopKind: DesktopWidgetKind { .countdown }
     @Parameter(title: "Item") var item: CountdownDesktopEntity?
+    @Parameter(title: "Show Photo", default: true) var showPhoto: Bool
     var selectedCardID: String? { item?.id }
+    var showsCover: Bool { showPhoto }
 }
 
 struct CountdownDesktopWidget: Widget {
@@ -91,9 +93,6 @@ struct CountdownDesktopContent: View {
                 CountdownDesktopValue(value: state.value, unit: state.unit, size: 54, unitSize: 14)
                     .frame(width: max(width * 0.42, 90), alignment: .leading)
             }
-            if let progress = state.progress {
-                CountdownDesktopProgress(value: progress, height: 4)
-            }
         }
     }
 
@@ -116,10 +115,6 @@ struct CountdownDesktopContent: View {
             Spacer(minLength: compact ? 2 : (spacious ? 6 : 4))
             CountdownDesktopValue(value: state.value, unit: state.unit, size: numberSize,
                                   unitSize: compact ? 14 : (spacious ? 18 : 16))
-            if let progress = state.progress {
-                CountdownDesktopProgress(value: progress, height: compact ? 4 : 5)
-                    .padding(.vertical, compact ? 0 : 2)
-            }
             dateView(state, font: compact ? 12 : (spacious ? 14 : 13), lines: spacious ? 2 : 1)
         }
     }
@@ -220,26 +215,6 @@ private struct CountdownDesktopValue: View {
         Text(unit)
             .font(.system(size: unitSize, weight: .semibold))
             .foregroundStyle(ink.secondary)
-    }
-}
-
-private struct CountdownDesktopProgress: View {
-    let value: Double
-    let height: CGFloat
-    @Environment(\.desktopWidgetInk) private var ink
-
-    private var progress: Double { value.isFinite ? min(max(value, 0), 1) : 0 }
-
-    var body: some View {
-        GeometryReader { geometry in
-            ZStack(alignment: .leading) {
-                Capsule().fill(ink.track)
-                Capsule().fill(ink.primary)
-                    .frame(width: geometry.size.width * progress)
-            }
-        }
-        .frame(height: height)
-        .accessibilityHidden(true)
     }
 }
 

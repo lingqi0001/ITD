@@ -130,12 +130,6 @@ private struct CountdownListDesktopRow: View {
                             .truncationMode(.tail)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if !metrics.isSmall {
-                            if row.isPinned == true {
-                                Image(systemName: "pin.fill")
-                                    .font(.system(size: 8 * metrics.scale))
-                                    .foregroundStyle(ink.secondary)
-                                    .accessibilityHidden(true)
-                            }
                             if row.isRepeating == true {
                                 Image(systemName: "repeat")
                                     .font(.system(size: 8 * metrics.scale, weight: .medium))
@@ -182,22 +176,13 @@ private struct CountdownListDesktopRow: View {
         .accessibilityElement(children: .combine)
     }
 
-    @ViewBuilder
+    /// The item's own symbol at every size, in the same ink as the title (no per-item color).
     private var marker: some View {
-        if metrics.showsDate {
-            Image(systemName: row.symbol.isEmpty ? "timer" : row.symbol)
-                .font(.system(size: 12 * metrics.scale, weight: .medium))
-                .foregroundStyle(Color(desktopARGB: row.argb))
-                .widgetAccentable()
-                .frame(width: 15 * metrics.scale)
-                .accessibilityHidden(true)
-        } else {
-            Circle()
-                .fill(Color(desktopARGB: row.argb))
-                .widgetAccentable()
-                .frame(width: 6, height: 6)
-                .accessibilityHidden(true)
-        }
+        Image(systemName: row.symbol.isEmpty ? "timer" : row.symbol)
+            .font(.system(size: (metrics.isSmall ? 11 : 12) * metrics.scale, weight: .medium))
+            .foregroundStyle(ink.primary)
+            .frame(width: (metrics.isSmall ? 14 : 15) * metrics.scale)
+            .accessibilityHidden(true)
     }
 }
 

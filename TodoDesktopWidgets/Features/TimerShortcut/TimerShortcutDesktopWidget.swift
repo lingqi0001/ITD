@@ -167,19 +167,23 @@ struct TimerShortcutDesktopContent: View {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// An idle timer shows no status line; only running, paused and done are labelled.
+    @ViewBuilder
     private func statusView(_ timer: TimerShortcutDesktopModel, font: CGFloat) -> some View {
-        HStack(spacing: 4) {
-            if let icon = timer.phase.icon {
-                Image(systemName: icon)
-                    .font(.system(size: max(font - 2, 9), weight: .semibold))
-                    .accessibilityHidden(true)
+        if let label = timer.phase.label {
+            HStack(spacing: 4) {
+                if let icon = timer.phase.icon {
+                    Image(systemName: icon)
+                        .font(.system(size: max(font - 2, 9), weight: .semibold))
+                        .accessibilityHidden(true)
+                }
+                Text(label)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
-            Text(timer.phase.label)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+            .font(.system(size: font, weight: .medium))
+            .foregroundStyle(ink.secondary)
         }
-        .font(.system(size: font, weight: .medium))
-        .foregroundStyle(ink.secondary)
     }
 }
 
@@ -188,9 +192,9 @@ private struct TimerShortcutDesktopModel {
     enum Phase {
         case setup, running, paused, done
 
-        var label: LocalizedStringKey {
+        var label: LocalizedStringKey? {
             switch self {
-            case .setup: "Tap to start"
+            case .setup: nil
             case .running: "Running"
             case .paused: "Paused"
             case .done: "Done"

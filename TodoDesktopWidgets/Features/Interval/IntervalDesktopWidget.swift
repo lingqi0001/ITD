@@ -6,7 +6,9 @@ struct IntervalDesktopIntent: DesktopSelectionIntent {
     static var title: LocalizedStringResource = "Interval Timer"
     static var desktopKind: DesktopWidgetKind { .interval }
     @Parameter(title: "Item") var item: IntervalDesktopEntity?
+    @Parameter(title: "Show Photo", default: true) var showPhoto: Bool
     var selectedCardID: String? { item?.id }
+    var showsCover: Bool { showPhoto }
 }
 
 struct IntervalDesktopWidget: Widget {
@@ -140,10 +142,6 @@ struct IntervalDesktopContent: View {
             clock(state, size: 36)
             detailText(state, font: 11)
                 .padding(.top, 1)
-            if active && phase(state) != .finished && roomy {
-                phaseBar(state)
-                    .padding(.top, 6)
-            }
             strip(state, height: 5)
                 .padding(.top, 6)
         }
@@ -163,10 +161,6 @@ struct IntervalDesktopContent: View {
                         .padding(.top, 2)
                     Spacer(minLength: 4)
                     clock(state, size: 40)
-                    if active && phase(state) != .finished {
-                        phaseBar(state)
-                            .padding(.top, 5)
-                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 
@@ -216,9 +210,6 @@ struct IntervalDesktopContent: View {
                 .padding(.top, compact ? 0 : 2)
             }
             clock(state, size: compact ? 50 : 60)
-            if active && phase(state) != .finished {
-                phaseBar(state)
-            }
             strip(state, height: compact ? 7 : 8)
                 .padding(.top, compact ? 0 : 2)
             segmentList(state, font: compact ? 13 : 14, rowHeight: compact ? 22 : 26, showsDetails: true)
@@ -300,25 +291,6 @@ struct IntervalDesktopContent: View {
         .allowsTightening(true)
         .widgetAccentable()
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    @ViewBuilder
-    private func phaseBar(_ state: DesktopWidgetState) -> some View {
-        if let range = liveRange(state) {
-            ProgressView(timerInterval: range, countsDown: false) {
-                EmptyView()
-            } currentValueLabel: {
-                EmptyView()
-            }
-            .progressViewStyle(.linear)
-            .tint(ink.primary)
-            .labelsHidden()
-            .clipShape(Capsule())
-            .widgetAccentable()
-            .accessibilityHidden(true)
-        } else {
-            IntervalDesktopBar(value: state.phaseProgress ?? 0, height: 4)
-        }
     }
 
     private func strip(_ state: DesktopWidgetState, height: CGFloat) -> some View {
@@ -500,27 +472,6 @@ private struct IntervalDesktopSegmentRow: View {
                 .fixedSize()
         }
         .accessibilityElement(children: .combine)
-    }
-}
-
-private struct IntervalDesktopBar: View {
-    let value: Double
-    let height: CGFloat
-    @Environment(\.desktopWidgetInk) private var ink
-
-    private var progress: Double { value.isFinite ? min(max(value, 0), 1) : 0 }
-
-    var body: some View {
-        GeometryReader { geometry in
-            ZStack(alignment: .leading) {
-                Capsule().fill(ink.track)
-                Capsule().fill(ink.primary)
-                    .frame(width: geometry.size.width * progress)
-                    .widgetAccentable()
-            }
-        }
-        .frame(height: height)
-        .accessibilityHidden(true)
     }
 }
 

@@ -5,6 +5,15 @@ import WidgetKit
 protocol DesktopSelectionIntent: WidgetConfigurationIntent {
     static var desktopKind: DesktopWidgetKind { get }
     var selectedCardID: String? { get }
+    var showsCover: Bool { get }
+    var showsUpcoming: Bool { get }
+}
+
+extension DesktopSelectionIntent {
+    /// Only widgets whose items can carry a photo expose a switch for this.
+    var showsCover: Bool { true }
+    /// Only the course widget lets its small size opt into a list of later classes.
+    var showsUpcoming: Bool { false }
 }
 
 enum DesktopEntryStatus: Equatable { case ready, selectItem, deleted, openApp, expired, unavailable }
@@ -15,6 +24,8 @@ struct DesktopWidgetEntry: TimelineEntry {
     var card: DesktopWidgetCard?
     var status: DesktopEntryStatus
     var route: DesktopWidgetRoute
+    var showsCover = true
+    var showsUpcoming = false
     var state: DesktopWidgetState? { card?.state(at: date) }
 }
 
@@ -50,6 +61,8 @@ struct DesktopWidgetProvider<Intent: DesktopSelectionIntent>: AppIntentTimelineP
         let selected = kind.takesSelection ? configuration.selectedCardID : kind.singletonID
         var result = DesktopWidgetEntry(date: now, kind: kind, card: nil, status: .openApp,
                                         route: DesktopWidgetRoute(kind: kind, cardID: selected))
+        result.showsCover = configuration.showsCover
+        result.showsUpcoming = configuration.showsUpcoming
         let storage = DesktopWidgetStorage.shared
         switch storage.loadIndex() {
         case .ready(let index):

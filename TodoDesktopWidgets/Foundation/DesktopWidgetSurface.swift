@@ -51,7 +51,8 @@ struct DesktopWidgetSurface<Content: View>: View {
     }
 
     var body: some View {
-        let cover = DesktopWidgetCoverCache.image(named: background.coverFile)
+        // With the photo switched off the card falls back to its color gradient and matching ink.
+        let cover = entry.showsCover ? DesktopWidgetCoverCache.image(named: background.coverFile) : nil
         let ink = ink(hasCover: cover != nil)
         Group {
             if entry.status == .ready { content() }

@@ -339,6 +339,13 @@ struct RootTabView: View {
                         tabDragging = true
                         moreOverlay = true
                     }
+                    // Only the list page hides the system bar. Spring-loading another tab mid-drag
+                    // makes that page show it again, beneath the custom bar: two bars, with the
+                    // system lens held on the drag's source tab and the custom lens on the new tab.
+                    // Cover it now (it is off screen, so no swap ordering is needed).
+                    var swap = Transaction()
+                    swap.disablesAnimations = true
+                    withTransaction(swap) { systemBarCovered = true }
                 } else {
                     // The same swap as "More": the custom bar lands exactly on the system bar.
                     tabDragging = true
