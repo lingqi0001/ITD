@@ -95,7 +95,7 @@ struct GroceryListView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
+                AppMenu {
                     Button { showListInfo = true } label: { Label("Show List Info", systemImage: "info.circle") }
                     Button { updateShowCompleted(!list.showCompleted) } label: {
                         Label(list.showCompleted ? "Hide Completed" : "Show Completed", systemImage: "eye")

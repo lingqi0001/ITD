@@ -569,7 +569,7 @@ final class ListRowDragAnchor: UIView {
                 }
                 return
             }
-            if view.interactions.contains(where: { $0 is UIContextMenuInteraction }) {
+            if view.hasAppMenuInteraction {
                 contextHost = view
             }
             parent = view.superview

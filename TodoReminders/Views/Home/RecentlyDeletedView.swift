@@ -288,7 +288,7 @@ struct RecentlyDeletedView: View {
             .pixelHidesGlass()
         } else if !searchPresented && trimmedQuery.isEmpty {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Menu {
+                AppMenu {
                     Button {
                         selecting = true
                         selected = []
@@ -665,7 +665,7 @@ struct RecentlyDeletedView: View {
                             .contentShape(Rectangle())
                         }
                     }
-                }
+                }.pixelFormSection()
             }
             .navigationTitle("Move to List")
             .menusPixelPage(title: "Move to List")

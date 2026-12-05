@@ -17,6 +17,13 @@ jobs:
           sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
           xcodebuild -version
 
+      - name: Test pixel menu lifecycle and layout
+        run: |
+          swiftc TodoReminders/Features/Pixel/PixelMenuGeometry.swift \
+            Tests/PixelMenus/main.swift \
+            -o "$RUNNER_TEMP/pixel-menu-tests"
+          "$RUNNER_TEMP/pixel-menu-tests"
+
       - name: Test cloud service region policy
         run: |
           swiftc TodoReminders/Features/Data/CloudServiceAvailability.swift \

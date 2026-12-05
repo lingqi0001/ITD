@@ -48,7 +48,7 @@ struct CustomSmartListView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
+                    AppMenu {
                         Button { editFilters = true } label: { Label("Edit Filters", systemImage: "slider.horizontal.3") }
                     } label: { Image(systemName: "ellipsis") }
                     .tint(.primary)

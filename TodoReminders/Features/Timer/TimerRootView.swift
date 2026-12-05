@@ -118,7 +118,7 @@ struct TimerRootView: View {
             }
             .tint(.primary)
             .accessibilityLabel("Skin")
-            Menu {
+            AppMenu {
                 Button { openUtility(.sync) } label: { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
                 Button { openUtility(.settings) } label: { Label("Settings", systemImage: "gearshape") }
             } label: { Image(systemName: "ellipsis") }
@@ -490,7 +490,7 @@ private struct TimerTrailingGlassBar: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Skin")
 
-            Menu {
+            AppMenu {
                 Button(action: onSync) { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
                 Button(action: onSettings) { Label("Settings", systemImage: "gearshape") }
             } label: {

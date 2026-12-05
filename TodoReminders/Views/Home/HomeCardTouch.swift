@@ -78,7 +78,7 @@ struct HomeCardTouchSurface: UIViewRepresentable {
             // Pair the drag with SwiftUI's existing menu without taking over its preview.
             var ancestor: UIView? = self
             while let view = ancestor {
-                if view.interactions.contains(where: { $0 is UIContextMenuInteraction }) {
+                if view.hasAppMenuInteraction {
                     sources.attach(self, to: view)
                     return
                 }

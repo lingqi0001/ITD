@@ -436,7 +436,7 @@ struct CountdownRootView: View {
                     }
                 }
                 // The full row menu (Edit, Share, Add to Home, Delete…); a long press in edit mode opens it too.
-                Menu {
+                AppMenu {
                     menu
                 } label: {
                     Image(systemName: "ellipsis")
@@ -574,9 +574,7 @@ struct CountdownRootView: View {
         .contentShape(.contextMenuPreview, shape)
         // Outside edit mode the menu is empty, so a long press lifts the row (entering edit mode) instead.
         // In edit mode a long press opens the menu, and moving the finger turns it into a drag.
-        .appContextMenu {
-            if editing && resizingId == nil { menu }
-        }
+        .appContextMenu(isEnabled: editing && resizingId == nil) { menu }
     }
 
     private func importedRow(_ imp: CountdownImportedItem, shape: UnevenRoundedRectangle, groupCount: Int,
@@ -618,9 +616,7 @@ struct CountdownRootView: View {
         }
         .zoomSource(id: CountdownRoute.imported(item.id), in: zoom, shape: shape)
         .contentShape(.contextMenuPreview, shape)
-        .appContextMenu {
-            if editing && resizingId == nil { menu }
-        }
+        .appContextMenu(isEnabled: editing && resizingId == nil) { menu }
     }
 
     @ViewBuilder
@@ -631,14 +627,14 @@ struct CountdownRootView: View {
         Button { editorTarget = CountdownEditorTarget(item: item) } label: {
             Label("Edit", systemImage: "pencil")
         }
-        ShareLink(item: CountdownFormat.shareText(for: item, now: now)) {
+        AppMenuShareLink(item: CountdownFormat.shareText(for: item, now: now)) {
             Label("Share", systemImage: "square.and.arrow.up")
         }
         CountdownAddToHomeButton(itemId: item.id)
         Button { store.toggleHidden(id: item.id) } label: {
             Label(hidden ? "Unhide" : "Hide", systemImage: hidden ? "eye" : "eye.slash")
         }
-        Divider()
+        AppMenuDivider()
         ContextMenuDeleteButton { pendingDelete = item }
     }
 
@@ -647,7 +643,7 @@ struct CountdownRootView: View {
         Button { store.toggleImportedPin(id: imp.id) } label: {
             Label(imp.item.pinned ? "Unpin" : "Pin", systemImage: imp.item.pinned ? "pin.slash" : "pin")
         }
-        ShareLink(item: CountdownFormat.shareText(for: imp.item, now: now)) {
+        AppMenuShareLink(item: CountdownFormat.shareText(for: imp.item, now: now)) {
             Label("Share", systemImage: "square.and.arrow.up")
         }
         CountdownAddToHomeButton(itemId: imp.id, eventId: imp.eventId)
@@ -689,7 +685,7 @@ struct CountdownRootView: View {
                     .appConfirmationButton()
                     .fontWeight(.semibold)
             } else {
-                Menu {
+                AppMenu {
                     optionsMenu
                 } label: {
                     Label("Countdown Options", systemImage: "ellipsis")
@@ -730,7 +726,7 @@ struct CountdownRootView: View {
             }
         }
 
-        Menu {
+        AppMenu {
             ForEach(reminderStore.reminderLists) { list in
                 Button {
                     store.toggleListIncluded(list.id)
@@ -752,7 +748,7 @@ struct CountdownRootView: View {
                 Image(systemName: "list.bullet")
             }
         }
-        Menu {
+        AppMenu {
             ForEach(calendarStore.calendars) { calendar in
                 Button {
                     store.toggleCalendarIncluded(calendar)
@@ -774,7 +770,7 @@ struct CountdownRootView: View {
                 Image(systemName: "calendar")
             }
         }
-        Divider()
+        AppMenuDivider()
         AppUtilityMenuItems()
     }
 

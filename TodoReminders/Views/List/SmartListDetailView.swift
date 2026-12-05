@@ -131,16 +131,16 @@ struct SmartListDetailView: View {
                     Button("Done") { selecting = false; selectedIds.removeAll() }
                         .appConfirmationButton()
                 } else {
-                    Menu {
+                    AppMenu {
                         Button { selecting = true; selectedIds.removeAll() } label: { Label("Select Reminders", systemImage: "checkmark.circle") }
                         if kind != .completed {
                             Button { showCompleted.toggle() } label: {
                                 Label(showCompleted ? "Hide Completed" : "Show Completed", systemImage: "eye")
                             }
                         }
-                        Menu("Sort By") {
-                            Picker("Sort By", selection: $sortOrder) {
-                                ForEach(ListSortOrder.allCases) { order in Text(order.titleKey).tag(order) }
+                        AppMenu("Sort By") {
+                            AppMenuPicker("Sort By", selection: $sortOrder) {
+                                ForEach(ListSortOrder.allCases) { order in Text(order.titleKey).appMenuTag(order) }
                             }
                             if sortOrder != .manual { Button("Reverse Order") { ascending.toggle() } }
                         }
@@ -162,7 +162,7 @@ struct SmartListDetailView: View {
                 ToolbarItemGroup(placement: .bottomBar) {
                     Button("Select All") { selectedIds = Set(groups.flatMap(\.refs).map(\.id)) }
                     Spacer()
-                    Menu {
+                    AppMenu {
                         Button {
                             for id in selectedIds where store.reminder(id: id)?.reminder.completed == false { store.toggleCompleted(id) }
                             selectedIds.removeAll(); selecting = false
@@ -171,7 +171,7 @@ struct SmartListDetailView: View {
                             for id in selectedIds where store.reminder(id: id)?.reminder.flagged == false { store.toggleFlag(id) }
                             selectedIds.removeAll(); selecting = false
                         } label: { Label("Star", systemImage: "star") }
-                        Menu("Move to List") {
+                        AppMenu("Move to List") {
                             ForEach(store.reminderLists) { list in
                                 Button(list.name) {
                                     for id in selectedIds {

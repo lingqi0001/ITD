@@ -1423,3 +1423,27 @@
 "New" = "新建";
 "Settings…" = "设置…";
 "Go" = "前往";
+
+/* Account */
+"Welcome Back" = "欢迎回来";
+"Sign in to sync your reminders across devices." = "登录后即可在多台设备间同步提醒事项。";
+"Create an account to sync your reminders across devices." = "创建账号，在多台设备间同步提醒事项。";
+"Your account is saved on this device." = "你的账号已保存在此设备上。";
+"Forgot Password?" = "忘记密码？";
+"Forgot Password" = "忘记密码";
+"To reset your password, contact the developer at %@." = "如需重置密码，请联系开发者：%@";
+"Copy Email" = "复制邮箱";
+"Change Password" = "修改密码";
+"Current Password" = "当前密码";
+"New Password" = "新密码";
+"Confirm New Password" = "确认新密码";
+"Use at least 8 characters. Other devices signed in to this account will need to sign in again." = "新密码至少 8 位。修改后，其他已登录此账号的设备需要重新登录。";
+"Password changed." = "密码已修改。";
+"Current password is incorrect." = "当前密码不正确。";
+"New password must be different from the current password." = "新密码不能与当前密码相同。";
+"Your sign-in has expired. Sign out and sign in again." = "登录已过期，请退出后重新登录。";
+"Could not connect to the server. Check your connection and try again." = "无法连接服务器，请检查网络后重试。";
+"At least 8 characters" = "密码至少 8 位";
+"Custom Server" = "自定义服务器";
+"Use Default Server" = "使用默认服务器";
+"Enter the HTTPS address of your PocketBase server." = "请输入 PocketBase 服务器的 HTTPS 地址。";

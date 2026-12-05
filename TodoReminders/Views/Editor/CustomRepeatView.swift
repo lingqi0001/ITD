@@ -56,7 +56,7 @@ struct CustomRepeatView: View {
                 }
             } footer: {
                 Text(RepeatEngine.summary(output(work)))
-            }
+            }.pixelFormSection()
 
             switch work.frequency {
             case .weekly:
@@ -102,7 +102,7 @@ struct CustomRepeatView: View {
                     .contentShape(Rectangle())
                 }
             }
-        }
+        }.pixelFormSection()
     }
 
     private var monthlySection: some View {
@@ -119,20 +119,20 @@ struct CustomRepeatView: View {
             } else {
                 ordinalPickers
             }
-        }
+        }.pixelFormSection()
     }
 
     private var yearlySection: some View {
         Group {
             Section {
                 monthGrid
-            }
+            }.pixelFormSection()
             Section {
                 Toggle("Days of Week", isOn: daysOfWeekBinding)
                 if work.patternMode == .onThe {
                     ordinalPickers
                 }
-            }
+            }.pixelFormSection()
         }
     }
 

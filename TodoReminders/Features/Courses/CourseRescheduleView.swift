@@ -96,7 +96,7 @@ struct CourseRescheduleView: View {
                 .listRowInsets(EdgeInsets())
             } header: {
                 Text("\(course.displayName) · \(slotSummary(slot, bell: book.bell))").textCase(nil)
-            }
+            }.pixelFormSection()
             if mode != .makeup {
                 let occs = occurrences(event: event, slot: slot, course: course, book: book)
                 Section {
@@ -125,7 +125,7 @@ struct CourseRescheduleView: View {
                     }
                 } header: {
                     mode == .cancel ? Text("Choose classes to cancel") : Text("Choose classes to move")
-                }
+                }.pixelFormSection()
             }
             if mode == .move, moveTo != nil {
                 let binding = Binding<CourseSlot>(get: { moveTo ?? slot }, set: { var s = $0; s.endWeek = s.startWeek; moveTo = s })
@@ -139,7 +139,7 @@ struct CourseRescheduleView: View {
                         if selected.count > 1 { Text("All selected classes shift by the same number of days.") }
                         CourseSlotSummary(slot: binding.wrappedValue, book: book, term: term, excluding: [event.id], verb: .moved)
                     }
-                }
+                }.pixelFormSection()
             }
             if mode == .makeup {
                 ForEach($makeups) { $draft in
@@ -155,7 +155,7 @@ struct CourseRescheduleView: View {
                         Text("Make-up class \(index + 1)")
                     } footer: {
                         CourseSlotSummary(slot: draft.slot, book: book, term: term, weekdays: draft.weekdays, verb: .makeup)
-                    }
+                    }.pixelFormSection()
                 }
                 Section {
                     Button {
@@ -165,7 +165,7 @@ struct CourseRescheduleView: View {
                     }
                 } footer: {
                     Text("One class can be made up as several sessions.")
-                }
+                }.pixelFormSection()
             }
         }
     }

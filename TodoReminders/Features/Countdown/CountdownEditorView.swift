@@ -115,7 +115,7 @@ struct CountdownItemEditor: View {
             TextField("Title for this countdown", text: $draft.reminder.title, axis: .vertical)
                 .font(.body)
             TextField("Description", text: $draft.descriptionText, axis: .vertical)
-        }
+        }.pixelFormSection()
     }
 
     private var notesSection: some View {
@@ -127,7 +127,7 @@ struct CountdownItemEditor: View {
                 .textContentType(.URL)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-        }
+        }.pixelFormSection()
     }
 
     private var coverSection: some View {
@@ -157,7 +157,7 @@ struct CountdownItemEditor: View {
                     withAnimation { draft.imagePath = nil }
                 }
             }
-        }
+        }.pixelFormSection()
     }
 
     private var iconSection: some View {
@@ -181,7 +181,7 @@ struct CountdownItemEditor: View {
                 }
             }
             .padding(.vertical, 6)
-        }
+        }.pixelFormSection()
     }
 
     private var colorSection: some View {
@@ -191,7 +191,7 @@ struct CountdownItemEditor: View {
             UnifiedColorPickerRows(argb: countdownColorBinding, fallbackCustomArgb: ColorPaletteCatalog.argb(of: draft.badgeColor))
         } header: {
             Text("Color")
-        }
+        }.pixelFormSection()
     }
 
     private func colorChoiceRow(_ title: LocalizedStringKey, subtitle: LocalizedStringKey, value: UInt32?) -> some View {
@@ -272,7 +272,7 @@ struct CountdownItemEditor: View {
             if !draft.reminder.dateEnabled {
                 Text("A countdown without a date shows “No date”.")
             }
-        }
+        }.pixelFormSection()
     }
 
     private var repeatSection: some View {
@@ -327,7 +327,7 @@ struct CountdownItemEditor: View {
             if draft.reminder.repeatRule?.isActive == true {
                 Text("Repeating countdowns roll over to the next date. Ended ones move to Days Since.")
             }
-        }
+        }.pixelFormSection()
     }
 
     private func toggleRow(

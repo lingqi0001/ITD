@@ -68,7 +68,7 @@ struct ListTemplatesView: View {
                         }
                         .buttonStyle(.plain).disabled(editMode.isEditing)
                         if !editMode.isEditing {
-                            Menu {
+                            AppMenu {
                                 Button { editingTemplate = template } label: { Label("Edit Template", systemImage: "pencil") }
                                 if cloudRegion.isAvailable {
                                     Button { sharingTemplate = template } label: {
@@ -182,10 +182,10 @@ private struct TemplateEditorView: View {
                             Image(systemName: icon).tag(icon)
                         }
                     }
-                }
+                }.pixelFormSection()
                 Section("Color") {
                     UnifiedColorPickerRows(argb: $draft.snapshot.colorArgb)
-                }
+                }.pixelFormSection()
                 Section("Sections") {
                     ForEach($draft.snapshot.sections) { $section in
                         TextField("Section Name", text: $section.title)
@@ -205,7 +205,7 @@ private struct TemplateEditorView: View {
                             if !title.isEmpty { draft.snapshot.sections.append(ListSection(title: title)); newSection = "" }
                         }.disabled(newSection.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
-                }
+                }.pixelFormSection()
                 Section("Reminders") {
                     ForEach(draft.snapshot.reminders) { reminder in
                         Button { editingReminderID = reminder.id } label: {
@@ -231,10 +231,10 @@ private struct TemplateEditorView: View {
                             if !title.isEmpty { draft.snapshot.reminders.append(Reminder(title: title)); newTitle = "" }
                         }.disabled(newTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
-                }
+                }.pixelFormSection()
                 Section {
                     Button("Create List from Template") { listName = draft.snapshot.name; showCreate = true }
-                }
+                }.pixelFormSection()
             }
             .navigationTitle("Edit Template")
             .menusPixelPage(title: "Edit Template")
@@ -290,7 +290,7 @@ private struct TemplateReminderEditor: View {
                     TextField("Title", text: $draft.title)
                     TextField("Notes", text: $draft.notes, axis: .vertical)
                     TextField("URL", text: $draft.url).textInputAutocapitalization(.never).keyboardType(.URL)
-                }
+                }.pixelFormSection()
                 ReminderDetailFields(draft: $draft)
                 if !sections.isEmpty {
                     Picker("Section", selection: $draft.sectionId) {

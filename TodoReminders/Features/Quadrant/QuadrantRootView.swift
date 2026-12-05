@@ -63,13 +63,13 @@ private struct QuadrantOverview: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
+                AppMenu {
                     QuadrantOptionsMenuContent(onSelect: nil, quadrants: nil)
-                    Divider()
+                    AppMenuDivider()
                     Button { ListPrintTools.printText(controller.printableText(controller.sortedItems(store, calendars: calendarStore), reminders: store, calendars: calendarStore), title: String(localized: "Eisenhower Matrix")) } label: {
                         Label("Print", systemImage: "printer")
                     }
-                    Divider()
+                    AppMenuDivider()
                     AppUtilityMenuItems()
                 } label: { Image(systemName: "ellipsis") }
                 .tint(.primary)
@@ -280,6 +280,11 @@ private struct QuadrantDetailView: View {
         List(selection: $selection) {
             ForEach(rows) { item in
                 QuadrantDetailRow(item: item, quadrant: quadrant, listName: sourceName(item))
+                    .appContextMenu(isEnabled: isPixel) {
+                        let ids: Set<String> = selection.contains(item.key) ? selection : [item.key]
+                        selectionMenu(ids, rows: rows)
+                    }
+                    .appMenuPrimaryAction(isEnabled: isPixel && !editMode.isEditing) { open(item) }
                     .tag(item.key)
                     .listPixelRowRule(inset: 38)
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -380,7 +385,7 @@ private struct QuadrantDetailView: View {
             ToolbarItem(placement: .topBarTrailing) { Button("Done") { editMode = .inactive; selection = [] }.appConfirmationButton().fontWeight(.semibold) }
             .pixelHidesGlass()
             ToolbarItemGroup(placement: .bottomBar) {
-                Menu {
+                AppMenu {
                     ForEach(Quadrant.allCases) { q in Button(q.title) {
                         controller.bulkMove(rows.filter { selection.contains($0.key) }, to: q, reminders: store, calendars: calendarStore); selection = []
                     } }
@@ -395,7 +400,7 @@ private struct QuadrantDetailView: View {
             .pixelHidesGlass()
         } else {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
+                AppMenu {
                     QuadrantOptionsMenuContent(onSelect: { selection = []; editMode = .active }, quadrants: [quadrant])
                     Button { ListPrintTools.printText(controller.printableText(rows, reminders: store, calendars: calendarStore), title: quadrant.title) } label: { Label("Print", systemImage: "printer") }
                 } label: { Image(systemName: "ellipsis.circle") }
@@ -409,7 +414,7 @@ private struct QuadrantDetailView: View {
         let selected = rows.filter { ids.contains($0.key) }
         if selected.count == 1, let item = selected.first { QuadrantItemMenu(item: item) }
         else if selected.count > 1 {
-            Menu {
+            AppMenu {
                 ForEach(Quadrant.allCases) { q in Button(q.title) { controller.bulkMove(selected, to: q, reminders: store, calendars: calendarStore) } }
             } label: { Label("Move to Quadrant", systemImage: "square.grid.2x2") }
             Button { controller.bulkFlag(selected, reminders: store, calendars: calendarStore) } label: { Label("Star", systemImage: "star") }
@@ -516,8 +521,8 @@ private struct QuadrantItemMenu: View {
             Button { withAnimation { store.toggleCompleted(r.id) } } label: {
                 Label(item.completed ? "Mark as Incomplete" : "Mark as Completed", systemImage: item.completed ? "circle" : "checkmark.circle")
             }
-            Picker(selection: Binding(get: { store.reminder(id: r.id)?.reminder.priorityLevel ?? .none }, set: { store.quadrantSetPriority(r.id, $0) })) {
-                ForEach(ReminderPriority.allCases) { Text($0.title).tag($0) }
+            AppMenuPicker(selection: Binding(get: { store.reminder(id: r.id)?.reminder.priorityLevel ?? .none }, set: { store.quadrantSetPriority(r.id, $0) })) {
+                ForEach(ReminderPriority.allCases) { Text($0.title).appMenuTag($0) }
             } label: { Label("Priority", systemImage: "exclamationmark") }.pickerStyle(.menu)
             moveListMenu(r)
             sectionMenu(r)
@@ -525,7 +530,7 @@ private struct QuadrantItemMenu: View {
                 Label("Cut", systemImage: "scissors")
             }
         }
-        Menu {
+        AppMenu {
             ForEach(Quadrant.allCases) { q in
                 Button { controller.move(item, to: q, reminders: store, calendars: calendarStore) } label: {
                     if q == item.quadrant { Label(q.title, systemImage: "checkmark") } else { Text(q.title) }
@@ -536,7 +541,7 @@ private struct QuadrantItemMenu: View {
             Label(item.urgent ? "Not Urgent" : "Urgent", systemImage: item.urgent ? "bell.slash" : "alarm")
         }.disabled(readOnly)
         if !readOnly {
-            Divider()
+            AppMenuDivider()
             ContextMenuDeleteButton { controller.deletePrompt = item }
         }
     }
@@ -545,7 +550,7 @@ private struct QuadrantItemMenu: View {
         else if let id = item.reminderId { controller.editorMode = .edit(reminderId: id) }
     }
     @ViewBuilder private func moveListMenu(_ r: Reminder) -> some View {
-        Menu {
+        AppMenu {
             ForEach(store.quadrantSourceLists) { list in
                 Button { withAnimation { store.updateReminder(r, in: list.id) } } label: {
                     if item.listId == list.id { Label(list.name, systemImage: "checkmark") } else { Text(list.name) }
@@ -555,7 +560,7 @@ private struct QuadrantItemMenu: View {
     }
     @ViewBuilder private func sectionMenu(_ r: Reminder) -> some View {
         if let listId = item.listId, let sections = store.list(id: listId)?.sections, !sections.isEmpty {
-            Menu {
+            AppMenu {
                 Button { store.moveReminder(r.id, toSection: nil, in: listId) } label: {
                     if r.sectionId == nil { Label("None", systemImage: "checkmark") } else { Text("None") }
                 }
@@ -576,20 +581,20 @@ private struct QuadrantOptionsMenuContent: View {
     @EnvironmentObject private var calendarStore: CalendarStore
     @EnvironmentObject private var controller: QuadrantController
     var body: some View {
-        Picker(selection: $controller.sort) { ForEach(QuadrantSort.allCases) { Text($0.title).tag($0) } } label: { Label("Sort By", systemImage: "arrow.up.arrow.down") }.pickerStyle(.menu)
+        AppMenuPicker(selection: $controller.sort) { ForEach(QuadrantSort.allCases) { Text($0.title).appMenuTag($0) } } label: { Label("Sort By", systemImage: "arrow.up.arrow.down") }.pickerStyle(.menu)
         Toggle(isOn: $controller.reverse) { Label("Reverse Order", systemImage: "arrow.uturn.down") }
         Button { withAnimation { controller.showCompleted.toggle() } } label: { Label(controller.showCompleted ? "Hide Completed" : "Show Completed", systemImage: controller.showCompleted ? "eye.slash" : "eye") }
         if let onSelect { Button(action: onSelect) { Label("Select Reminders", systemImage: "checkmark.circle") } }
         if store.quadrantSourceLists.count > 1 {
-            Divider()
-            Menu {
+            AppMenuDivider()
+            AppMenu {
                 ForEach(store.quadrantSourceLists) { list in
                     Toggle(list.name, isOn: Binding(get: { controller.isListIncluded(list.id) }, set: { controller.setList(list.id, included: $0) }))
                 }
             } label: { Label("Lists", systemImage: "list.bullet") }
         }
         if calendarStore.calendars.count > 1 {
-            Menu {
+            AppMenu {
                 ForEach(calendarStore.calendars) { calendar in
                     Toggle(calendar.name, isOn: Binding(get: { controller.isCalendarIncluded(calendar.id) }, set: { controller.setCalendar(calendar.id, included: $0) }))
                 }

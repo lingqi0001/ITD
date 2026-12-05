@@ -42,7 +42,7 @@ struct DiagLogView: View {
                 .accessibilityLabel(Text("Copy"))
                 .disabled(text.isEmpty)
                 if FileManager.default.fileExists(atPath: DiagLog.fileURL.path) {
-                    ShareLink(item: DiagLog.fileURL) {
+                    AppMenuShareLink(item: DiagLog.fileURL) {
                         Image(systemName: "square.and.arrow.up")
                     }
                     .accessibilityLabel(Text("Share"))

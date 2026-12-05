@@ -1,9 +1,8 @@
 import SwiftUI
 
 // Menus / sheets / pickers / settings pages in the Pixel skin.
-// Android styles these through the shared glasmio pixel menu/controls (page = track colour, panels raised, accent
-// blocks, bitmap titles). SwiftUI Form/List rows cannot be redrawn cell by cell, so the pixel treatment here is:
-// track-coloured page, bitmap nav title, pixel toggles, accent tint, square presentation, monospaced body font.
+// AppMenu/appContextMenu own popup rendering. This modifier supplies page chrome; Form
+// sections opt into pixel row surfaces while retaining native editing and reordering.
 
 private struct MenusPixelPageModifier: ViewModifier {
     @Environment(\.isPixel) private var isPixel
@@ -17,7 +16,6 @@ private struct MenusPixelPageModifier: ViewModifier {
                 .scrollContentBackground(.hidden)
                 .background(px.track.ignoresSafeArea())
                 .tint(px.accent)
-                .fontDesign(.monospaced)
                 .toggleStyle(.pixel)
                 .listRowSeparatorTint(px.inkDim.opacity(0.5))
                 .toolbarBackground(px.track, for: .navigationBar)
@@ -55,9 +53,9 @@ struct MenusSegmentedPicker<ID: Hashable>: View {
         if isPixel {
             PixelSegmentedControl(segments.map { PixelSegment($0.id, String(localized: $0.title)) }, selection: $selection, height: 40)
         } else {
-            Picker("", selection: $selection) {
+            AppMenuPicker("", selection: $selection) {
                 ForEach(segments.indices, id: \.self) { i in
-                    Text(segments[i].title).tag(segments[i].id)
+                    Text(segments[i].title).appMenuTag(segments[i].id)
                 }
             }
             .pickerStyle(.segmented)

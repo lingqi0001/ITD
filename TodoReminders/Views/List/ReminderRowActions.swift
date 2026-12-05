@@ -222,13 +222,13 @@ struct ReminderRowActions: ViewModifier {
     @ViewBuilder
     private var menu: some View {
         // Android header row: Details · Flag · Delete.
-        ControlGroup {
+        AppMenuControlGroup {
             Button(action: onDetails) { Label("Details", systemImage: "info.circle") }
             Button(action: performToggleFlag) { flagLabel }
             ContextMenuDeleteButton(action: performDelete)
         }
 
-        Menu {
+        AppMenu {
             Button {
                 let item = prefilledCountdown()
                 pendingCountdownId = item.id
@@ -236,7 +236,7 @@ struct ReminderRowActions: ViewModifier {
             } label: {
                 Label("New Countdown", systemImage: "plus")
             }
-            Menu {
+            AppMenu {
                 Button { setCountdown(nil) } label: {
                     if reminder.countdownId == nil { Label("None", systemImage: "checkmark") } else { Text("None") }
                 }
@@ -256,7 +256,7 @@ struct ReminderRowActions: ViewModifier {
             Label("Add to Countdown", systemImage: "hourglass")
         }
 
-        Menu {
+        AppMenu {
             Button { startTimer(.countdown) } label: { Label("Timer", systemImage: "timer") }
             Button { startTimer(.stopwatch) } label: { Label("Stopwatch", systemImage: "stopwatch") }
         } label: {
@@ -277,11 +277,11 @@ struct ReminderRowActions: ViewModifier {
             }
         }
 
-        Menu {
+        AppMenu {
             Button("Today") { setDue(daysFromToday: 0) }
             Button("Tomorrow") { setDue(daysFromToday: 1) }
             Button("Next Week") { setDue(daysFromToday: 7) }
-            Divider()
+            AppMenuDivider()
             Button("Clear Date") {
                 update { $0.dateEnabled = false; $0.timeEnabled = false; $0.dueAt = nil }
             }
@@ -296,11 +296,11 @@ struct ReminderRowActions: ViewModifier {
             Label(reminder.urgent ? "Remove Urgent" : "Mark as Urgent", systemImage: "bell.badge")
         }
 
-        Section {
+        AppMenuSection {
             if !isSubtask {
                 let targets = store.reminderLists
                 if !targets.isEmpty {
-                    Menu {
+                    AppMenu {
                         ForEach(targets) { list in
                             Button {
                                 guard list.id != listId else { return }
@@ -317,7 +317,7 @@ struct ReminderRowActions: ViewModifier {
                 }
 
                 if !sections.isEmpty {
-                    Menu {
+                    AppMenu {
                         Button { moveToSection(nil) } label: {
                             if currentSectionId == nil { Label("Others", systemImage: "checkmark") } else { Text("Others") }
                         }
@@ -334,7 +334,7 @@ struct ReminderRowActions: ViewModifier {
 
             let tags = store.allTags
             if !tags.isEmpty {
-                Menu {
+                AppMenu {
                     ForEach(tags, id: \.self) { tag in
                         let selected = reminder.tags.contains(tag)
                         Button {
@@ -350,7 +350,7 @@ struct ReminderRowActions: ViewModifier {
                 }
             }
 
-            Menu {
+            AppMenu {
                 ForEach(ReminderPriority.allCases) { p in
                     Button {
                         update { $0.priority = p.rawValue }
@@ -377,7 +377,7 @@ struct ReminderRowActions: ViewModifier {
             }
         }
 
-        Section {
+        AppMenuSection {
             Button {
                 var text = reminder.title
                 if !reminder.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { text += "\n" + reminder.notes }
@@ -990,7 +990,7 @@ private struct HorizontalPanBridge: UIViewRepresentable {
                     scroll = s
                     break
                 }
-                if view.interactions.contains(where: { $0 is UIContextMenuInteraction }) {
+                if view.hasAppMenuInteraction {
                     contextHost = view
                 }
                 fallbackHost = view

@@ -172,7 +172,7 @@ struct ListDetailView: View {
             if selecting {
                 Button("Select All") { selectedIds = Set(visible.map(\.id)) }
                 Spacer()
-                Menu {
+                AppMenu {
                     Button {
                         for id in selectedIds {
                             if store.reminder(id: id)?.reminder.completed == false { store.toggleCompleted(id) }
@@ -185,7 +185,7 @@ struct ListDetailView: View {
                         }
                         selecting = false; selectedIds.removeAll()
                     } label: { Label("Star", systemImage: "star") }
-                    Menu("Move to List") {
+                    AppMenu("Move to List") {
                         ForEach(store.reminderLists.filter { $0.id != listId }) { target in
                             Button(target.name) {
                                 for id in selectedIds {
@@ -729,7 +729,7 @@ struct ListDetailView: View {
     // MARK: - Toolbar menu
 
     private func optionsMenu(_ list: ReminderList) -> some View {
-        Menu {
+        AppMenu {
             Button {
                 showListInfo = true
             } label: {
@@ -766,16 +766,16 @@ struct ListDetailView: View {
                 Label("Print", systemImage: "printer")
             }
 
-            Menu {
-                Picker("Sort By", selection: sortBinding) {
+            AppMenu {
+                AppMenuPicker("Sort By", selection: sortBinding) {
                     ForEach(ListSortOrder.allCases) { order in
-                        Text(order.titleKey).tag(order)
+                        Text(order.titleKey).appMenuTag(order)
                     }
                 }
                 if list.sort != .manual {
-                    Picker("Order", selection: ascendingBinding) {
-                        Text("Ascending").tag(true)
-                        Text("Descending").tag(false)
+                    AppMenuPicker("Order", selection: ascendingBinding) {
+                        Text("Ascending").appMenuTag(true)
+                        Text("Descending").appMenuTag(false)
                     }
                 }
             } label: {
@@ -792,7 +792,7 @@ struct ListDetailView: View {
                 }
             }
 
-            Divider()
+            AppMenuDivider()
 
             Button(role: .destructive) {
                 confirmDeleteList = true

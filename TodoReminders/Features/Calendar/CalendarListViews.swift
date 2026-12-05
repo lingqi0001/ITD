@@ -119,7 +119,7 @@ struct CalendarEventRow: View {
         }
         .appContextMenu {
             // Android menu header: Details · Flag · Share (.ics) · Delete.
-            ControlGroup {
+            AppMenuControlGroup {
                 if let onDetails {
                     Button { onDetails(occurrence) } label: { Label("Details", systemImage: "info.circle") }
                 }
@@ -128,7 +128,7 @@ struct CalendarEventRow: View {
                         Label(event.flagged ? "Unstar" : "Star", systemImage: event.flagged ? "star.slash" : "star")
                     }
                 }
-                ShareLink(item: CalendarICSInterchange.document(name: event.title, events: [event]), preview: SharePreview(event.title)) {
+                AppMenuShareLink(item: CalendarICSInterchange.document(name: event.title, events: [event])) {
                     Label("Share (.ics)", systemImage: "square.and.arrow.up")
                 }
                 if !readOnly {
@@ -142,7 +142,7 @@ struct CalendarEventRow: View {
             // Android: a class event's menu adds Course info / Cancel / Move / Make-up.
             if let slot = event.courseSlot {
                 let day = CourseDay.epochDay(occurrence.start)
-                Section {
+                AppMenuSection {
                     Button { openCourse(.detail(slot.courseId)) } label: { Label("Course Info", systemImage: "book") }
                     Button { openCourse(.reschedule(eventId: event.id, epochDay: day, mode: .cancel)) } label: {
                         Label("Cancel Class", systemImage: "calendar.badge.minus")
@@ -263,7 +263,7 @@ struct CalendarEventRow: View {
     /// Same menu as a reminder's: New Countdown, or Link Countdown with the countdown list.
     private var countdownMenu: some View {
         let linked = liveEvent.countdownId.flatMap { id in countdownStore?.item(id: id)?.id }
-        return Menu {
+        return AppMenu {
             Button {
                 let item = prefilledCountdown()
                 pendingCountdownId = item.id
@@ -271,7 +271,7 @@ struct CalendarEventRow: View {
             } label: {
                 Label("New Countdown", systemImage: "plus")
             }
-            Menu {
+            AppMenu {
                 Button { setCountdown(nil) } label: {
                     if linked == nil { Label("None", systemImage: "checkmark") } else { Text("None") }
                 }
@@ -319,7 +319,7 @@ struct CalendarEventRow: View {
 
     private var eventTimerMenu: some View {
         let link = FeatureTimerLinks.event(occurrence, colorArgb: calendarStore.calendar(id: occurrence.event.calendarId)?.colorArgb ?? EventCalendar.personalArgb)
-        return Menu {
+        return AppMenu {
             Button {
                 guard let timerStore else { return }
                 FeatureTimerLinks.open(link, mode: .countdown, in: timerStore)

@@ -69,7 +69,7 @@ jobs:
           KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ISSUER: ${{ secrets.ASC_ISSUER_ID }}
           APP_GROUP: ${{ vars.APP_GROUP_ID || 'group.com.lingqi.chrono' }}
-          VERSION: ${{ inputs.version || '1.0' }}
+          VERSION: ${{ inputs.version || '1.0.1' }}
           # Build numbers must grow with every upload; the run number does.
           BUILD_NUMBER: ${{ github.run_number }}
         run: |
@@ -140,7 +140,7 @@ jobs:
             -authenticationKeyIssuerID "$ISSUER" \
             | tee export.log | grep -E "error:|Upload succeeded|EXPORT (SUCCEEDED|FAILED)|Progress" || true
           grep -q "EXPORT SUCCEEDED" export.log
-          echo "Uploaded build ${{ github.run_number }} (version ${{ inputs.version || '1.0' }}). It shows in TestFlight after Apple finishes processing (usually 5–30 min)." >> "$GITHUB_STEP_SUMMARY"
+          echo "Uploaded build ${{ github.run_number }} (version ${{ inputs.version || '1.0.1' }}). It shows in TestFlight after Apple finishes processing (usually 5–30 min)." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Remove API key
         if: always()

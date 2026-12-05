@@ -83,5 +83,15 @@ RootTabView (system tab bar hidden, pixel nav shown on all size classes when Pix
 ## Not ported / notes
 
 - Pixel page backgrounds, lists, calendar, countdown, interval list and timer chrome are for later phases; use the primitives above.
-- `PixelTextWrap` (multi-line bitmap text) not ported; use smooth `Text` or `PixelTextFit`. Android glass-control skins (`GlassPixelSkin`, `GlasmioPixelMenuStyle`) have no iOS equivalent yet.
+- `PixelTextWrap` (multi-line bitmap text) not ported; use smooth `Text` or `PixelTextFit`.
 - Compact "calendar collapse" nav variant is Android-only (iOS has the More row instead).
+
+## Menus and form integration
+
+- Use `AppMenu` with the same content/label syntax as SwiftUI `Menu`. It retains native menus in Liquid and presents the shared content in the pixel host in Pixel. Button roles, disabled conditions and actions remain in the existing content.
+- Use `.appContextMenu(isEnabled:)` for row menus. The pixel gesture opens after a stationary long press is released; movement and active cross-screen drags cancel opening. Existing row/card drag bridges recognise `hasAppMenuInteraction`.
+- Menu-contained pickers use `AppMenuPicker` and `.appMenuTag(value)`. Choices are inline by default; `.pickerStyle(.menu)` retains a submenu. Keep ordinary text/date/colour editing controls native.
+- Menu groups use `AppMenuSection`, `AppMenuDivider` and `AppMenuControlGroup`; share items use `AppMenuShareLink` so native sharing starts after the temporary pixel host is dismissed.
+- Apply `.pixelFormSection()` at native Form Section boundaries. This changes row surfaces and feedback while retaining Form's keyboard, selection and reordering behaviour.
+- `PixelMenuPresenter` owns one presentation in the actual source window, with a submenu stack, generation-checked close completions and cancellation. `PixelMenuGeometry.swift` contains Foundation-only motion/layout/lifecycle helpers, exercised by `Tests/PixelMenus/main.swift`.
+- The implementation has local syntax/action-preservation checks; Xcode compilation and runtime/gesture validation are still required. See `docs/ios-pixel-ui-integration.zh-CN.md` in Glasmio for the integration state and validation checklist.

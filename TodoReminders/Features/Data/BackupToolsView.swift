@@ -33,7 +33,7 @@ struct BackupToolsView: View {
                     Text("Export")
                 } footer: {
                     Text("Create an Android-compatible todo-backup JSON file containing reminders, lists, templates, calendar events, countdowns, timer data and settings.")
-                }
+                }.pixelFormSection()
                 Section("Restore") {
                     Button {
                         showImporter = true
@@ -50,7 +50,7 @@ struct BackupToolsView: View {
                         }
                         .buttonStyle(.borderedProminent)
                     }
-                }
+                }.pixelFormSection()
                 if let plan { preview(plan) }
             }
             .navigationTitle("Backup & Restore")
@@ -99,7 +99,7 @@ struct BackupToolsView: View {
                 catch { errorText = error.localizedDescription }
             }
             .buttonStyle(.borderedProminent)
-        }
+        }.pixelFormSection()
     }
 
     private func row(_ title: String, _ value: Int) -> some View { LabeledContent(title, value: String(value)) }

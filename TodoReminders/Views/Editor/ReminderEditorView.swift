@@ -107,7 +107,7 @@ struct ReminderEditorView: View {
                             TextField("Notes", text: $draft.notes, axis: .vertical)
                                 .lineLimit(1...8)
                             URLTextField(url: $draft.url)
-                        }
+                        }.pixelFormSection()
                         ReminderDetailFields(draft: $draft)
                         ReminderImagesSection(imageUris: $draft.imageUris)
                     }
@@ -180,7 +180,7 @@ struct ReminderEditorView: View {
                 Section {
                     TextField("Title or Describe Reminder", text: $draft.title, axis: .vertical)
                         .focused($titleFocused)
-                }
+                }.pixelFormSection()
 
                 // 2. Notes & URL card (one placeholder row that expands into Notes + URL)
                 NotesAndURLSection(notes: $draft.notes, url: $draft.url)
@@ -199,7 +199,7 @@ struct ReminderEditorView: View {
                 }
             } header: {
                 Text("More Options")
-            }
+            }.pixelFormSection()
 
             // Details card
             Section {
@@ -208,7 +208,7 @@ struct ReminderEditorView: View {
                 } label: {
                     EditorRowLabel("Details", systemImage: "info.circle")
                 }
-            }
+            }.pixelFormSection()
         }
         .scrollDismissesKeyboard(.interactively)
     }
@@ -374,12 +374,12 @@ struct ReminderDetailsPage: View {
                         TextField("Notes", text: $draft.notes, axis: .vertical)
                             .lineLimit(1...8)
                         URLTextField(url: $draft.url)
-                    }
+                    }.pixelFormSection()
                     ReminderScheduleSections(draft: $draft)
                 } else if draft.dateEnabled {
                     Section {
                         EarlyReminderPicker(minutes: $draft.earlyReminderMinutes)
-                    }
+                    }.pixelFormSection()
                 }
             }
             .disabled(appleLocked)
@@ -414,7 +414,7 @@ struct ReminderDetailFields: View {
             TagsRow(tags: $draft.tags)
         } header: {
             Text("Organization")
-        }
+        }.pixelFormSection()
         ReminderFlagPrioritySection(draft: $draft)
         ReminderLocationSection(draft: $draft, showsHeader: true)
         ReminderMessagingSection(draft: $draft)
@@ -450,7 +450,7 @@ private struct NotesAndURLSection: View {
                 }
                 .buttonStyle(.plain)
             }
-        }
+        }.pixelFormSection()
         .onChange(of: focus) { _, newFocus in
             // Collapse back to the single placeholder row when both fields are empty and unfocused.
             guard newFocus == nil else { return }
@@ -607,7 +607,7 @@ struct ReminderScheduleSections: View {
             } else {
                 Text("Mark this reminder as urgent to set an alarm.")
             }
-        }
+        }.pixelFormSection()
     }
 
     private var dateOn: Binding<Bool> {
@@ -785,7 +785,7 @@ struct ReminderScheduleSections: View {
             }
 
             EarlyReminderPicker(minutes: $draft.earlyReminderMinutes)
-        }
+        }.pixelFormSection()
         .sheet(isPresented: $showCustomRepeat) {
             NavigationStack {
                 CustomRepeatView(rule: $draft.repeatRule, startDate: draft.dueAt ?? Date())
@@ -928,7 +928,7 @@ private struct ReminderOrganizationSection: View {
             }
         } header: {
             Text("Organization")
-        }
+        }.pixelFormSection()
     }
 }
 
@@ -968,7 +968,7 @@ private struct ReminderFlagPrioritySection: View {
                 EditorRowLabel("Priority", systemImage: "exclamationmark")
             }
             .pickerStyle(.menu)
-        }
+        }.pixelFormSection()
     }
 }
 
@@ -1031,7 +1031,7 @@ private struct ReminderLocationSection: View {
                     Text("Tap Locate to resolve coordinates for arrival or departure alerts.")
                 }
             }
-        }
+        }.pixelFormSection()
     }
 
     @ViewBuilder
@@ -1194,7 +1194,7 @@ private struct ReminderMessagingSection: View {
             if draft.whenMessagingEnabled {
                 Text("Messaging alerts are not available on this device. The contact name is saved for reference.")
             }
-        }
+        }.pixelFormSection()
     }
 
     private var messagingOn: Binding<Bool> {
@@ -1248,7 +1248,7 @@ struct ReminderImagesSection: View {
                     .padding(.vertical, 4)
                 }
             }
-        }
+        }.pixelFormSection()
         .onChange(of: selectedPhotos) { _, items in
             guard !items.isEmpty else { return }
             importing = true
@@ -1369,7 +1369,7 @@ struct SubtasksSection: View {
             } label: {
                 Label("Add Subtask", systemImage: "plus.circle.fill")
             }
-        }
+        }.pixelFormSection()
     }
 }
 
@@ -1391,7 +1391,7 @@ private struct SubtaskDetailEditor: View {
 
     var body: some View {
         Form {
-            Section { TextField("Subtask", text: $subtask.title, axis: .vertical) }
+            Section { TextField("Subtask", text: $subtask.title, axis: .vertical) }.pixelFormSection()
             ReminderDetailFields(draft: details)
             ReminderImagesSection(imageUris: photos)
         }
@@ -1436,7 +1436,7 @@ private struct ReminderListChooserView: View {
                         .contentShape(Rectangle())
                     }
                 }
-            }
+            }.pixelFormSection()
         }
         .navigationTitle("List")
         .menusPixelPage(title: "List")
@@ -1456,7 +1456,7 @@ private struct SectionChooserView: View {
                 ForEach(sections) { section in
                     row(id: section.id, title: section.title)
                 }
-            }
+            }.pixelFormSection()
         }
         .navigationTitle("Section")
         .menusPixelPage(title: "Section")
@@ -1547,7 +1547,7 @@ private struct ContactNameView: View {
                     .submitLabel(.done)
                     .focused($focused)
                     .onSubmit { dismiss() }
-            }
+            }.pixelFormSection()
         }
         .navigationTitle("Contacts")
         .menusPixelPage(title: "Contacts")

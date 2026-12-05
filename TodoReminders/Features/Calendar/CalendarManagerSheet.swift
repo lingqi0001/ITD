@@ -30,11 +30,11 @@ struct CalendarManagerSheet: View {
             List {
                 Section("My Calendars") {
                     ForEach(local) { cal in row(cal) }
-                }
+                }.pixelFormSection()
                 if !subscribed.isEmpty {
                     Section("Subscribed") {
                         ForEach(subscribed) { cal in row(cal) }
-                    }
+                    }.pixelFormSection()
                 }
             }
             .listStyle(.insetGrouped)
@@ -57,9 +57,9 @@ struct CalendarManagerSheet: View {
                 }
                 .pixelHidesGlass()
                 ToolbarItem(placement: .bottomBar) {
-                    Menu {
+                    AppMenu {
                         Button { importingFile = true } label: { Label("Import .ics File", systemImage: "square.and.arrow.down") }
-                        ShareLink(item: exportDocumentValue, preview: SharePreview(exportDocumentValue.fileName)) {
+                        AppMenuShareLink(item: exportDocumentValue) {
                             Label("Share Calendar (.ics)", systemImage: "square.and.arrow.up")
                         }
                         Button {
@@ -67,7 +67,7 @@ struct CalendarManagerSheet: View {
                         } label: {
                             Label("Export Calendar (.ics)", systemImage: "square.and.arrow.down")
                         }
-                        Divider()
+                        AppMenuDivider()
                         Button { adding = .calendar } label: { Label("Add Calendar", systemImage: "calendar.badge.plus") }
                         Button { adding = .subscription } label: { Label("Add Subscription Calendar", systemImage: "link") }
                         Button { adding = .holiday } label: { Label("Add Holiday Calendar", systemImage: "globe") }
@@ -205,7 +205,7 @@ struct CalendarEditView: View {
             if let binding = draftBinding {
                 Section {
                     TextField("Calendar Name", text: binding.name)
-                }
+                }.pixelFormSection()
                 if let url = binding.wrappedValue.subscriptionUrl {
                     Section {
                         LabeledContent("URL") {
@@ -230,21 +230,21 @@ struct CalendarEditView: View {
                         if let error = calendarStore.calendar(id: calendarId)?.lastSyncError {
                             Text(error).foregroundStyle(CalendarColors.todayRed)
                         }
-                    }
+                    }.pixelFormSection()
                 }
                 Section("Color") {
                     CalendarColorGrid(argb: binding.colorArgb)
-                }
+                }.pixelFormSection()
                 Section {
                     Toggle("Event Alerts", isOn: binding.eventAlerts)
                 } footer: {
                     Text("Alerts are shown only for events with an alert time.")
-                }
+                }.pixelFormSection()
                 if calendarStore.canDelete(binding.wrappedValue) {
                     Section {
                         Button("Delete Calendar", role: .destructive) { confirmDelete = true }
                             .frame(maxWidth: .infinity)
-                    }
+                    }.pixelFormSection()
                 }
             }
         }
@@ -309,13 +309,13 @@ struct CalendarNewView: View {
             Form {
                 Section {
                     TextField("Calendar Name", text: $name)
-                }
+                }.pixelFormSection()
                 Section("Color") {
                     CalendarColorGrid(argb: $colorArgb)
-                }
+                }.pixelFormSection()
                 Section {
                     Toggle("Event Alerts", isOn: $eventAlerts)
-                }
+                }.pixelFormSection()
             }
             .navigationTitle("Add Calendar")
             .menusPixelPage(title: "Add Calendar")
@@ -379,16 +379,16 @@ struct CalendarSubscriptionView: View {
                     } else {
                         Text("Subscribed calendars are read-only and refresh automatically.")
                     }
-                }
+                }.pixelFormSection()
                 Section {
                     TextField("Calendar Name", text: $name)
-                }
+                }.pixelFormSection()
                 Section("Color") {
                     CalendarColorGrid(argb: $colorArgb)
-                }
+                }.pixelFormSection()
                 Section {
                     Toggle("Event Alerts", isOn: $eventAlerts)
-                }
+                }.pixelFormSection()
             }
             .navigationTitle("Add Subscription")
             .menusPixelPage(title: "Add Subscription")
@@ -461,7 +461,7 @@ struct CalendarHolidaySheet: View {
                     }
                 } footer: {
                     Text("Holiday calendars are read-only feeds from external sources. Events are updated by the provider.")
-                }
+                }.pixelFormSection()
             }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Search countries or regions"))
             .navigationTitle("Add Holiday Calendar")
@@ -493,7 +493,7 @@ struct CalendarHolidayPreview: View {
         Form {
             Section("Title") {
                 TextField("Title", text: $title)
-            }
+            }.pixelFormSection()
             Section("Preview") {
                 if let previewError {
                     Text(previewError).foregroundStyle(CalendarColors.todayRed)
@@ -515,17 +515,17 @@ struct CalendarHolidayPreview: View {
                 } else {
                     HStack { Spacer(); ProgressView(); Spacer() }
                 }
-            }
+            }.pixelFormSection()
             Section("Color") {
                 CalendarColorGrid(argb: $colorArgb)
-            }
+            }.pixelFormSection()
             Section {
                 Toggle("Event Alerts", isOn: $eventAlerts)
             } header: {
                 Text("Notifications")
             } footer: {
                 Text("Alerts are shown only for events with an alert time.")
-            }
+            }.pixelFormSection()
         }
         .navigationTitle(country.displayName)
         .menusPixelPage()

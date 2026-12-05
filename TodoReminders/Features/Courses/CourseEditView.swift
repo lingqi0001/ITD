@@ -298,12 +298,12 @@ struct CourseEditView: View {
                 TextField("Course name", text: $name)
                 TextField("Teacher", text: $teacher)
                 TextField("Notes", text: $notes, axis: .vertical)
-            }
+            }.pixelFormSection()
             Section {
                 UnifiedColorPickerRows(argb: $color)
             } header: {
                 Text("Colour")
-            }
+            }.pixelFormSection()
             if book.terms.count > 1 {
                 Section("Term") {
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -313,7 +313,7 @@ struct CourseEditView: View {
                             }
                         }
                     }
-                }
+                }.pixelFormSection()
             }
             ForEach($slots) { $draft in
                 let index = slots.firstIndex { $0.id == draft.id } ?? 0
@@ -329,7 +329,7 @@ struct CourseEditView: View {
                 } footer: {
                     CourseSlotSummary(slot: draft.slot, book: book, term: term, weekdays: draft.weekdays,
                                       excluding: draft.eventId.map { [$0] } ?? [])
-                }
+                }.pixelFormSection()
             }
             Section {
                 Button {
@@ -342,11 +342,11 @@ struct CourseEditView: View {
                 } label: {
                     Label("Add another class time", systemImage: "plus")
                 }
-            }
+            }.pixelFormSection()
             if existing != nil {
                 Section {
                     Button("Delete course", role: .destructive) { confirmDelete = true }
-                }
+                }.pixelFormSection()
             }
         }
         .navigationTitle(existing == nil ? "New Course" : "Edit Course")

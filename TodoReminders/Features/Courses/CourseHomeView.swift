@@ -187,7 +187,7 @@ struct CourseHomeView: View {
         if let weekStart { detail.append(weekRange(from: weekStart)) }
         if isThisWeek { detail.append(String(localized: "This week")) }
         return HStack(spacing: 8) {
-            Menu {
+            AppMenu {
                 ForEach(1...max(weekCount, 1), id: \.self) { w in
                     // A Toggle gives the checkmark; the second Text becomes the gray subtitle.
                     Toggle(isOn: Binding(get: { week == w }, set: { _ in withAnimation(.snappy) { week = w } })) {

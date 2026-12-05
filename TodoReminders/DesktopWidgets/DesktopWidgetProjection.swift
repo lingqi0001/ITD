@@ -18,8 +18,11 @@ enum DesktopWidgetProjection {
                           background: background(argb: argb, coverPath: coverPath), states: states)
     }
 
-    private static func copyCover(_ path: String?) -> String? {
-        guard let path, let group = DesktopWidgetStorage.shared.directory,
+    private static func copyCover(_ storedPath: String?) -> String? {
+        // The stored absolute path goes stale when the app container moves (update / reinstall),
+        // so resolve it the same way the in-app cards do.
+        guard let path = CountdownCoverStore.url(for: storedPath)?.path,
+              let group = DesktopWidgetStorage.shared.directory,
               let attributes = try? FileManager.default.attributesOfItem(atPath: path) else { return nil }
         let stamp = (attributes[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
         let key = Data("\(path)|\(stamp)|\(attributes[.size] ?? 0)".utf8)

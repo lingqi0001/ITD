@@ -164,7 +164,7 @@ struct ListEditorView: View {
                 .submitLabel(.done)
                 .focused($nameFocused)
                 .onSubmit { if !trimmedName.isEmpty { save() } }
-        }
+        }.pixelFormSection()
     }
 
     // MARK: - List type
@@ -247,7 +247,7 @@ struct ListEditorView: View {
             case "smart_list": Text("Organize using tags and other filters.")
             default: EmptyView()
             }
-        }
+        }.pixelFormSection()
     }
 
     // MARK: - Colors
@@ -257,7 +257,7 @@ struct ListEditorView: View {
             UnifiedColorPickerRows(argb: $colorArgb)
         } header: {
             Text("Color")
-        }
+        }.pixelFormSection()
     }
 
     // MARK: - Icons
@@ -292,7 +292,7 @@ struct ListEditorView: View {
                 }
             }
             .padding(.vertical, 6)
-        }
+        }.pixelFormSection()
     }
 
     // MARK: - Actions

@@ -30,7 +30,7 @@ struct TagsEditorView: View {
                         }
                     }
                     .padding(.vertical, 4)
-                }
+                }.pixelFormSection()
             }
 
             Section {
@@ -49,7 +49,7 @@ struct TagsEditorView: View {
                 }
             } footer: {
                 Text("Tags help you organize and find your reminders.")
-            }
+            }.pixelFormSection()
 
             if !suggestions.isEmpty {
                 Section("Suggestions") {
@@ -62,7 +62,7 @@ struct TagsEditorView: View {
                                 .foregroundStyle(.primary)
                         }
                     }
-                }
+                }.pixelFormSection()
             }
         }
         .navigationTitle("Tags")

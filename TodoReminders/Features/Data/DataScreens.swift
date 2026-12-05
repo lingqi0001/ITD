@@ -13,7 +13,9 @@ struct AppSyncSheet: View {
     @EnvironmentObject private var backup: TodoBackupService
     @StateObject private var lan = LanSyncService()
 
-    @State private var server = UserDefaults.standard.string(forKey: "cloud.sync.lastServer") ?? "https://todo.lmo2027.xyz"
+    @State private var server = UserDefaults.standard.string(forKey: "cloud.sync.lastServer") ?? CloudAccountDefaults.server
+    @State private var showCustomServer = (UserDefaults.standard.string(forKey: "cloud.sync.lastServer") ?? CloudAccountDefaults.server) != CloudAccountDefaults.server
+    @State private var showForgotPassword = false
     @State private var email = ""
     @State private var password = ""
     @State private var confirmPassword = ""
@@ -35,7 +37,7 @@ struct AppSyncSheet: View {
                     Button { showBackup = true } label: { Label("Backup & Restore", systemImage: "externaldrive") }
                 } footer: {
                     Text("This is a manual file backup. It does not sync devices automatically. The JSON file can contain private content, so store it safely.")
-                }
+                }.pixelFormSection()
                 LanSyncSection(lan: lan)
             }
             .navigationTitle("Sync")
@@ -71,9 +73,15 @@ struct AppSyncSheet: View {
             .sheet(isPresented: $showDiagnosticSheet) {
                 if let diagnostic { AccountDiagnosticSheet(diagnostic: diagnostic) }
             }
-            .alert("Sync", isPresented: Binding(get: { message != nil && diagnostic == nil }, set: { if !$0 { message = nil } })) {
-                Button("OK") { message = nil }
-            } message: { Text(message ?? "") }
+            .onChange(of: authMode) { _, _ in
+                password = ""; confirmPassword = ""; message = nil; diagnostic = nil
+            }
+            .alert("Forgot Password", isPresented: $showForgotPassword) {
+                Button("Copy Email") { UIPasteboard.general.string = CloudAccountDefaults.developerEmail }
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(String(format: String(localized: "To reset your password, contact the developer at %@."), CloudAccountDefaults.developerEmail))
+            }
             .confirmationDialog("Switch Sync Account?", isPresented: $pendingAccountSwitch, titleVisibility: .visible) {
                 Button("Keep Cloud Sync Off") { cloud.setEnabled(false) }
                 Button("Continue & Enable Sync") {
@@ -94,60 +102,99 @@ struct AppSyncSheet: View {
 
     @ViewBuilder private var accountSection: some View {
         if !cloud.isAvailable {
-            Section { CloudServiceAvailabilityMessage() }
+            Section { CloudServiceAvailabilityMessage() }.pixelFormSection()
         } else if let session = cloud.session {
+            Section {
+                AccountHeader(title: Text(verbatim: session.email), subtitle: Text("Your account is saved on this device."))
+            }.pixelFormSection()
             Section("Account") {
-                LabeledContent("Email", value: session.email)
+                NavigationLink("Change Password") { ChangePasswordView() }
+                LabeledContent("Server", value: URL(string: session.server)?.host ?? session.server)
                 Button("Sign Out", role: .destructive) { confirmSignOut = true }
-            }
+            }.pixelFormSection()
         } else {
             let isSignUp = authMode == .signUp
             Section {
-                TextField("Server", text: $server)
-                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                VStack(spacing: 0) {
+                    AccountHeader(
+                        title: isSignUp ? Text("Create Account") : Text("Welcome Back"),
+                        subtitle: isSignUp ? Text("Create an account to sync your reminders across devices.")
+                                           : Text("Sign in to sync your reminders across devices.")
+                    )
+                    Picker("Account", selection: $authMode) {
+                        Text("Sign In").tag(AuthMode.signIn)
+                        Text("Sign Up").tag(AuthMode.signUp)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .padding(.top, 16)
+                }
+            }.pixelFormSection()
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets())
+            Section {
                 TextField("Email", text: $email)
-                    .keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
-                HStack {
-                    Group {
-                        if showPassword { TextField("Password", text: $password) }
-                        else { SecureField("Password", text: $password) }
-                    }
+                    .keyboardType(.emailAddress).textContentType(.username)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Button(showPassword ? "Hide" : "Show") { showPassword.toggle() }
-                        .font(.subheadline)
-                }
+                PasswordField(title: "Password", text: $password, reveal: $showPassword,
+                              contentType: isSignUp ? .newPassword : .password)
                 if isSignUp {
-                    Group {
-                        if showPassword { TextField("Confirm Password", text: $confirmPassword) }
-                        else { SecureField("Confirm Password", text: $confirmPassword) }
-                    }
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    PasswordField(title: "Confirm Password", text: $confirmPassword, reveal: $showPassword,
+                                  contentType: .newPassword, showsToggle: false)
                 }
-                if cloud.sessionExpired {
-                    Text("Your sign-in has expired. Sign in again to resume cloud sync.")
-                        .font(.footnote).foregroundStyle(.red)
-                }
-                if let message, diagnostic != nil {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(message).font(.footnote).foregroundStyle(.red)
-                        if let diagnostic {
-                            Button("\(diagnostic.summary) · View Diagnostics") { showDiagnosticSheet = true }
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                Button(isSignUp ? "Sign Up" : "Sign In") { submitAuth() }
-                    .disabled(server.isEmpty || email.isEmpty || password.isEmpty || (isSignUp && confirmPassword.isEmpty))
-                Button(isSignUp ? "Already have an account? Sign In" : "Create a New Account") {
-                    authMode = isSignUp ? .signIn : .signUp
-                    password = ""; confirmPassword = ""; message = nil; diagnostic = nil
-                }
-                .font(.subheadline)
-            } header: {
-                Text(isSignUp ? "Create Account" : "Account")
             } footer: {
-                Text("Sign in or register on your PocketBase server to sync and share lists.")
+                authFooter(isSignUp: isSignUp)
+            }.pixelFormSection()
+            Section {
+                ChronoPrimaryButton(isSignUp ? "Create Account" : "Sign In", busy: busy) { submitAuth() }
+                    .disabled(!canSubmit)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+                if !isSignUp {
+                    Button("Forgot Password?") { showForgotPassword = true }
+                        .font(.subheadline)
+                        .frame(maxWidth: .infinity)
+                        .listRowBackground(Color.clear)
+                }
+            }.pixelFormSection()
+            Section {
+                DisclosureGroup("Custom Server", isExpanded: $showCustomServer) {
+                    TextField("Server", text: $server)
+                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    if server != CloudAccountDefaults.server {
+                        Button("Use Default Server") { server = CloudAccountDefaults.server }
+                    }
+                }
+            } footer: {
+                if showCustomServer { Text("Enter the HTTPS address of your PocketBase server.") }
+            }.pixelFormSection()
+        }
+    }
+
+    private var canSubmit: Bool {
+        guard !server.isEmpty, !email.trimmingCharacters(in: .whitespaces).isEmpty, !password.isEmpty else { return false }
+        if authMode == .signUp { return password.count >= 8 && confirmPassword == password }
+        return true
+    }
+
+    @ViewBuilder private func authFooter(isSignUp: Bool) -> some View {
+        if let message {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(message).foregroundStyle(.red)
+                #if DEBUG
+                if let diagnostic {
+                    Button("\(diagnostic.summary) · View Diagnostics") { showDiagnosticSheet = true }
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                #endif
             }
+        } else if cloud.sessionExpired {
+            Text("Your sign-in has expired. Sign in again to resume cloud sync.").foregroundStyle(.red)
+        } else if isSignUp {
+            let tooShort = !password.isEmpty && password.count < 8
+            let mismatch = !confirmPassword.isEmpty && confirmPassword != password
+            Text(mismatch ? "Passwords do not match." : "At least 8 characters")
+                .foregroundStyle(tooShort || mismatch ? Color.red : Color.secondary)
         }
     }
 
@@ -174,7 +221,7 @@ struct AppSyncSheet: View {
             case .downloadOnly: Text("Only downloads updates from the cloud. Local edits are not uploaded.")
             case .uploadOnly: Text("Only uploads local changes to the cloud.")
             }
-        }
+        }.pixelFormSection()
     }
 
     private func submitAuth() {
@@ -222,6 +269,137 @@ struct AppSyncSheet: View {
 
 }
 
+enum CloudAccountDefaults {
+    static let server = "https://todo.lmo2027.xyz"
+    static let developerEmail = "moss932888@gmail.com"
+}
+
+/// App icon, title and subtitle at the top of the account screens.
+private struct AccountHeader: View {
+    let title: Text
+    let subtitle: Text
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Image("ChronoLogo")
+                .resizable()
+                .scaledToFill()
+                .frame(width: 72, height: 72)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .accessibilityHidden(true)
+                .padding(.bottom, 6)
+            title
+                .font(.title2.weight(.bold))
+                .multilineTextAlignment(.center)
+            subtitle
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
+        .listRowBackground(Color.clear)
+    }
+}
+
+private struct PasswordField: View {
+    let title: LocalizedStringKey
+    @Binding var text: String
+    @Binding var reveal: Bool
+    var contentType: UITextContentType = .password
+    var showsToggle = true
+
+    var body: some View {
+        HStack {
+            Group {
+                if reveal { TextField(title, text: $text) } else { SecureField(title, text: $text) }
+            }
+            .textContentType(contentType)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            if showsToggle {
+                Button { reveal.toggle() } label: {
+                    Image(systemName: reveal ? "eye.slash" : "eye")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(reveal ? Text("Hide") : Text("Show"))
+            }
+        }
+    }
+}
+
+private struct ChangePasswordView: View {
+    @EnvironmentObject private var cloud: CloudSyncService
+    @Environment(\.dismiss) private var dismiss
+    @State private var current = ""
+    @State private var newPassword = ""
+    @State private var confirm = ""
+    @State private var reveal = false
+    @State private var busy = false
+    @State private var error: String?
+    @State private var changed = false
+
+    private var mismatch: Bool { !confirm.isEmpty && confirm != newPassword }
+    private var canSubmit: Bool { !current.isEmpty && newPassword.count >= 8 && confirm == newPassword }
+
+    var body: some View {
+        Form {
+            Section {
+                PasswordField(title: "Current Password", text: $current, reveal: $reveal, contentType: .password)
+            }.pixelFormSection()
+            Section {
+                PasswordField(title: "New Password", text: $newPassword, reveal: $reveal, contentType: .newPassword, showsToggle: false)
+                PasswordField(title: "Confirm New Password", text: $confirm, reveal: $reveal, contentType: .newPassword, showsToggle: false)
+            } footer: {
+                if let error {
+                    Text(error).foregroundStyle(.red)
+                } else if mismatch {
+                    Text("Passwords do not match.").foregroundStyle(.red)
+                } else {
+                    Text("Use at least 8 characters. Other devices signed in to this account will need to sign in again.")
+                }
+            }.pixelFormSection()
+            Section {
+                ChronoPrimaryButton("Change Password", busy: busy) { submit() }
+                    .disabled(!canSubmit || busy)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+            }.pixelFormSection()
+        }
+        .navigationTitle("Change Password")
+        .menusPixelPage(title: "Change Password")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
+        .onChange(of: current) { _, _ in error = nil }
+        .onChange(of: newPassword) { _, _ in error = nil }
+        .onChange(of: confirm) { _, _ in error = nil }
+        .alert("Password changed.", isPresented: $changed) {
+            Button("OK") { dismiss() }
+        }
+    }
+
+    private func submit() {
+        if newPassword == current {
+            error = String(localized: "New password must be different from the current password.")
+            return
+        }
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                try await cloud.changePassword(current: current, new: newPassword)
+                current = ""; newPassword = ""; confirm = ""
+                changed = true
+            } catch PocketBaseError.expiredSession {
+                error = String(localized: "Your sign-in has expired. Sign out and sign in again.")
+            } catch {
+                self.error = error.localizedDescription
+            }
+        }
+    }
+}
+
 private struct AccountDiagnosticSheet: View {
     let diagnostic: SignInDiagnostic
     @Environment(\.dismiss) private var dismiss
@@ -230,20 +408,20 @@ private struct AccountDiagnosticSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Stage") { Text(diagnostic.stage).textSelection(.enabled) }
-                Section("Summary") { Text(diagnostic.summary).textSelection(.enabled) }
+                Section("Stage") { Text(diagnostic.stage).textSelection(.enabled) }.pixelFormSection()
+                Section("Summary") { Text(diagnostic.summary).textSelection(.enabled) }.pixelFormSection()
                 Section("Details") {
                     Text(diagnostic.details)
                         .font(.system(.caption, design: .monospaced))
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
-                }
+                }.pixelFormSection()
                 Section {
                     Button(copied ? "Copied" : "Copy Diagnostics") {
                         UIPasteboard.general.string = "Stage: \(diagnostic.stage)\nSummary: \(diagnostic.summary)\n\n\(diagnostic.details)"
                         copied = true
                     }
-                }
+                }.pixelFormSection()
             }
             .navigationTitle("Sign-In Diagnostics")
             .menusPixelPage(title: "Sign-In Diagnostics")
@@ -266,12 +444,12 @@ struct AppSharedSheet: View {
     var body: some View {
         Form {
             if !cloud.isAvailable {
-                Section { CloudServiceAvailabilityMessage() }
+                Section { CloudServiceAvailabilityMessage() }.pixelFormSection()
             } else {
                 if cloud.session == nil {
                     Section {
                         NavigationLink("Not signed in (Tap to sign in)") { AppSyncSheet() }
-                    } footer: { Text("Please sign in first to create or sync a share link.") }
+                    } footer: { Text("Please sign in first to create or sync a share link.") }.pixelFormSection()
                 }
                 Section {
                     TextField("Shared list link or token", text: $joinInput)
@@ -282,7 +460,7 @@ struct AppSharedSheet: View {
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                     Button("Add Shared Template") { importTemplate() }
                         .disabled(templateInput.isEmpty)
-                } footer: { Text("Paste a shared list link or token to join.") }
+                } footer: { Text("Paste a shared list link or token to join.") }.pixelFormSection()
             }
         }
         .navigationTitle("Shared")
@@ -342,12 +520,12 @@ struct ListShareSheet: View {
         NavigationStack {
             Form {
                 if !cloud.isAvailable {
-                    Section { CloudServiceAvailabilityMessage() }
+                    Section { CloudServiceAvailabilityMessage() }.pixelFormSection()
                 } else if let list = store.list(id: listId) {
                     if cloud.session == nil {
                         Section {
                             Button("Not signed in (Tap to sign in)") { dismiss(); openUtility(.sync) }
-                        } footer: { Text("Please sign in first to create or sync a share link.") }
+                        } footer: { Text("Please sign in first to create or sync a share link.") }.pixelFormSection()
                     } else if let state {
                         content(list, state)
                     }
@@ -391,18 +569,18 @@ struct ListShareSheet: View {
                     Button("Add Participant") { addParticipant(state) }.disabled(newParticipant.isEmpty)
                 }
             }
-        }
+        }.pixelFormSection()
         if state.isOwner {
             Section("Who Can Access") {
                 Picker("Who Can Access", selection: Binding(get: { state.accessMode }, set: { mode in update { $0.accessMode = mode } })) {
                     ForEach(ShareAccessMode.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.inline).labelsHidden()
-            }
+            }.pixelFormSection()
             Section("Notify When") {
                 Toggle("Adding Reminders", isOn: Binding(get: { state.notifyAdding }, set: { v in update { $0.notifyAdding = v } }))
                 Toggle("Completing Reminders", isOn: Binding(get: { state.notifyCompleting }, set: { v in update { $0.notifyCompleting = v } }))
-            }
+            }.pixelFormSection()
             Section {
                 Button { createLink(list, state) } label: { Label("Copy Link", systemImage: "link") }
                 if state.links.contains(where: { !$0.used }) {
@@ -410,16 +588,16 @@ struct ListShareSheet: View {
                 }
             } footer: {
                 if !state.links.contains(where: { !$0.used }) { Text("There are no unused shared links.") }
-            }
+            }.pixelFormSection()
         } else {
             Section {
                 Button("Sync Now") { pull(state) }
-            }
+            }.pixelFormSection()
         }
         if state.isShared {
             Section {
                 Button(state.isOwner ? "Stop Sharing" : "Leave Shared List", role: .destructive) { confirmStop = true }
-            }
+            }.pixelFormSection()
         }
     }
 
@@ -512,11 +690,11 @@ struct TemplateShareSheet: View {
         NavigationStack {
             Form {
                 if !cloud.isAvailable {
-                    Section { CloudServiceAvailabilityMessage() }
+                    Section { CloudServiceAvailabilityMessage() }.pixelFormSection()
                 } else if cloud.session == nil {
                     Section {
                         Button("Not signed in (Tap to sign in)") { dismiss(); openUtility(.sync) }
-                    } footer: { Text("Please sign in first to create or sync a share link.") }
+                    } footer: { Text("Please sign in first to create or sync a share link.") }.pixelFormSection()
                 } else {
                     Section {
                         Toggle("Date & Time", isOn: $config.includeDateAndTime)
@@ -526,13 +704,13 @@ struct TemplateShareSheet: View {
                         Text("Include")
                     } footer: {
                         Text("Templates sent to others will not contain images.")
-                    }
+                    }.pixelFormSection()
                     Section {
                         Button { share() } label: { Label("Copy Link", systemImage: "link") }
                         if let existing, existing.isShared {
                             Button("Stop Sharing", role: .destructive) { stop(existing) }
                         }
-                    }
+                    }.pixelFormSection()
                 }
             }
             .navigationTitle("Share Template")

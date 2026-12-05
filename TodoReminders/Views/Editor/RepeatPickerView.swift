@@ -36,7 +36,7 @@ struct RepeatPickerView: View {
                         .contentShape(Rectangle())
                     }
                 }
-            }
+            }.pixelFormSection()
 
             Section {
                 NavigationLink {
@@ -56,7 +56,7 @@ struct RepeatPickerView: View {
                 if current == .custom, let rule {
                     Text(RepeatEngine.summary(rule))
                 }
-            }
+            }.pixelFormSection()
         }
         .navigationTitle("Repeat")
         .menusPixelPage(title: "Repeat")

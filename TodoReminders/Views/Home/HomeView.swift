@@ -515,7 +515,7 @@ struct HomeView: View {
                 )
             }
             .contentShape(.contextMenuPreview, shape)
-            .contextMenu {
+            .appContextMenu(isEnabled: adjust.active && !holdEnteringAdjust && adjust.dragId == nil && !resizing) {
                 if adjust.active && !holdEnteringAdjust && adjust.dragId == nil && !resizing {
                     cardNativeMenuItems(id)
                 }
@@ -637,12 +637,12 @@ struct HomeView: View {
     @ViewBuilder
     private func cardNativeMenuItems(_ id: String) -> some View {
         let _ = DiagLog.shared.log("HomeView.cardNativeMenu id=\(id) size=\(adjust.size(id).key)")
-        Picker(selection: Binding(get: { adjust.size(id) }, set: { size in
+        AppMenuPicker(selection: Binding(get: { adjust.size(id) }, set: { size in
             DiagLog.shared.log("HomeView.menu.resize id=\(id) -> \(size.key)")
             withAnimation(Self.cardSpring) { adjust.resize(id, to: size) }
         })) {
             ForEach(homeCardSupportedSizes(id)) { option in
-                (Text(verbatim: "\(option.label)  ") + Text(option.name)).tag(option)
+                (Text(verbatim: "\(option.label)  ") + Text(option.name)).appMenuTag(option)
             }
         } label: {
             Label("Card Size", systemImage: "square.grid.2x2")
@@ -1263,7 +1263,7 @@ struct HomeView: View {
                         .appContextMenu {
                             if !list.isGroup {
                                 Button { store.pinHomeList(list.id) } label: { Label("Pin List", systemImage: "pin.fill") }
-                                Menu("Move to Group") {
+                                AppMenu("Move to Group") {
                                     Button("None") { store.moveList(list.id, toGroup: nil) }
                                     ForEach(groups) { group in Button(group.name) { store.moveList(list.id, toGroup: group.id) } }
                                 }
@@ -1377,7 +1377,7 @@ struct HomeView: View {
             }
             .tint(.primary)
             .accessibilityLabel("Add List")
-            Menu {
+            AppMenu {
                 // Android order: Edit Lists, Templates, Join Shared List | Sync, Settings.
                 Button { withAnimation { isEditingLists = true } } label: {
                     Label("Edit Lists", systemImage: "pencil")
@@ -1390,7 +1390,7 @@ struct HomeView: View {
                         Label("Join Shared List", systemImage: "square.and.arrow.up")
                     }
                 }
-                Divider()
+                AppMenuDivider()
                 Button { openUtility(.sync) } label: {
                     Label("Sync", systemImage: "arrow.triangle.2.circlepath")
                 }
@@ -1897,7 +1897,7 @@ struct HomeView: View {
                       systemImage: isPinnedOnHome(list.id) ? "pin.slash.fill" : "pin.fill")
             }
             if !groups.isEmpty {
-                Menu("Move to Group") {
+                AppMenu("Move to Group") {
                     Button("None") { store.moveList(list.id, toGroup: nil) }
                     ForEach(groups) { group in
                         Button(group.name) { store.moveList(list.id, toGroup: group.id) }

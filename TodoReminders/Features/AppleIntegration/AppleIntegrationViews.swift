@@ -26,7 +26,7 @@ struct AppleIntegrationSettingsSection: View {
             Text("Apple Integration")
         } footer: {
             Text("See and manage the calendars and reminders on this iPhone in Chrono.")
-        }
+        }.pixelFormSection()
     }
 }
 
@@ -208,10 +208,10 @@ private struct AppleRemindersScopeView: View {
                         }
                         .tint(Color.primary)
                     }
-                }
+                }.pixelFormSection()
             }
             if sync.accounts.contains(where: { $0.calendars.contains { !$0.allowsItemChanges } }) {
-                Section {} footer: { Text("Lists marked with a lock can only be viewed.") }
+                Section {} footer: { Text("Lists marked with a lock can only be viewed.") }.pixelFormSection()
             }
             Section {
                 modeRow(.readOnly, title: "Read Only")
@@ -220,7 +220,7 @@ private struct AppleRemindersScopeView: View {
                 Text("Sync Mode")
             } footer: {
                 Text("Two-way sync writes your changes in Chrono back to Apple Reminders. Read only lets you view, link and time them; tags and other Chrono features still work.")
-            }
+            }.pixelFormSection()
             Section {
                 Button {
                     let all = Set(sync.accounts.flatMap(\.calendars).map(\.id))
@@ -234,7 +234,7 @@ private struct AppleRemindersScopeView: View {
                         .contentShape(Rectangle())
                 }
                 .tint(Color.primary)
-            }
+            }.pixelFormSection()
         }
         .navigationTitle("Choose What to Show")
         .menusPixelPage(title: "Choose What to Show")
@@ -298,7 +298,7 @@ private struct AppleRemindersDetailView: View {
                         if account.id == sync.accounts.first?.id {
                             Text("Turning a list off only hides it in Chrono. Swipe left on a list to delete it in Apple Reminders.")
                         }
-                    }
+                    }.pixelFormSection()
                 }
             }
             Section {
@@ -307,7 +307,7 @@ private struct AppleRemindersDetailView: View {
                 Text("Alerts")
             } footer: {
                 Text("Apple Reminders already alerts you for these reminders. Turn this on to also get Chrono alerts; the same reminder may then alert twice.")
-            }
+            }.pixelFormSection()
             Section {
                 policyRow(.strike, title: "Strike Through")
                 policyRow(.recentlyDeleted, title: "Move to Recently Deleted")
@@ -315,7 +315,7 @@ private struct AppleRemindersDetailView: View {
                 Text("Reminders Deleted in Apple Reminders")
             } footer: {
                 Text("Strike through: the reminder stays where it is, marked as deleted, and you decide what to do with it. Move to Recently Deleted: it is removed after 30 days.")
-            }
+            }.pixelFormSection()
             Section {
                 Picker("Sync Mode", selection: $sync.mode) {
                     Text("Read Only").tag(AppleRemindersSync.Mode.readOnly)
@@ -334,7 +334,7 @@ private struct AppleRemindersDetailView: View {
                 Text("Manage")
             } footer: {
                 Text("A local copy is a separate set of Chrono lists that no longer follows Apple Reminders.")
-            }
+            }.pixelFormSection()
         }
         .navigationTitle("Apple Reminders")
         .menusPixelPage(title: "Apple Reminders")
@@ -408,7 +408,7 @@ private struct AppleRemindersDetailView: View {
             }
             Button("Sync Now") { Task { await sync.syncNow() } }
                 .disabled(sync.isSyncing || sync.paused || sync.access != .full)
-        }
+        }.pixelFormSection()
     }
 
     private var statusHeadline: String {
@@ -467,10 +467,10 @@ private struct AppleNewListSheet: View {
             Form {
                 Section {
                     TextField("List Name", text: $name)
-                }
+                }.pixelFormSection()
                 Section {
                     UnifiedColorPickerRows(argb: $argb)
-                }
+                }.pixelFormSection()
             }
             .navigationTitle(String(localized: "New \(account.title) List"))
             .navigationBarTitleDisplayMode(.inline)
@@ -505,7 +505,7 @@ struct AppleSyncIssuesView: View {
         let failures = sync.issues.filter { $0.kind == .writeFailed }
         Form {
             if sync.issues.isEmpty {
-                Section { Text("No sync issues.").foregroundStyle(.secondary) }
+                Section { Text("No sync issues.").foregroundStyle(.secondary) }.pixelFormSection()
             }
             if !conflicts.isEmpty {
                 Section {
@@ -514,7 +514,7 @@ struct AppleSyncIssuesView: View {
                     Text("Conflicts · \(conflicts.count)")
                 } footer: {
                     Text("These fields were changed both in Chrono and in Apple Reminders. Other changes were merged automatically.")
-                }
+                }.pixelFormSection()
             }
             if !failures.isEmpty {
                 Section {
@@ -523,7 +523,7 @@ struct AppleSyncIssuesView: View {
                     Text("Could Not Write · \(failures.count)")
                 } footer: {
                     Text("Your changes are kept until you retry or discard them.")
-                }
+                }.pixelFormSection()
             }
         }
         .navigationTitle("Sync Issues")
@@ -596,6 +596,6 @@ struct AppleReadOnlyBanner: View {
             } icon: {
                 Image(systemName: "lock.fill").foregroundStyle(.secondary)
             }
-        }
+        }.pixelFormSection()
     }
 }

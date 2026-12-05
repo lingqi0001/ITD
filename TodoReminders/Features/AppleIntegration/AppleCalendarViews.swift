@@ -135,10 +135,10 @@ private struct AppleCalendarScopeView: View {
                         }
                         .tint(Color.primary)
                     }
-                }
+                }.pixelFormSection()
             }
             if sync.accounts.contains(where: { $0.calendars.contains { !$0.allowsItemChanges } }) {
-                Section {} footer: { Text("Calendars marked with a lock can only be viewed.") }
+                Section {} footer: { Text("Calendars marked with a lock can only be viewed.") }.pixelFormSection()
             }
             Section {
                 modeRow(.readOnly, title: "Read Only")
@@ -147,7 +147,7 @@ private struct AppleCalendarScopeView: View {
                 Text("Sync Mode")
             } footer: {
                 Text("Two-way sync writes your changes in Chrono back to Apple Calendar. Read only lets you view, link and time events.")
-            }
+            }.pixelFormSection()
             Section {
                 Button {
                     let all = Set(sync.accounts.flatMap(\.calendars).map(\.id))
@@ -161,7 +161,7 @@ private struct AppleCalendarScopeView: View {
                         .contentShape(Rectangle())
                 }
                 .tint(Color.primary)
-            }
+            }.pixelFormSection()
         }
         .navigationTitle("Choose What to Show")
         .menusPixelPage(title: "Choose What to Show")
@@ -224,7 +224,7 @@ private struct AppleCalendarDetailView: View {
                         if account.id == sync.accounts.first?.id {
                             Text("Turning a calendar off only hides it in Chrono. Swipe left on a calendar to delete it in Apple Calendar.")
                         }
-                    }
+                    }.pixelFormSection()
                 }
                 Section {
                     ForEach(AppleCalendarExport.Kind.allCases) { kind in
@@ -243,7 +243,7 @@ private struct AppleCalendarDetailView: View {
                     Text("Write Chrono Content to Apple Calendar")
                 } footer: {
                     Text("When on, these are written as events in the chosen Apple calendar and updated when they change in Chrono. Changes made to these events in Apple Calendar are not copied back.")
-                }
+                }.pixelFormSection()
             }
             Section {
                 Toggle("Also Remind with Chrono", isOn: $sync.extraAlerts)
@@ -251,7 +251,7 @@ private struct AppleCalendarDetailView: View {
                 Text("Alerts")
             } footer: {
                 Text("Apple Calendar already alerts you for these events. Turn this on to also get Chrono alerts; the same event may then alert twice.")
-            }
+            }.pixelFormSection()
             Section {
                 policyRow(.strike, title: "Strike Through")
                 policyRow(.recentlyDeleted, title: "Move to Recently Deleted")
@@ -259,7 +259,7 @@ private struct AppleCalendarDetailView: View {
                 Text("Events Deleted in Apple Calendar")
             } footer: {
                 Text("Strike through: the event stays where it is, marked as deleted, and you decide what to do with it. Move to Recently Deleted: it is removed after 30 days.")
-            }
+            }.pixelFormSection()
             Section {
                 Picker("Sync Mode", selection: $sync.mode) {
                     Text("Read Only").tag(AppleCalendarSync.Mode.readOnly)
@@ -278,7 +278,7 @@ private struct AppleCalendarDetailView: View {
                 Text("Manage")
             } footer: {
                 Text("A local copy is a separate set of Chrono calendars that no longer follows Apple Calendar.")
-            }
+            }.pixelFormSection()
         }
         .navigationTitle("Apple Calendar")
         .menusPixelPage(title: "Apple Calendar")
@@ -354,7 +354,7 @@ private struct AppleCalendarDetailView: View {
                 .disabled(sync.isSyncing || sync.paused || sync.access != .full)
         } footer: {
             Text("Events from the past 6 months to the next 13 months are shown.")
-        }
+        }.pixelFormSection()
     }
 
     private var statusHeadline: String {
@@ -415,7 +415,7 @@ private struct AppleExportTargetView: View {
         Form {
             Section {
                 row(nil, title: String(localized: "Off"), color: nil)
-            }
+            }.pixelFormSection()
             ForEach(sync.accounts) { account in
                 let writable = account.calendars.filter(\.allowsItemChanges)
                 if !writable.isEmpty {
@@ -423,10 +423,10 @@ private struct AppleExportTargetView: View {
                         ForEach(writable) { calendar in
                             row(calendar.id, title: calendar.title, color: Color(argb: calendar.colorArgb))
                         }
-                    }
+                    }.pixelFormSection()
                 }
             }
-            Section {} footer: { Text(footer) }
+            Section {} footer: { Text(footer) }.pixelFormSection()
         }
         .navigationTitle(kind.title)
         .menusPixelPage(title: LocalizedStringResource(stringLiteral: kind.title))
@@ -471,8 +471,8 @@ private struct AppleNewCalendarSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section { TextField("Calendar Name", text: $name) }
-                Section { UnifiedColorPickerRows(argb: $argb) }
+                Section { TextField("Calendar Name", text: $name) }.pixelFormSection()
+                Section { UnifiedColorPickerRows(argb: $argb) }.pixelFormSection()
             }
             .navigationTitle(String(localized: "New \(account.title) Calendar"))
             .navigationBarTitleDisplayMode(.inline)
@@ -511,7 +511,7 @@ struct AppleEventIssuesView: View {
         let failures = sync.issues.filter { $0.kind == .writeFailed }
         Form {
             if sync.issues.isEmpty {
-                Section { Text("No sync issues.").foregroundStyle(.secondary) }
+                Section { Text("No sync issues.").foregroundStyle(.secondary) }.pixelFormSection()
             }
             if !conflicts.isEmpty {
                 Section {
@@ -520,7 +520,7 @@ struct AppleEventIssuesView: View {
                     Text("Conflicts · \(conflicts.count)")
                 } footer: {
                     Text("These fields were changed both in Chrono and in Apple Calendar. Other changes were merged automatically.")
-                }
+                }.pixelFormSection()
             }
             if !failures.isEmpty {
                 Section {
@@ -529,7 +529,7 @@ struct AppleEventIssuesView: View {
                     Text("Could Not Write · \(failures.count)")
                 } footer: {
                     Text("Your changes are kept until you retry or discard them.")
-                }
+                }.pixelFormSection()
             }
         }
         .navigationTitle("Sync Issues")
@@ -625,7 +625,7 @@ struct AppleAttendeesSection: View {
             Text("Invitees · \(link.attendees.count)")
         } footer: {
             Text("Invitees can only be changed in the app the event came from.")
-        }
+        }.pixelFormSection()
     }
 
     private func row(name: String, detail: String, symbol: String?) -> some View {
@@ -694,6 +694,6 @@ struct AppleRemovedEventSection: View {
             Label(String(localized: "This event was deleted in \(appName)"), systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
                 .textCase(nil)
-        }
+        }.pixelFormSection()
     }
 }

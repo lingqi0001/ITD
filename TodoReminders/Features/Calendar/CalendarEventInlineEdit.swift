@@ -73,7 +73,7 @@ struct EventQuickActionBar: View {
     // MARK: Date
 
     private var dateMenu: some View {
-        Menu {
+        AppMenu {
             let cal = Calendar.current
             let today = cal.startOfDay(for: Date())
             Button { apply { Self.moveToDay(&$0, today) } } label: { Label("Today", systemImage: "calendar") }
@@ -108,7 +108,7 @@ struct EventQuickActionBar: View {
     ]
 
     private var timeMenu: some View {
-        Menu {
+        AppMenu {
             Button { apply(Self.makeAllDay) } label: { checkLabel("all-day", checked: event.allDay) }
             ForEach(Self.timePresets) { preset in
                 Button { apply { Self.setTime(&$0, hour: preset.hour) } } label: {
@@ -129,7 +129,7 @@ struct EventQuickActionBar: View {
     // MARK: Alert
 
     private var alertMenu: some View {
-        Menu {
+        AppMenu {
             ForEach(EventLabels.alertOptions, id: \.self) { minutes in
                 Button {
                     apply { e in
@@ -156,7 +156,7 @@ struct EventQuickActionBar: View {
 
     private var repeatMenu: some View {
         let current = event.repeatRule?.isActive == true ? event.repeatRule?.preset : nil
-        return Menu {
+        return AppMenu {
             Button { apply { $0.repeatRule = nil } } label: { checkLabel("Never", checked: current == nil) }
             ForEach(Self.repeatPresets) { preset in
                 Button {
@@ -185,7 +185,7 @@ struct EventQuickActionBar: View {
     // MARK: Location
 
     private var locationMenu: some View {
-        Menu {
+        AppMenu {
             Button(action: openDetails) {
                 checkLabel("Custom", checked: event.locationEnabled && event.locationPreset == .custom, systemImage: "ellipsis")
             }
@@ -193,7 +193,7 @@ struct EventQuickActionBar: View {
             locationButton(.gettingIn, title: "Getting in Car", systemImage: "car.fill")
             locationButton(.home, title: "Arriving Home", systemImage: "house.fill")
             locationButton(.current, title: "Current location", systemImage: "location.fill")
-            Divider()
+            AppMenuDivider()
             Button { apply { $0.locationEnabled = false; $0.locationPreset = .none; $0.locationName = "" } } label: {
                 checkLabel("None", checked: !event.locationEnabled)
             }
@@ -219,7 +219,7 @@ struct EventQuickActionBar: View {
     // MARK: Photo
 
     private var photoMenu: some View {
-        Menu {
+        AppMenu {
             Button {
                 presentingSheet = true
                 showPhotoPicker = true

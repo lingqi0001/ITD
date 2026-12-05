@@ -120,11 +120,11 @@ struct AppSettingsSheet: View {
                     } else {
                         CloudServiceAvailabilityMessage()
                     }
-                }
+                }.pixelFormSection()
                 if !cloudRegion.isAvailable {
                     Section {
                         NavigationLink("Local Network Sync") { AppSyncSheet() }
-                    }
+                    }.pixelFormSection()
                 }
                 AppleIntegrationSettingsSection()
                 Section("Appearance") {
@@ -134,7 +134,7 @@ struct AppSettingsSheet: View {
                         Text("Dark").tag("dark")
                     }
                     SkinSettingsRow()
-                }
+                }.pixelFormSection()
                 Section {
                     Picker("Language", selection: $appLanguage) {
                         Text("System").tag("system")
@@ -146,7 +146,7 @@ struct AppSettingsSheet: View {
                     Text("Language")
                 } footer: {
                     Text("Some text switches language after the app restarts.")
-                }
+                }.pixelFormSection()
                 Section {
                     ForEach(orderedTabs) { tab in
                         navigationRow(for: tab)
@@ -155,7 +155,7 @@ struct AppSettingsSheet: View {
                     Text("Navigation")
                 } footer: {
                     Text("Choose up to six items. At least one item must remain visible. Press and drag the reorder button to change order.")
-                }
+                }.pixelFormSection()
                 Section {
                     Toggle("List as Home", isOn: $sidebarMode)
                     if sidebarMode || sizeClass == .regular {
@@ -173,7 +173,7 @@ struct AppSettingsSheet: View {
                     }
                 } footer: {
                     Text("Open Reminders with a sidebar and a default list.")
-                }
+                }.pixelFormSection()
                 Section("Startup") {
                     Picker("Startup Page", selection: $startupTab) {
                         ForEach(orderedTabs.filter(isTabVisible)) { tab in
@@ -192,7 +192,7 @@ struct AppSettingsSheet: View {
                             ForEach(TimerMode.allCases) { mode in Text(mode.title).tag(mode.rawValue) }
                         }
                     }
-                }
+                }.pixelFormSection()
                 Section {
                     NavigationLink("Add Widget Log") { DiagLogView() }
                     NavigationLink("Service Availability") { CloudServiceRegionDiagnosticsView() }
@@ -200,11 +200,11 @@ struct AppSettingsSheet: View {
                     Text("Diagnostics")
                 } footer: {
                     Text("Records what the app does while the add-widget sheet opens, even if the app freezes or quits.")
-                }
+                }.pixelFormSection()
                 Section("Application") {
                     LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—")
                     LabeledContent("Build", value: Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "—")
-                }
+                }.pixelFormSection()
                 Section("Support") {
                     LabeledContent("Created by", value: "Lingqi Mo")
                     Button {
@@ -220,10 +220,10 @@ struct AppSettingsSheet: View {
                         }
                     }
                     .foregroundStyle(.primary)
-                }
+                }.pixelFormSection()
                 Section("Legal") {
                     NavigationLink("Open Source Licenses") { OpenSourceLicensesView() }
-                }
+                }.pixelFormSection()
             }
             .navigationTitle("Settings")
             .menusPixelPage(title: "Settings")

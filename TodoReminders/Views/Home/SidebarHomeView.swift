@@ -60,7 +60,7 @@ struct SidebarHomeView: View {
             .navigationDestination(for: HomeRoute.self) { destination($0) }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
+                    AppMenu {
                         if cloudRegion.isAvailable {
                             Button { openUtility(.shared) } label: { Label("Join Shared List", systemImage: "square.and.arrow.up") }
                         }

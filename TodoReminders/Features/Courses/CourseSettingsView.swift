@@ -22,7 +22,7 @@ struct CourseSettingsView: View {
                     Label("Delete all courses", systemImage: "trash")
                 }
                 .disabled(!hasCourses)
-            }
+            }.pixelFormSection()
             if let term {
                 Section("Term") {
                     TextField("Term name", text: Binding(get: { termNameId == term.id ? termName : term.name }, set: { name in
@@ -42,7 +42,7 @@ struct CourseSettingsView: View {
                     Toggle("Weeks start on Sunday", isOn: Binding(get: { term.weekStartDay == 7 }, set: { on in
                         var t = term; t.weekStartDay = on ? 7 : 1; updateTerm(t)
                     }))
-                }
+                }.pixelFormSection()
                 Section {
                     ForEach(Array(term.breaks.enumerated()), id: \.offset) { index, item in
                         let days = item.endEpochDay - item.startEpochDay + 1
@@ -68,7 +68,7 @@ struct CourseSettingsView: View {
                     Text("Holidays")
                 } footer: {
                     Text("No classes are held on holidays.")
-                }
+                }.pixelFormSection()
             }
             Section("Class periods") {
                 ForEach(Array(book.bell.periods.enumerated()), id: \.offset) { index, period in
@@ -92,7 +92,7 @@ struct CourseSettingsView: View {
                 } label: {
                     Label("Generate periods…", systemImage: "wand.and.stars")
                 }
-            }
+            }.pixelFormSection()
             if generator != nil {
                 generatorSection
             }
@@ -103,7 +103,7 @@ struct CourseSettingsView: View {
                 NavigationLink(value: CourseRoute.icsImport) {
                     Label("Import from ICS", systemImage: "square.and.arrow.down")
                 }
-            }
+            }.pixelFormSection()
             Section("All terms") {
                 ForEach(book.terms) { t in
                     Button {
@@ -150,7 +150,7 @@ struct CourseSettingsView: View {
                     }
                     .disabled(!canDelete)
                 }
-            }
+            }.pixelFormSection()
         }
         .navigationTitle("Timetable Settings")
         .menusPixelPage(title: "Timetable Settings")
@@ -201,7 +201,7 @@ struct CourseSettingsView: View {
                 courseStore.rebuildAll(calendarStore, previousBell: previous)
                 withAnimation { generator = nil }
             }
-        }
+        }.pixelFormSection()
     }
 
     private func updateTerm(_ term: CourseTerm) {
@@ -252,7 +252,7 @@ struct CourseAddHolidayView: View {
                 .labelsHidden()
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
-            }
+            }.pixelFormSection()
             if !fromCalendar {
                 Section {
                     TextField("Holiday name (optional)", text: $name)
@@ -262,7 +262,7 @@ struct CourseAddHolidayView: View {
                                displayedComponents: .date)
                 } footer: {
                     Text("Both dates are included. Classes on these days will be skipped.")
-                }
+                }.pixelFormSection()
             } else {
                 let all = candidates ?? []
                 let calendars = calendarStore.calendars.filter { cal in all.contains { $0.calendarId == cal.id } }
@@ -279,7 +279,7 @@ struct CourseAddHolidayView: View {
                     .listRowInsets(EdgeInsets())
                 } footer: {
                     Text("Select one or more events in this term. Selected dates are copied into the term and won't update automatically if the calendar changes.")
-                }
+                }.pixelFormSection()
                 let visible = all.filter { calendarFilter == nil || $0.calendarId == calendarFilter }
                 Section {
                     if candidates == nil {
@@ -308,7 +308,7 @@ struct CourseAddHolidayView: View {
                         }
                         .buttonStyle(.plain)
                     }
-                }
+                }.pixelFormSection()
             }
         }
         .navigationTitle("Add holiday")
@@ -421,7 +421,7 @@ struct CourseIcsImportView: View {
                     if loading { Text("Loading…") } else { Text("Fetch") }
                 }
                 .disabled(url.trimmingCharacters(in: .whitespaces).isEmpty || loading)
-            }
+            }.pixelFormSection()
             Section {
                 TextField("…or paste ICS text", text: $pasted, axis: .vertical)
                     .lineLimit(3...8)
@@ -437,7 +437,7 @@ struct CourseIcsImportView: View {
                 .disabled(pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             } footer: {
                 if let error { Text(error).foregroundStyle(.red) }
-            }
+            }.pixelFormSection()
             let groups = grouped
             if !groups.isEmpty {
                 Section {
@@ -466,7 +466,7 @@ struct CourseIcsImportView: View {
                     Text("Preview — tick the courses to import")
                 } footer: {
                     Text("Imported into the current term; times matching a period snap to it. Tap ✓ to import.")
-                }
+                }.pixelFormSection()
             }
         }
         .navigationTitle("Import from ICS")

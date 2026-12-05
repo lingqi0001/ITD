@@ -85,7 +85,8 @@ private struct PixelButtonSurface: View {
             let h = Int(floor(size.height / u)) - 1
             let x0 = floor((size.width - CGFloat(w) * u) / 2)
             if !down { ctx.drawPixelShadow(u: u, x0: x0, y0: u, w: w, h: h, color: colors.shadow) }
-            ctx.drawPixelPanel(u: u, x0: x0, y0: down ? u : 0, w: w, h: h, fill: fill, hi: hi, shade: shade, outline: colors.outline)
+            ctx.drawPixelPanel(u: u, x0: x0, y0: down ? u : 0, w: w, h: h, fill: fill,
+                               hi: down ? shade : hi, shade: down ? hi : shade, outline: colors.outline)
         }
         .allowsHitTesting(false)
     }
@@ -187,6 +188,7 @@ struct PixelAddButton: View {
 
 /// Pixel toggle: a sunken track with a raised knob that hops cell by cell. Use `.toggleStyle(.pixel)`.
 struct PixelToggleStyle: ToggleStyle {
+    @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         Button {
             configuration.isOn.toggle()
@@ -197,8 +199,10 @@ struct PixelToggleStyle: ToggleStyle {
                 PixelSwitch(isOn: configuration.isOn)
             }
             .contentShape(Rectangle())
+            .frame(minHeight: 44)
         }
         .buttonStyle(.plain)
+        .opacity(enabled ? 1 : 0.45)
         .accessibilityAddTraits(.isToggle)
         .accessibilityValue(configuration.isOn ? Text("On") : Text("Off"))
     }
@@ -209,15 +213,16 @@ extension ToggleStyle where Self == PixelToggleStyle {
     static var pixel: PixelToggleStyle { PixelToggleStyle() }
 }
 
-/// The bare pixel switch (16 x 9 cells) without a label.
+/// The bare switch: a sunken track and a raised knob moving in three short steps.
 struct PixelSwitch: View {
     var isOn: Bool
     @PixelCell(2) private var u
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         PixelSwitchCanvas(pos: isOn ? 1 : 0)
-            .frame(width: u * 16, height: u * 9)
-            .animation(.snappy(duration: 0.22), value: isOn)
+            .frame(width: u * 30, height: u * 14)
+            .animation(reduceMotion ? nil : .linear(duration: PixelMenuMotion.switchDuration), value: isOn)
     }
 }
 
@@ -234,16 +239,18 @@ private struct PixelSwitchCanvas: View, Animatable {
     var body: some View {
         let u = self.u
         let colors = px
-        let pos = self.pos
+        let pos = PixelMenuMotion.stepped(self.pos, steps: 3)
         Canvas { ctx, _ in
-            let track = Color.lerp(colors.track, colors.accent, pos * 0.55)
-            ctx.drawPixelPanel(u: u, w: 16, h: 9, fill: track, hi: colors.panelShade, shade: colors.panelHi, outline: colors.outline)
-            let kx = 1 + Int((pos * 7).rounded())
+            let track = pos >= 0.5 ? colors.accent : colors.panelShade
+            ctx.drawPixelPanel(u: u, w: 30, h: 14, fill: track,
+                               hi: track.pixelShade, shade: track.pixelHi, outline: colors.outline)
+            let kx = 2 + Int(floor(pos * 10))
+            ctx.pixelCells(u, x: kx + 1, y: 3, w: 16, h: 10, color: colors.shadow.opacity(0.3))
             ctx.drawPixelPanel(
-                u: u, x0: CGFloat(kx) * u, y0: u, w: 7, h: 7,
-                fill: Color.lerp(colors.panel, colors.accent, pos),
-                hi: Color.lerp(colors.panelHi, colors.accentHi, pos),
-                shade: Color.lerp(colors.panelShade, colors.accentShade, pos),
+                u: u, x0: CGFloat(kx) * u, y0: 2 * u, w: 16, h: 10,
+                fill: colors.panel,
+                hi: colors.panelHi,
+                shade: colors.panelShade,
                 outline: colors.outline
             )
         }

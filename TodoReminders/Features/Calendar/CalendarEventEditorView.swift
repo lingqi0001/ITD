@@ -153,7 +153,7 @@ struct CalendarEventEditorView: View {
                     Section {
                         TextField("Title", text: $draft.title)
                             .font(.body)
-                    }
+                    }.pixelFormSection()
 
                     Section {
                         DatePicker("Starts", selection: $draft.start,
@@ -181,14 +181,14 @@ struct CalendarEventEditorView: View {
                                 DatePicker("End Date", selection: endRepeatDate, in: Calendar.current.startOfDay(for: draft.start)..., displayedComponents: .date)
                             }
                         }
-                    }
+                    }.pixelFormSection()
                     .environment(\.timeZone, editingTimeZone)
 
                     Section {
                         TextField("Location or Video Call", text: $draft.location)
                     } header: {
                         Text("Location")
-                    }
+                    }.pixelFormSection()
 
                     Section {
                         Picker(selection: $draft.calendarId) {
@@ -226,7 +226,7 @@ struct CalendarEventEditorView: View {
                         }
                     } header: {
                         Text("Options")
-                    }
+                    }.pixelFormSection()
 
                     Section {
                         TextField("Notes", text: $draft.notes, axis: .vertical)
@@ -237,7 +237,7 @@ struct CalendarEventEditorView: View {
                             .autocorrectionDisabled()
                     } header: {
                         Text("Details")
-                    }
+                    }.pixelFormSection()
                 }
                 .disabled(locked)
 
@@ -254,7 +254,7 @@ struct CalendarEventEditorView: View {
                         }
                         .frame(maxWidth: .infinity)
                         .disabled(importingImages)
-                    }
+                    }.pixelFormSection()
                 }
             }
             .navigationTitle(isNew ? Text("New Event") : locked ? Text("Event") : Text("Edit Event"))
@@ -459,7 +459,7 @@ struct CalendarEventDetailView: View {
 
     private func eventTimerMenu(_ occurrence: EventOccurrence) -> some View {
         let link = FeatureTimerLinks.event(occurrence, colorArgb: calendarStore.calendar(id: occurrence.event.calendarId)?.colorArgb ?? EventCalendar.personalArgb)
-        return Menu {
+        return AppMenu {
             Button {
                 FeatureTimerLinks.open(link, mode: .countdown, in: timerStore)
                 showingTimer = true
@@ -510,7 +510,7 @@ struct CalendarEventDetailView: View {
                     }
                 }
                 .padding(.vertical, 4)
-            }
+            }.pixelFormSection()
 
             if let link = event.external, link.removed {
                 AppleRemovedEventSection(event: event, appName: String(localized: "Apple Calendar")) { dismiss() }
@@ -539,20 +539,20 @@ struct CalendarEventDetailView: View {
                                        value: EventLabels.alert(minutes))
                     }
                 }
-            }
+            }.pixelFormSection()
 
             if let url = CalendarEventRow.link(event.url) {
                 Section("URL") {
                     Button(event.url) { openURL(url) }
                         .lineLimit(2)
-                }
+                }.pixelFormSection()
             }
 
             if !event.notes.isEmpty {
                 Section("Notes") {
                     Text(event.notes)
                         .textSelection(.enabled)
-                }
+                }.pixelFormSection()
             }
 
             if !event.imageUris.isEmpty {
@@ -566,7 +566,7 @@ struct CalendarEventDetailView: View {
                     } label: {
                         Text("Delete Event").frame(maxWidth: .infinity)
                     }
-                }
+                }.pixelFormSection()
             } else if let calendar, event.external?.removed != true {
                 Section {
                 } footer: {
@@ -577,7 +577,7 @@ struct CalendarEventDetailView: View {
                     } else {
                         Text("Apple Calendar is connected read only. Change this in Settings → Apple Integration.")
                     }
-                }
+                }.pixelFormSection()
             }
         }
         .listStyle(.insetGrouped)
@@ -594,11 +594,11 @@ struct CalendarEventDetailView: View {
                 #endif
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    ShareLink(item: CalendarICSInterchange.document(name: event.title, events: [event]), preview: SharePreview(event.title)) {
+                AppMenu {
+                    AppMenuShareLink(item: CalendarICSInterchange.document(name: event.title, events: [event])) {
                         Label("Share (.ics)", systemImage: "square.and.arrow.up")
                     }
-                    Divider()
+                    AppMenuDivider()
                     eventTimerMenu(occ)
                 } label: {
                     Image(systemName: "square.and.arrow.up")

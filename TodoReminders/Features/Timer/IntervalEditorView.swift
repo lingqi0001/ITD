@@ -300,7 +300,7 @@ struct IntervalEditorView: View {
                     ])]
                 }
             }
-            Menu("Move") {
+            AppMenu("Move") {
                 Button {
                     moveStage(from: index, to: index - 1)
                 } label: { Label("Move Up", systemImage: "arrow.up") }
@@ -437,9 +437,9 @@ struct IntervalEditorView: View {
                         }
                         .disabled(index >= count - 1)
                         Spacer()
-                        Menu("Move To") {
+                        AppMenu("Move To") {
                             ForEach(Array(draft.stages.enumerated()), id: \.element.id) { stageIndex, destinationStage in
-                                Menu(destinationStage.name.isEmpty ? String(localized: "Stage \(stageIndex + 1)") : destinationStage.name) {
+                                AppMenu(destinationStage.name.isEmpty ? String(localized: "Stage \(stageIndex + 1)") : destinationStage.name) {
                                     destinationButton(stageId: destinationStage.id, group: .before, label: String(localized: "Before Loops"), sourceStageId: stageId, sourceGroup: group, step: step)
                                     ForEach(Array((destinationStage.loops ?? []).enumerated()), id: \.element.id) { loopIndex, loop in
                                         destinationButton(stageId: destinationStage.id, group: .loop(loop.id), label: String(localized: "Loop \(loopIndex + 1)"), sourceStageId: stageId, sourceGroup: group, step: step)
@@ -485,7 +485,7 @@ struct IntervalEditorView: View {
 
     private func addStepMenu(stageId: String, group: IntervalStepGroup, nested: Bool) -> some View {
         formRow {
-            Menu {
+            AppMenu {
                 ForEach(IntervalKind.allCases) { kind in
                     Button {
                         let step = IntervalStep(kind: kind, seconds: 300)

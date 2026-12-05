@@ -131,7 +131,7 @@ struct ReminderQuickActionBar: View {
     // MARK: Date
 
     private var dateMenu: some View {
-        Menu {
+        AppMenu {
             Button { apply(Self.clearDate) } label: { checkLabel("None", checked: !reminder.dateEnabled) }
             let cal = Calendar.current
             let today = cal.startOfDay(for: Date())
@@ -171,7 +171,7 @@ struct ReminderQuickActionBar: View {
     ]
 
     private var timeMenu: some View {
-        Menu {
+        AppMenu {
             Button {
                 apply { r in
                     r.timeEnabled = false
@@ -198,7 +198,7 @@ struct ReminderQuickActionBar: View {
     // MARK: Urgent
 
     private var urgentMenu: some View {
-        Menu {
+        AppMenu {
             Button { apply { $0.urgent = false } } label: { checkLabel("None", checked: !reminder.urgent) }
             Button {
                 UrgentAlarms.requestAuthorizationIfNeeded()
@@ -223,7 +223,7 @@ struct ReminderQuickActionBar: View {
 
     private var repeatMenu: some View {
         let current = reminder.repeatRule?.isActive == true ? reminder.repeatRule?.preset : nil
-        return Menu {
+        return AppMenu {
             Button { apply { $0.repeatRule = nil } } label: { checkLabel("Never", checked: current == nil) }
             ForEach(Self.repeatPresets) { preset in
                 Button {
@@ -253,7 +253,7 @@ struct ReminderQuickActionBar: View {
     // MARK: Location
 
     private var locationMenu: some View {
-        Menu {
+        AppMenu {
             Button(action: openDetails) {
                 checkLabel("Custom", checked: reminder.locationEnabled && reminder.locationPreset == .custom, systemImage: "ellipsis")
             }
@@ -261,7 +261,7 @@ struct ReminderQuickActionBar: View {
             locationButton(.gettingIn, title: "Getting in Car", systemImage: "car.fill")
             locationButton(.home, title: "Arriving Home", systemImage: "house.fill")
             locationButton(.current, title: "Current location", systemImage: "location.fill")
-            Divider()
+            AppMenuDivider()
             Button { apply { $0.locationEnabled = false; $0.locationPreset = .none; $0.locationName = "" } } label: {
                 checkLabel("None", checked: !reminder.locationEnabled)
             }
@@ -290,14 +290,14 @@ struct ReminderQuickActionBar: View {
         let available = (store.allTags + reminder.tags).reduce(into: [String]()) { acc, tag in
             if !acc.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) { acc.append(tag) }
         }
-        return Menu {
+        return AppMenu {
             Button {
                 tagDraft = reminder.tags
                 presentingSheet = true
                 showTags = true
             } label: { Text("Edit Tags...") }
             if !available.isEmpty {
-                Divider()
+                AppMenuDivider()
                 ForEach(available, id: \.self) { tag in
                     let selected = reminder.tags.contains { $0.caseInsensitiveCompare(tag) == .orderedSame }
                     Button {
@@ -311,7 +311,7 @@ struct ReminderQuickActionBar: View {
                     } label: { checkLabel(Text(verbatim: "#" + tag), checked: selected) }
                 }
             }
-            Divider()
+            AppMenuDivider()
             Button { apply { $0.tags = [] } } label: { Text("Clear Tags") }
                 .disabled(reminder.tags.isEmpty)
         } label: {
@@ -323,7 +323,7 @@ struct ReminderQuickActionBar: View {
     // MARK: Photo
 
     private var photoMenu: some View {
-        Menu {
+        AppMenu {
             Button {
                 presentingSheet = true
                 showPhotoPicker = true

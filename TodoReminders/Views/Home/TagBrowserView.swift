@@ -76,7 +76,7 @@ struct TagBrowserView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
                 .pixelHidesGlass()
                 ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
+                    AppMenu {
                         Button { showCompleted.toggle() } label: { Label(showCompleted ? "Hide Completed" : "Show Completed", systemImage: "checkmark.circle") }
                         Button { createSmart = true } label: { Label("Create Smart List", systemImage: "line.3.horizontal.decrease.circle") }
                         if selectedTags.count == 1, let tag = selectedTags.first {
@@ -160,7 +160,7 @@ struct TagRemindersView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
                 .pixelHidesGlass()
                 ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
+                    AppMenu {
                         Button { showCompleted.toggle() } label: {
                             Label(showCompleted ? "Hide Completed" : "Show Completed", systemImage: "checkmark.circle")
                         }

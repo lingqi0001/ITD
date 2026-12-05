@@ -152,7 +152,7 @@ private struct TimerLinkHeaderContent: View {
                 Button { picker = TimerLinkPickerRequest() } label: { pixelChipLabel(link) }
                     .buttonStyle(.plain)
             } else {
-                Menu { linkMenu } label: { pixelChipLabel(link) }
+                AppMenu { linkMenu } label: { pixelChipLabel(link) }
                     .buttonStyle(.plain)
             }
             if let link {
@@ -227,7 +227,7 @@ private struct TimerLinkHeaderContent: View {
                 Button { picker = TimerLinkPickerRequest() } label: { chipLabel(link) }
                     .buttonStyle(.plain)
             } else {
-                Menu { linkMenu } label: { chipLabel(link) }
+                AppMenu { linkMenu } label: { chipLabel(link) }
                     .buttonStyle(.plain)
             }
             if let link {
@@ -323,14 +323,14 @@ private struct TimerLinkHeaderContent: View {
         }
         if links.count > 1 {
             ForEach(links) { item in
-                Menu {
+                AppMenu {
                     itemActions(item)
                 } label: {
                     Label(item.titleSnapshot, systemImage: item.kind.icon)
                 }
             }
         }
-        Section {
+        AppMenuSection {
             Button { picker = TimerLinkPickerRequest(adding: true) } label: {
                 Label("Add Link", systemImage: "link.badge.plus")
             }

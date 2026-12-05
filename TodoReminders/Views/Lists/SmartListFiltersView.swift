@@ -33,7 +33,7 @@ struct SmartListFiltersView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section { matchModeRow }
+                Section { matchModeRow }.pixelFormSection()
 
                 let enabled = FilterKind.allCases.filter { $0.isEnabled(in: draft) }
                 let other = FilterKind.allCases.filter { !$0.isEnabled(in: draft) }
@@ -42,14 +42,14 @@ struct SmartListFiltersView: View {
                         ForEach(group) { kind in filterContent(kind) }
                     } header: {
                         if index == 0 { sectionHeader("Enabled Filters") }
-                    }
+                    }.pixelFormSection()
                 }
                 if !other.isEmpty {
                     Section {
                         ForEach(other) { kind in filterContent(kind) }
                     } header: {
                         sectionHeader(enabled.isEmpty ? "Select Filters" : "Other Filters")
-                    }
+                    }.pixelFormSection()
                 }
             }
             .animation(.snappy, value: draft)
@@ -92,10 +92,10 @@ struct SmartListFiltersView: View {
     private var matchModeRow: some View {
         TagFlowLayout(spacing: 6) {
             Text("Include reminders matching")
-            Menu {
-                Picker("Match", selection: stringBinding(\.matchMode, fallback: "All")) {
-                    Text("all").tag("All")
-                    Text("any").tag("Any")
+            AppMenu {
+                AppMenuPicker("Match", selection: stringBinding(\.matchMode, fallback: "All")) {
+                    Text("all").appMenuTag("All")
+                    Text("any").appMenuTag("Any")
                 }
             } label: {
                 HStack(spacing: 4) {
@@ -178,11 +178,11 @@ struct SmartListFiltersView: View {
                 onChange?(value)
             }
         )
-        return Picker(selection: binding) {
+        return AppMenuPicker(selection: binding) {
             ForEach(Array(kind.optionGroups.enumerated()), id: \.offset) { _, group in
-                Section {
+                AppMenuSection {
                     ForEach(group, id: \.raw) { option in
-                        Text(option.label).tag(option.raw)
+                        Text(option.label).appMenuTag(option.raw)
                     }
                 }
             }
@@ -589,7 +589,7 @@ private struct SelectListFilterView: View {
                          ? "Exclude reminders from “\(names)”"
                          : "Include reminders from “\(names)”")
                         .foregroundStyle(.secondary)
-                }
+                }.pixelFormSection()
             }
             Section {
                 ForEach(store.reminderLists) { list in
@@ -610,7 +610,7 @@ private struct SelectListFilterView: View {
                     }
                     .buttonStyle(.plain)
                 }
-            }
+            }.pixelFormSection()
         }
         .navigationTitle("Select List")
         .menusPixelPage(title: "Select List")

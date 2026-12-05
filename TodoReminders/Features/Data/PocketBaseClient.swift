@@ -311,7 +311,7 @@ actor PocketBaseClient {
             } else if !isSignUp && (code == 400 || code == 401) {
                 friendly = String(localized: "Incorrect email or password.")
             } else {
-                friendly = "PocketBase HTTP \(code)"
+                friendly = String(localized: "Could not connect to the server. Check your connection and try again.")
             }
             return .diagnosed(
                 message: friendly,
@@ -342,6 +342,31 @@ actor PocketBaseClient {
                 diagnostic: SignInDiagnostic(stage: stage, summary: "Expired session", details: "Server: \(server)")
             )
         }
+    }
+
+    /// Changes the signed-in user's password. PocketBase invalidates every existing token of the
+    /// account when the password changes, so this signs in again and returns the new session.
+    func changePassword(oldPassword: String, newPassword: String) async throws -> PocketBaseSession {
+        if active.userId.isEmpty { active = try await refresh() }
+        let body: BackupJSON = .object([
+            "oldPassword": .string(oldPassword),
+            "password": .string(newPassword),
+            "passwordConfirm": .string(newPassword),
+        ])
+        do {
+            _ = try await authorized(.PATCH, path: "/api/collections/users/records/\(active.userId)", body: body)
+        } catch PocketBaseError.http(400, let text) where text.contains("oldPassword") {
+            throw PocketBaseError.diagnosed(
+                message: String(localized: "Current password is incorrect."),
+                diagnostic: SignInDiagnostic(stage: "Change Password", summary: "HTTP 400", details: text)
+            )
+        } catch PocketBaseError.http(let code, let text) {
+            throw PocketBaseError.diagnosed(
+                message: String(localized: "Could not connect to the server. Check your connection and try again."),
+                diagnostic: SignInDiagnostic(stage: "Change Password", summary: "HTTP \(code)", details: text)
+            )
+        }
+        return try await signIn(server: active.server, email: active.email, password: newPassword)
     }
 
     func refresh() async throws -> PocketBaseSession {

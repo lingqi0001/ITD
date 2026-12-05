@@ -470,10 +470,10 @@ struct CalendarRootView: View {
         } else {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if mode == .day {
-                    Menu {
-                        Picker("Display", selection: dayDisplayBinding) {
+                    AppMenu {
+                        AppMenuPicker("Display", selection: dayDisplayBinding) {
                             ForEach(DayDisplay.allCases, id: \.rawValue) { display in
-                                Label(display.title, systemImage: display.symbol).tag(display.rawValue)
+                                Label(display.title, systemImage: display.symbol).appMenuTag(display.rawValue)
                             }
                         }
                     } label: {
@@ -498,7 +498,7 @@ struct CalendarRootView: View {
                 }
                 .tint(.primary)
                 .accessibilityLabel(Text("Timetable"))
-                Menu {
+                AppMenu {
                     moreMenuItems
                 } label: {
                     Image(systemName: "ellipsis")
@@ -535,7 +535,7 @@ struct CalendarRootView: View {
         Button { sheet = .importBirthdays } label: {
             Label("Import Birthdays", systemImage: "birthday.cake")
         }
-        Divider()
+        AppMenuDivider()
         Button { openUtility(.sync) } label: { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
         Button { openUtility(.settings) } label: { Label("Settings", systemImage: "gearshape") }
     }
@@ -544,10 +544,10 @@ struct CalendarRootView: View {
     private var pixelToolbarGroup: some View {
         CalendarPixelToolbarBar {
             if mode == .day {
-                Menu {
-                    Picker("Display", selection: dayDisplayBinding) {
+                AppMenu {
+                    AppMenuPicker("Display", selection: dayDisplayBinding) {
                         ForEach(DayDisplay.allCases, id: \.rawValue) { display in
-                            Label(display.title, systemImage: display.symbol).tag(display.rawValue)
+                            Label(display.title, systemImage: display.symbol).appMenuTag(display.rawValue)
                         }
                     }
                 } label: {
@@ -562,7 +562,7 @@ struct CalendarRootView: View {
             Button { openCourse(.home) } label: { CalendarPixelToolbarCell(symbol: "book") }
                 .buttonStyle(CalendarPixelCellButtonStyle())
                 .accessibilityLabel(Text("Timetable"))
-            Menu {
+            AppMenu {
                 moreMenuItems
             } label: {
                 CalendarPixelToolbarCell(symbol: "ellipsis")
@@ -586,8 +586,7 @@ struct CalendarRootView: View {
                 Label("Export Events (.ics)", systemImage: "square.and.arrow.up")
             }
         } else {
-            ShareLink(item: CalendarICSInterchange.document(name: "events", events: events),
-                      preview: SharePreview(Text("Export Events (.ics)"))) {
+            AppMenuShareLink(item: CalendarICSInterchange.document(name: "events", events: events)) {
                 Label("Export Events (.ics)", systemImage: "square.and.arrow.up")
             }
         }

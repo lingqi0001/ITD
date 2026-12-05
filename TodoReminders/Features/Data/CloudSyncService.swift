@@ -291,6 +291,15 @@ final class CloudSyncService: ObservableObject {
         try applySignedInSession(newSession, transport: transport)
     }
 
+    /// Changes the account password and keeps this device signed in with the token issued afterwards.
+    func changePassword(current: String, new: String) async throws {
+        try CloudServiceRegion.shared.requireAvailable()
+        guard let client, session != nil else { throw PocketBaseError.expiredSession }
+        let updated = try await client.changePassword(oldPassword: current, newPassword: new)
+        _ = KeychainSessionStore.save(updated)
+        session = updated
+    }
+
     private func applySignedInSession(_ newSession: PocketBaseSession, transport: PocketBaseClient) throws {
         try CloudServiceRegion.shared.requireAvailable()
         guard KeychainSessionStore.save(newSession) else {
