@@ -576,6 +576,7 @@ struct HomeWidgetDestination: View {
                             dismiss()
                         }
                     )
+                    .appStores()
                 }
         }
     }

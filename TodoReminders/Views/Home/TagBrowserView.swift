@@ -109,13 +109,16 @@ struct TagBrowserView: View {
                 Button("Cancel", role: .cancel) { deleting = nil }
             }
             .sheet(item: $smartTag) { selection in
-                ListEditorView.newSmartList(tags: [selection.tag], anyTag: false)
+                ListEditorView.newSmartList(tags: [selection.tag], anyTag: false).appStores()
             }
             .sheet(isPresented: $createSmart) {
-                ListEditorView.newSmartList(tags: selectedTags.sorted(), anyTag: selectedTags.isEmpty)
+                ListEditorView.newSmartList(tags: selectedTags.sorted(), anyTag: selectedTags.isEmpty).appStores()
             }
             .sheet(isPresented: Binding(get: { selectedReminder != nil }, set: { if !$0 { selectedReminder = nil } })) {
-                if let id = selectedReminder { ReminderEditorView(mode: .edit(reminderId: id)) }
+                Group {
+                    if let id = selectedReminder { ReminderEditorView(mode: .edit(reminderId: id)) }
+                }
+                .appStores()
             }
         }
         .presentationDetents([.medium, .large])
@@ -179,9 +182,12 @@ struct TagRemindersView: View {
                 .pixelHidesGlass()
             }
             .sheet(isPresented: Binding(get: { editingReminder != nil }, set: { if !$0 { editingReminder = nil } })) {
-                if let id = editingReminder { ReminderEditorView(mode: .edit(reminderId: id)) }
+                Group {
+                    if let id = editingReminder { ReminderEditorView(mode: .edit(reminderId: id)) }
+                }
+                .appStores()
             }
-            .sheet(isPresented: $createSmart) { ListEditorView.newSmartList(tags: [tag], anyTag: false) }
+            .sheet(isPresented: $createSmart) { ListEditorView.newSmartList(tags: [tag], anyTag: false).appStores() }
             .alert("Rename Tag", isPresented: $showRename) {
                 TextField("Tag", text: $newName)
                 Button("Cancel", role: .cancel) {}

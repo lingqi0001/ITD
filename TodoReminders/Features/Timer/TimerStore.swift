@@ -90,6 +90,7 @@ final class TimerStore: ObservableObject {
 
     private let defaults = UserDefaults.standard
     private var ticker: Timer?
+    private var tickerInterval: TimeInterval = 0
     private var observers: [NSObjectProtocol] = []
     private var isForeground = true
 
@@ -126,6 +127,7 @@ final class TimerStore: ObservableObject {
         restoreActive()
         observeLifecycle()
         configureAudioSession()
+        frames.onDemandChange = { [weak self] in self?.updateTicker() }
         updateTicker()
         if isForeground == false { scheduleNotifications() }
     }
@@ -614,12 +616,16 @@ final class TimerStore: ObservableObject {
 
     private func updateTicker() {
         if needsTicking {
-            guard ticker == nil else { return }
-            let t = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+            // Display rate only while a dial / timeline is on screen (see TimerFrameClock).
+            let rate = frames.wantsDisplayRate ? 1.0 / 60.0 : 0.25
+            if ticker != nil, tickerInterval == rate { return }
+            ticker?.invalidate()
+            let t = Timer(timeInterval: rate, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.tick() }
             }
             RunLoop.main.add(t, forMode: .common)
             ticker = t
+            tickerInterval = rate
             tick()
         } else {
             ticker?.invalidate()
@@ -826,12 +832,38 @@ final class TimerStore: ObservableObject {
 }
 
 /// Fires once per TimerStore tick while a timer runs. Observed only by TimerLive.
+///
+/// Ticks run at display rate only while a live readout (TimerLive) is on screen. They used to run at
+/// 60 Hz for as long as any timer ran, on every page and with the Timer tab closed, so the app kept
+/// doing per-frame work in the background; elsewhere a slow tick is enough (the timer's own end time
+/// is exact, and cards / widgets show whole seconds).
 @MainActor
-final class TimerFrameClock: ObservableObject {}
+final class TimerFrameClock: ObservableObject {
+    private var liveViews = 0
+    /// Called when display-rate ticking starts or stops being needed.
+    var onDemandChange: (@MainActor () -> Void)?
+
+    var wantsDisplayRate: Bool { liveViews > 0 }
+
+    func liveAppeared() {
+        liveViews += 1
+        if liveViews == 1 { onDemandChange?() }
+    }
+
+    func liveDisappeared() {
+        guard liveViews > 0 else { return }
+        liveViews -= 1
+        if liveViews == 0 { onDemandChange?() }
+    }
+}
 
 /// Re-evaluates its content on every timer frame, keeping the 60 Hz redraw inside this subtree.
 struct TimerLive<Content: View>: View {
     @ObservedObject var clock: TimerFrameClock
     @ViewBuilder let content: () -> Content
-    var body: some View { content() }
+    var body: some View {
+        content()
+            .onAppear { clock.liveAppeared() }
+            .onDisappear { clock.liveDisappeared() }
+    }
 }

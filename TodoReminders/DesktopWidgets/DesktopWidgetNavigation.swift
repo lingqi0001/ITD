@@ -24,22 +24,25 @@ struct DesktopWidgetNavigationModifier: ViewModifier {
                 }
             }
             .sheet(item: $destination) { route in
-                switch route.kind {
-                case .countdown:
-                    if let id = route.selection {
-                        NavigationStack {
-                            CountdownItemDetailView(route: id.hasPrefix(CountdownImportedItem.idPrefix) ? .imported(id) : .own(id))
+                Group {
+                    switch route.kind {
+                    case .countdown:
+                        if let id = route.selection {
+                            NavigationStack {
+                                CountdownItemDetailView(route: id.hasPrefix(CountdownImportedItem.idPrefix) ? .imported(id) : .own(id))
+                            }
                         }
+                    case .interval:
+                        if let id = route.selection {
+                            NavigationStack { HomeWidgetDestination(route: .interval(id)) }
+                        }
+                    case .course: CourseNavigator(inSheet: true)
+                    case .agenda: CalendarRootView()
+                    case .countdownList: CountdownRootView()
+                    case .timerShortcut: TimerRootView()
                     }
-                case .interval:
-                    if let id = route.selection {
-                        NavigationStack { HomeWidgetDestination(route: .interval(id)) }
-                    }
-                case .course: CourseNavigator(inSheet: true)
-                case .agenda: CalendarRootView()
-                case .countdownList: CountdownRootView()
-                case .timerShortcut: TimerRootView()
                 }
+                .appStores()
             }
             .fullScreenCover(item: $preview) { preset in
                 TimerPresetPreview(
@@ -57,10 +60,12 @@ struct DesktopWidgetNavigationModifier: ViewModifier {
                     },
                     onClose: { preview = nil }
                 )
+                .appStores()
             }
             .sheet(item: $editing) { request in
                 TimerPresetEditor(original: request.preset, isNew: false,
                                   onSave: { timer.savePreset($0) }, onDelete: { timer.deletePreset(request.preset) })
+                    .appStores()
             }
     }
 

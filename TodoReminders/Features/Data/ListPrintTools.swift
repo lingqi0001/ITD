@@ -107,7 +107,7 @@ private struct ActivityShareModifier: ViewModifier {
         #if targetEnvironment(macCatalyst)
         content.background(ActivityPopoverAnchor(isPresented: $isPresented, items: items))
         #else
-        content.sheet(isPresented: $isPresented) { ActivitySheet(items: items()) }
+        content.sheet(isPresented: $isPresented) { ActivitySheet(items: items()).appStores() }
         #endif
     }
 }

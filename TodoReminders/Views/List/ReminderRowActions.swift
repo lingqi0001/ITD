@@ -83,9 +83,10 @@ struct ReminderRowActions: ViewModifier {
                     store.updateReminder(updated, in: listId)
                 }
             }
+            .appStores()
         }
         .sheet(item: $countdownDraft, onDismiss: linkNewCountdown) { draft in
-            CountdownItemEditor(original: nil, prefill: draft.item)
+            CountdownItemEditor(original: nil, prefill: draft.item).appStores()
         }
         .linkedTimerScreen(isPresented: $showingTimer)
     }

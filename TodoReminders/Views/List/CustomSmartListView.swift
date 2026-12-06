@@ -60,9 +60,9 @@ struct CustomSmartListView: View {
                 editorMode = .new(listId: nil, preset: nil)
             }
             .sheet(isPresented: $editFilters) {
-                SmartListFiltersView(initial: list.smartFilters ?? CustomSmartFilters()) { store.updateSmartFilters($0, for: listId) }
+                SmartListFiltersView(initial: list.smartFilters ?? CustomSmartFilters()) { store.updateSmartFilters($0, for: listId) }.appStores()
             }
-            .sheet(item: $editorMode) { ReminderEditorView(mode: $0) }
+            .sheet(item: $editorMode) { ReminderEditorView(mode: $0).appStores() }
         } else {
             ContentUnavailableView("List Not Found", systemImage: "exclamationmark.triangle")
         }

@@ -137,7 +137,7 @@ struct ListEditorView: View {
             .onAppear(perform: loadIfNeeded)
             .interactiveDismissDisabled(isDirty)
             .sheet(isPresented: $showFilters) {
-                SmartListFiltersView(initial: smartFilters) { smartFilters = $0 }
+                SmartListFiltersView(initial: smartFilters) { smartFilters = $0 }.appStores()
             }
         }
         .background { if isPixel { px.track.ignoresSafeArea() } }

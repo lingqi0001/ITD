@@ -47,7 +47,7 @@ struct ReminderNavigationDrawer: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.appConfirmationButton() }
                 .pixelHidesGlass()
             }
-            .sheet(isPresented: $showSmartSettings) { SmartListSettingsView().environmentObject(store) }
+            .sheet(isPresented: $showSmartSettings) { SmartListSettingsView().environmentObject(store).appStores() }
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)

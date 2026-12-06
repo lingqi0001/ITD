@@ -107,7 +107,7 @@ private struct TimerLinkHeaderContent: View {
         .onAppear { crossDrag.healIfStale() }
         .task(id: current?.key) { await autoDismiss(current) }
         .sheet(item: $picker) { request in
-            TimerLinkPickerSheet(mode: mode, current: request.target, adding: request.adding)
+            TimerLinkPickerSheet(mode: mode, current: request.target, adding: request.adding).appStores()
         }
         .timerLinkSource($sourceLink)
         .sheet(item: $logLink) { link in
@@ -118,6 +118,7 @@ private struct TimerLinkHeaderContent: View {
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { logLink = nil }.appConfirmationButton() }
                     .pixelHidesGlass() }
             }
+            .appStores()
         }
         .confirmationDialog("Choose Link to Change", isPresented: Binding(
             get: { pendingDrop != nil }, set: { if !$0 { pendingDrop = nil } }
@@ -601,22 +602,25 @@ private struct TimerLinkSourceModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content.sheet(item: $link) { link in
-            switch link.kind {
-            case .event:
-                CalendarEventEditorView(mode: .edit(eventId: link.targetId))
-            case .reminder:
-                ReminderEditorView(mode: .edit(reminderId: link.targetId))
-            case .countdown:
-                NavigationStack {
-                    if countdownStore.item(id: link.targetId) != nil {
-                        CountdownItemDetailView(route: .own(link.targetId))
-                    } else {
-                        ContentUnavailableView("Countdown Deleted", systemImage: "trash")
+            Group {
+                switch link.kind {
+                case .event:
+                    CalendarEventEditorView(mode: .edit(eventId: link.targetId))
+                case .reminder:
+                    ReminderEditorView(mode: .edit(reminderId: link.targetId))
+                case .countdown:
+                    NavigationStack {
+                        if countdownStore.item(id: link.targetId) != nil {
+                            CountdownItemDetailView(route: .own(link.targetId))
+                        } else {
+                            ContentUnavailableView("Countdown Deleted", systemImage: "trash")
+                        }
                     }
+                case .course:
+                    CourseNavigator(initial: .detail(link.targetId), inSheet: true)
                 }
-            case .course:
-                CourseNavigator(initial: .detail(link.targetId), inSheet: true)
             }
+            .appStores()
         }
     }
 }
@@ -1042,20 +1046,26 @@ private struct TimerLinkDetailView: View {
             }
         }
         .sheet(isPresented: Binding(get: { eventEditor != nil }, set: { if !$0 { eventEditor = nil } })) {
-            if let mode = eventEditor {
-                CalendarEventEditorView(mode: mode)
+            Group {
+                if let mode = eventEditor {
+                    CalendarEventEditorView(mode: mode)
+                }
             }
+            .appStores()
         }
-        .sheet(item: $reminderEditor) { ReminderEditorView(mode: $0) }
+        .sheet(item: $reminderEditor) { ReminderEditorView(mode: $0).appStores() }
         .sheet(isPresented: $showCourse) {
-            CourseNavigator(initial: .detail(link.targetId), inSheet: true)
+            CourseNavigator(initial: .detail(link.targetId), inSheet: true).appStores()
         }
         .sheet(isPresented: $showCountdownEditor) {
-            if let item = countdownStore.item(id: link.targetId) {
-                CountdownItemEditor(original: item)
-            } else {
-                ContentUnavailableView("Countdown Deleted", systemImage: "trash")
+            Group {
+                if let item = countdownStore.item(id: link.targetId) {
+                    CountdownItemEditor(original: item)
+                } else {
+                    ContentUnavailableView("Countdown Deleted", systemImage: "trash")
+                }
             }
+            .appStores()
         }
     }
     private func viewSource() {

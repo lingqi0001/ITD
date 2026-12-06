@@ -372,7 +372,7 @@ private struct AppleRemindersDetailView: View {
             Text(errorText ?? "")
         }
         .sheet(item: $newListAccount) { account in
-            AppleNewListSheet(account: account) { error in errorText = error }
+            AppleNewListSheet(account: account) { error in errorText = error }.appStores()
         }
     }
 

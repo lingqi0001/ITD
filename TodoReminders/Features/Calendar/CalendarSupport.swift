@@ -43,46 +43,49 @@ struct CalendarSheetHost: ViewModifier {
 
     func body(content: Content) -> some View {
         content.sheet(item: $sheet) { sheet in
-            switch sheet {
-            case .newEvent(let start):
-                CalendarEventEditorView(mode: .new(start: start))
-            case .editEvent(let id):
-                CalendarEventEditorView(mode: .edit(eventId: id))
-            case .editReminder(let id):
-                ReminderEditorView(mode: .edit(reminderId: id))
-            case .viewEvent(let id):
-                if let event = calendarStore.event(id: id) {
-                    if calendarStore.isReadOnly(event) {
-                        NavigationStack {
-                            CalendarEventDetailView(eventId: id, occurrenceStart: event.startAt)
-                                .toolbar {
-                                    ToolbarItem(placement: .cancellationAction) {
-                                        Button { self.sheet = nil } label: {
-                                            Label("Close", systemImage: "xmark")
+            Group {
+                switch sheet {
+                case .newEvent(let start):
+                    CalendarEventEditorView(mode: .new(start: start))
+                case .editEvent(let id):
+                    CalendarEventEditorView(mode: .edit(eventId: id))
+                case .editReminder(let id):
+                    ReminderEditorView(mode: .edit(reminderId: id))
+                case .viewEvent(let id):
+                    if let event = calendarStore.event(id: id) {
+                        if calendarStore.isReadOnly(event) {
+                            NavigationStack {
+                                CalendarEventDetailView(eventId: id, occurrenceStart: event.startAt)
+                                    .toolbar {
+                                        ToolbarItem(placement: .cancellationAction) {
+                                            Button { self.sheet = nil } label: {
+                                                Label("Close", systemImage: "xmark")
+                                            }
+                                            .tint(.primary)
+                                            .keyboardShortcut(.cancelAction)
                                         }
-                                        .tint(.primary)
-                                        .keyboardShortcut(.cancelAction)
+                                        .pixelHidesGlass()
                                     }
-                                    .pixelHidesGlass()
-                                }
+                            }
+                        } else {
+                            CalendarEventEditorView(mode: .edit(eventId: id), lockUntilEdit: true)
                         }
                     } else {
-                        CalendarEventEditorView(mode: .edit(eventId: id), lockUntilEdit: true)
+                        ContentUnavailableView("Event Deleted", systemImage: "calendar.badge.minus")
                     }
-                } else {
-                    ContentUnavailableView("Event Deleted", systemImage: "calendar.badge.minus")
+                case .viewReminder(let id):
+                    ReminderEditorView(mode: .edit(reminderId: id), viewOnlyUntilEdit: true)
+                case .viewReminderDetails(let id):
+                    ReminderEditorView(mode: .edit(reminderId: id), viewOnlyUntilEdit: true, startOnDetails: true)
+                case .newReminder:
+                    ReminderEditorView(mode: .new(listId: nil, preset: nil))
+                case .calendars:
+                    CalendarManagerSheet()
+                case .importBirthdays:
+                    CalendarBirthdayImportView()
                 }
-            case .viewReminder(let id):
-                ReminderEditorView(mode: .edit(reminderId: id), viewOnlyUntilEdit: true)
-            case .viewReminderDetails(let id):
-                ReminderEditorView(mode: .edit(reminderId: id), viewOnlyUntilEdit: true, startOnDetails: true)
-            case .newReminder:
-                ReminderEditorView(mode: .new(listId: nil, preset: nil))
-            case .calendars:
-                CalendarManagerSheet()
-            case .importBirthdays:
-                CalendarBirthdayImportView()
             }
+            .appStores()
         }
     }
 }

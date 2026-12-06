@@ -58,7 +58,7 @@ struct AppSyncSheet: View {
                     authMode = .signUp
                 }
             }
-            .sheet(isPresented: $showBackup) { BackupToolsView() }
+            .sheet(isPresented: $showBackup) { BackupToolsView().appStores() }
             .onAppear { lan.start(backup: backup) }
             .onDisappear { lan.stop() }
             .alert(
@@ -72,7 +72,10 @@ struct AppSyncSheet: View {
                 Text(String(format: String(localized: "Make sure both devices show the same code:\n\n%@"), confirmation.code))
             }
             .sheet(isPresented: $showDiagnosticSheet) {
-                if let diagnostic { AccountDiagnosticSheet(diagnostic: diagnostic) }
+                Group {
+                    if let diagnostic { AccountDiagnosticSheet(diagnostic: diagnostic) }
+                }
+                .appStores()
             }
             .onChange(of: authMode) { _, _ in
                 password = ""; confirmPassword = ""; message = nil; diagnostic = nil

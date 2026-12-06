@@ -101,6 +101,7 @@ struct ReminderQuickActionBar: View {
                         .pixelHidesGlass()
                     }
             }
+            .appStores()
         }
         .photosPicker(isPresented: $showPhotoPicker, selection: $pickedPhotos, maxSelectionCount: 5, matching: .images)
         .onChange(of: showPhotoPicker) { _, shown in if !shown { presentingSheet = false } }
@@ -126,6 +127,7 @@ struct ReminderQuickActionBar: View {
                 apply { $0.imageUris.append(contentsOf: uris) }
             }
             .ignoresSafeArea()
+            .appStores()
         }
     }
 

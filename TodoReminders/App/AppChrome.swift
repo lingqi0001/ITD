@@ -570,12 +570,13 @@ private struct FloatingAddButton: View {
 
 private struct AddButtonBackground: ViewModifier {
     let fill: Color
+    @AppStorage(MacGlass.storageKey) private var macGlassStyle = MacGlass.liquid
 
     @ViewBuilder
     func body(content: Content) -> some View {
         #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            content.glassEffect(.regular.tint(fill).interactive(), in: Circle())
+        if #available(iOS 26.0, *), MacGlass.usesLiquid(macGlassStyle) {
+            content.glassEffect(.regular.tint(fill).interactive(MacGlass.interactive), in: Circle())
         } else {
             fallback(content)
         }

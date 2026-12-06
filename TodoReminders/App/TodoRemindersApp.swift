@@ -14,7 +14,7 @@ struct TodoRemindersApp: App {
     @StateObject private var backupService: TodoBackupService
     @StateObject private var cloudSync: CloudSyncService
     @StateObject private var desktopWidgets: DesktopWidgetPublisher
-    @StateObject private var sharing = SharingService()
+    @StateObject private var sharing: SharingService
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var notificationScheduler = NotificationScheduler.shared
     @State private var skinController = AppSkinController()
@@ -32,12 +32,6 @@ struct TodoRemindersApp: App {
         let calendars = CalendarStore()
         let timer = TimerStore()
         let courses = CourseStore()
-        // TEMPORARY: iPad scroll-lag probe (frame pacing + view body rates to the system log).
-        DiagLog.shared.startPerfProbe()
-        FramePacingProbe.shared.extraStatus = { [weak timer] in
-            guard let timer else { return "" }
-            return "· timer \(timer.phase) sw=\(timer.stopwatch.running) iv=\(timer.interval.status)"
-        }
         DemoSeed.apply(reminders: reminders, countdowns: countdowns, calendars: calendars, timer: timer, courses: courses)
         AppLanguage.applySaved()
         StarterContentLocalizer.apply(countdowns: countdowns, calendars: calendars, timer: timer, courses: courses)
@@ -51,7 +45,12 @@ struct TodoRemindersApp: App {
         _timerStore = State(initialValue: timer)
         _courseStore = StateObject(wrappedValue: courses)
         _backupService = StateObject(wrappedValue: backup)
-        _cloudSync = StateObject(wrappedValue: CloudSyncService(backup: backup))
+        let cloud = CloudSyncService(backup: backup)
+        let share = SharingService()
+        _cloudSync = StateObject(wrappedValue: cloud)
+        _sharing = StateObject(wrappedValue: share)
+        AppStores.register(reminders: reminders, countdowns: countdowns, calendars: calendars, timer: timer,
+                           courses: courses, backup: backup, cloudSync: cloud, sharing: share)
         _desktopWidgets = StateObject(wrappedValue: DesktopWidgetPublisher(reminders: reminders, countdowns: countdowns,
                                                                          calendar: calendars, courses: courses, timer: timer))
     }
@@ -97,6 +96,7 @@ struct TodoRemindersApp: App {
                 .fullScreenCover(item: $notificationScheduler.activeUrgentAlarm) { alarm in
                     UrgentAlarmView(alarm: alarm)
                         .interactiveDismissDisabled()
+                        .appStores()
                 }
         }
         .commands { AppCommands(center: AppCommandCenter.shared) }
@@ -307,6 +307,7 @@ struct RootTabView: View {
         .fullScreenCover(item: $sidebarWidget) { route in
             SidebarWidgetPreview(route: route)
                 .zoomDestination(id: route.widgetId, in: sidebarWidgetZoom)
+                .appStores()
         }
         .environmentObject(chrome)
         .environment(\.appChrome, chrome)
@@ -438,9 +439,9 @@ struct RootTabView: View {
             // panel jumped the last few points at the swap.
             handBackSystemBar(after: GlassTabNavigation.restingSettleDuration)
         }
-        .sheet(isPresented: $showTimerSkin) { TimerSkinSheet() }
+        .sheet(isPresented: $showTimerSkin) { TimerSkinSheet().appStores() }
         .sheet(item: $courseRoute) { route in
-            CourseNavigator(initial: route, inSheet: true)
+            CourseNavigator(initial: route, inSheet: true).appStores()
         }
         .modifier(DesktopWidgetNavigationModifier(chrome: chrome, visibleTabs: tabs))
     }

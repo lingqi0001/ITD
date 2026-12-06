@@ -799,6 +799,7 @@ struct ReminderScheduleSections: View {
                         .pixelHidesGlass()
                     }
             }
+            .appStores()
         }
     }
 
@@ -1286,6 +1287,7 @@ struct ReminderImagesSection: View {
                 .padding(24)
                 .accessibilityLabel("Close")
             }
+            .appStores()
         }
     }
 

@@ -43,7 +43,7 @@ struct LinkedTimerScreenModifier: ViewModifier {
     // The cover inherits the environment objects, TimerStore included.
     func body(content: Content) -> some View {
         content.fullScreenCover(isPresented: $isPresented) {
-            LinkedTimerPresentation(isPresented: $isPresented)
+            LinkedTimerPresentation(isPresented: $isPresented).appStores()
         }
     }
 }

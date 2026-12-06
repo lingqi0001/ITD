@@ -79,12 +79,15 @@ struct CountdownItemDetailView: View {
             }
         }
         .sheet(isPresented: $showInfo, onDismiss: infoDismissed) {
-            if case .own(let id) = route, let item = store.item(id: id) {
-                CountdownInfoSheet(item: item) {
-                    openTimerAfterDetails = true
-                    showInfo = false
+            Group {
+                if case .own(let id) = route, let item = store.item(id: id) {
+                    CountdownInfoSheet(item: item) {
+                        openTimerAfterDetails = true
+                        showInfo = false
+                    }
                 }
             }
+            .appStores()
         }
         .calendarSheets($sourceSheet)
         .linkedTimerScreen(isPresented: $showingTimer)
@@ -491,7 +494,7 @@ struct CountdownInfoSheet: View {
             }
         }
         .sheet(isPresented: $showingReminderLink) {
-            CountdownReminderLinkView(itemId: item.id)
+            CountdownReminderLinkView(itemId: item.id).appStores()
         }
         .calendarSheets($reminderSheet)
         .alert(

@@ -114,8 +114,8 @@ struct GroceryListView: View {
         .chromeAddAction(.reminders, id: "grocery-\(listId)", tint: list.color) {
             editorMode = .new(listId: listId, preset: nil)
         }
-        .sheet(item: $editorMode) { ReminderEditorView(mode: $0) }
-        .sheet(isPresented: $showListInfo) { ListEditorView(listId: listId) }
+        .sheet(item: $editorMode) { ReminderEditorView(mode: $0).appStores() }
+        .sheet(isPresented: $showListInfo) { ListEditorView(listId: listId).appStores() }
         .alert("Save as Template", isPresented: $showSaveTemplate) {
             TextField("Template Name", text: $templateName)
             Button("Cancel", role: .cancel) {}

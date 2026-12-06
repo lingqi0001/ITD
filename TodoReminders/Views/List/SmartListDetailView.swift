@@ -205,7 +205,7 @@ struct SmartListDetailView: View {
         }
         .tint(kind.tint)
         .sheet(item: $editorMode) { mode in
-            ReminderEditorView(mode: mode)
+            ReminderEditorView(mode: mode).appStores()
         }
         .confirmationDialog(
             "Clear all completed reminders?",

@@ -67,6 +67,7 @@ struct EventQuickActionBar: View {
                 apply { $0.imageUris.append(contentsOf: uris) }
             }
             .ignoresSafeArea()
+            .appStores()
         }
     }
 

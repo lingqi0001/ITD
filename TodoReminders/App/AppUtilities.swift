@@ -106,6 +106,7 @@ struct AppSettingsSheet: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.isPixel) private var isPixel
     @AppStorage("app.appearance") private var appearance = "system"
+    @AppStorage(MacGlass.storageKey) private var macGlassStyle = MacGlass.liquid
     @AppStorage("app.language") private var appLanguage = "system"
     @AppStorage("navigation.reminders") private var showReminders = true
     @AppStorage("navigation.calendar") private var showCalendar = true
@@ -143,6 +144,13 @@ struct AppSettingsSheet: View {
                         Text("Dark").tag("dark")
                     }
                     SkinSettingsRow()
+                    // TEMPORARY Mac glass comparison (see MacGlass); only the glass skin draws glass.
+                    if MacGlass.isMac && !isPixel {
+                        Picker("Glass Effect (Mac Test)", selection: $macGlassStyle) {
+                            Text("Liquid Glass").tag(MacGlass.liquid)
+                            Text("Frosted Glass").tag(MacGlass.frosted)
+                        }
+                    }
                 }.pixelFormSection()
                 Section {
                     Picker("Language", selection: $appLanguage) {

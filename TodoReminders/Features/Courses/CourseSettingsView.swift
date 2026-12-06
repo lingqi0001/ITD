@@ -145,6 +145,7 @@ struct CourseSettingsView: View {
         .sheet(isPresented: $showGenerator) {
             CoursePeriodGeneratorView(initial: courseStore.book.bellGenerator, onClose: { showGenerator = false })
                 .presentationDetents([.large])
+                .appStores()
         }
         .background {
             // Scope the neutral alert tint separately from the form's themed controls.
@@ -273,6 +274,7 @@ private enum CourseSettingsDeletion {
 private struct CourseTermGlass: ViewModifier {
     let selected: Bool
     @Environment(\.isPixel) private var isPixel
+    @AppStorage(MacGlass.storageKey) private var macGlassStyle = MacGlass.liquid
 
     @ViewBuilder
     func body(content: Content) -> some View {
@@ -283,8 +285,8 @@ private struct CourseTermGlass: ViewModifier {
                 .pixelPanel(.raised)
         } else {
             #if compiler(>=6.2)
-            if #available(iOS 26.0, *) {
-                content.glassEffect(.regular.tint(.accentColor).interactive(), in: Capsule())
+            if #available(iOS 26.0, *), MacGlass.usesLiquid(macGlassStyle) {
+                content.glassEffect(.regular.tint(.accentColor).interactive(MacGlass.interactive), in: Capsule())
             } else {
                 fallback(content)
             }

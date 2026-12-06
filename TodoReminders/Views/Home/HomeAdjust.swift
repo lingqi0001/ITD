@@ -249,6 +249,7 @@ final class HomeAdjustModel: ObservableObject {
 /// Corner control on an adjusting card: native Liquid Glass on iOS 26, a material circle before.
 struct HomeCornerGlass: ViewModifier {
     @Environment(\.isPixel) private var isPixel
+    @AppStorage(MacGlass.storageKey) private var macGlassStyle = MacGlass.liquid
 
     @ViewBuilder
     func body(content: Content) -> some View {
@@ -263,8 +264,8 @@ struct HomeCornerGlass: ViewModifier {
     @ViewBuilder
     private func glass(_ content: Content) -> some View {
         #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            content.glassEffect(.regular.interactive(), in: Circle())
+        if #available(iOS 26.0, *), MacGlass.usesLiquid(macGlassStyle) {
+            content.glassEffect(.regular.interactive(MacGlass.interactive), in: Circle())
         } else {
             content.background(.ultraThinMaterial, in: Circle())
         }
@@ -277,6 +278,7 @@ struct HomeCornerGlass: ViewModifier {
 /// Capsule button in the "Hidden" tray: native glass on iOS 26, material before.
 struct HomeTrayGlass: ViewModifier {
     @Environment(\.isPixel) private var isPixel
+    @AppStorage(MacGlass.storageKey) private var macGlassStyle = MacGlass.liquid
 
     @ViewBuilder
     func body(content: Content) -> some View {
@@ -291,8 +293,8 @@ struct HomeTrayGlass: ViewModifier {
     @ViewBuilder
     private func glass(_ content: Content) -> some View {
         #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            content.glassEffect(.regular.interactive(), in: Capsule())
+        if #available(iOS 26.0, *), MacGlass.usesLiquid(macGlassStyle) {
+            content.glassEffect(.regular.interactive(MacGlass.interactive), in: Capsule())
         } else {
             content.pixelAwareBackground(.regularMaterial, in: Capsule())
         }

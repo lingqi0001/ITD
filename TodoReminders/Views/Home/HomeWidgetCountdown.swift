@@ -722,14 +722,48 @@ private func homeUpcomingCountdowns(data: HomeWidgetData, store: CountdownStore,
     }.map(\.0)
 }
 
+/// Per-item desktop countdown cards from the previous export. Every store change re-exports, and projecting
+/// all items on the main thread froze the app (~1 s with 286 items on a Mac, longer with 1000 on a phone);
+/// an unchanged item keeps its card until its next projected state is due.
 @MainActor
-func makeDesktopCountdownCards(data: HomeWidgetData, store: CountdownStore, dates: [Date], until: Date) -> [DesktopWidgetCard] {
+final class DesktopCountdownCardCache {
+    struct Entry {
+        let item: CountdownItem
+        let until: Date
+        let locale: String
+        let card: DesktopWidgetCard
+    }
+
+    var entries: [String: Entry] = [:]
+
+    /// The cached card moved to `now`. A widget shows each state until the next one, so the card reads the
+    /// same at `now` as it did when built while no later state has come due.
+    static func advance(_ card: DesktopWidgetCard, to now: Date) -> DesktopWidgetCard? {
+        guard card.states.count > 1, card.states[0].date <= now, now < card.states[1].date else { return nil }
+        var moved = card
+        moved.states[0].date = now
+        return moved
+    }
+}
+
+@MainActor
+func makeDesktopCountdownCards(data: HomeWidgetData, store: CountdownStore, dates: [Date], until: Date,
+                               cache: DesktopCountdownCardCache? = nil) -> [DesktopWidgetCard] {
     guard let now = dates.first else { return [] }
     let own = data.countdowns.filter { store.showHidden || !store.isHidden($0.id) }
     var seen = Set<String>()
     let items = (own + data.imported.map(\.item)).filter { seen.insert($0.id).inserted }
+    let locale = Locale.current.identifier
+    let calendar = Calendar.current
+    var fresh: [String: DesktopCountdownCardCache.Entry] = [:]
     var cards = items.map { item -> DesktopWidgetCard in
-        var boundaries = dates
+        if let hit = cache?.entries[item.id], hit.item == item, hit.until == until,
+           hit.locale == locale, let moved = DesktopCountdownCardCache.advance(hit.card, to: now) {
+            fresh[item.id] = hit
+            return moved
+        }
+        var boundaries: [Date] = []
+        var targetDays = Set<Date>()
         var cursor = now
         var expires = until
         // Use RepeatEngine through CountdownItem; do not derive repeats in the extension.
@@ -738,8 +772,16 @@ func makeDesktopCountdownCards(data: HomeWidgetData, store: CountdownStore, date
             let after = target.addingTimeInterval(0.01)
             guard after > cursor else { break }
             boundaries.append(after)
+            targetDays.insert(calendar.startOfDay(for: target))
             cursor = after
             if index == 511 { expires = after }
+        }
+        // Away from a target's own day every phrase is a whole number of days, so midnights are enough;
+        // the quarter-hour projections (hours / minutes left) are kept only on target days. This cut each
+        // card from ~100 states to ~8.
+        boundaries += dates.filter { date in
+            let day = calendar.startOfDay(for: date)
+            return date == now || day == date || targetDays.contains(day)
         }
         let states = Array(Set(boundaries)).sorted().filter { $0 < expires }.map { date -> DesktopWidgetState in
             let phrase = CountdownWidgetText.phrase(item, now: date)
@@ -754,9 +796,24 @@ func makeDesktopCountdownCards(data: HomeWidgetData, store: CountdownStore, date
                                                argb: item.resolvedArgb,
                                                coverPath: item.imagePath, states: states)
         card.validUntil = expires
+        fresh[item.id] = DesktopCountdownCardCache.Entry(item: item, until: until, locale: locale, card: card)
         return card
     }
-    let states = dates.map { date -> DesktopWidgetState in
+    cache?.entries = fresh
+    // The list re-sorted every countdown at each of ~100 projected dates. Its rows only change at midnight,
+    // on a shown item's own day (hours / minutes left) and when a shown item ends.
+    var listDays = Set<Date>()
+    var listBoundaries: [Date] = []
+    for item in homeUpcomingCountdowns(data: data, store: store, now: now).prefix(24) {
+        guard let target = item.targetDate(now: now), target < until else { continue }
+        listDays.insert(calendar.startOfDay(for: target))
+        listBoundaries.append(target.addingTimeInterval(0.01))
+    }
+    let listDates = Array(Set(dates.filter { date in
+        let day = calendar.startOfDay(for: date)
+        return date == now || day == date || listDays.contains(day)
+    } + listBoundaries)).sorted()
+    let states = listDates.map { date -> DesktopWidgetState in
         let upcoming = homeUpcomingCountdowns(data: data, store: store, now: date)
         return DesktopWidgetState(date: date, status: upcoming.isEmpty ? "empty" : "countdownList.ready",
                                   title: String(localized: "Countdowns"), value: String(upcoming.count),

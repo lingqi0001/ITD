@@ -19,6 +19,6 @@ struct LinkedTimerPresentation: View {
                 if item == .timerSkin { showTimerSkin = true }
                 else { utility = item }
             })
-            .sheet(isPresented: $showTimerSkin) { TimerSkinSheet() }
+            .sheet(isPresented: $showTimerSkin) { TimerSkinSheet().appStores() }
     }
 }

@@ -59,6 +59,8 @@ final class CountdownStore: ObservableObject {
     @Published private(set) var pinnedImportedIds: Set<String> = []
     /// Reminder lists excluded from the "From Reminders" section (Android source_lists_off).
     @Published private(set) var excludedListIds: Set<String> = []
+    /// Lists mirrored from Apple Reminders that the user turned on (they are off by default).
+    @Published private(set) var includedListIds: Set<String> = []
     /// Calendars excluded from the imported source section (Android source_calendars_off).
     @Published private(set) var excludedCalendarIds: Set<String> = []
     /// Calendars explicitly included even when subscriptions/holiday calendars are excluded by default.
@@ -87,6 +89,7 @@ final class CountdownStore: ObservableObject {
         static let pinnedImported = "countdown.pinnedImported"
         static let showHidden = "countdown.showHidden"
         static let listsOff = "countdown.sourceListsOff"
+        static let listsOn = "countdown.sourceListsOn"
         static let calendarsOff = "countdown.sourceCalendarsOff"
         static let calendarsOn = "countdown.sourceCalendarsOn"
         static let eventsOn = "countdown.sourceEventsOn"
@@ -105,6 +108,7 @@ final class CountdownStore: ObservableObject {
         hiddenIds = Set(defaults.stringArray(forKey: Keys.hidden) ?? [])
         pinnedImportedIds = Set(defaults.stringArray(forKey: Keys.pinnedImported) ?? [])
         excludedListIds = Set(defaults.stringArray(forKey: Keys.listsOff) ?? [])
+        includedListIds = Set(defaults.stringArray(forKey: Keys.listsOn) ?? [])
         excludedCalendarIds = Set(defaults.stringArray(forKey: Keys.calendarsOff) ?? [])
         includedCalendarIds = Set(defaults.stringArray(forKey: Keys.calendarsOn) ?? [])
         pinnedEventIds = Set(defaults.stringArray(forKey: Keys.eventsOn) ?? [])
@@ -140,13 +144,19 @@ final class CountdownStore: ObservableObject {
 
     var hasHiddenItems: Bool { !hiddenIds.isEmpty }
 
-    func isListIncluded(_ listId: String) -> Bool { !excludedListIds.contains(listId) }
+    /// Lists mirrored from Apple Reminders are off by default: importing them should not fill Countdown.
+    func isListIncluded(_ list: ReminderList) -> Bool {
+        if includedListIds.contains(list.id) { return true }
+        if excludedListIds.contains(list.id) { return false }
+        return !list.isExternal
+    }
 
-    /// Subscribed and holiday calendars are off by default, matching Android SourceFilter.
+    /// Subscribed and holiday calendars are off by default, matching Android SourceFilter, and so are
+    /// calendars mirrored from Apple Calendar (importing them should not fill Countdown).
     func isCalendarIncluded(_ calendar: EventCalendar) -> Bool {
         if includedCalendarIds.contains(calendar.id) { return true }
         if excludedCalendarIds.contains(calendar.id) { return false }
-        return !calendar.isExcludedFromCountdownByDefault
+        return !calendar.isExcludedFromCountdownByDefault && !calendar.isExternal
     }
 
     /// Upcoming dated, open reminders and calendar events from included sources, soonest first.
@@ -159,7 +169,7 @@ final class CountdownStore: ObservableObject {
     ) -> [CountdownImportedItem] {
         let horizon = now.addingTimeInterval(Self.importHorizon)
         var out: [(Date, CountdownImportedItem)] = []
-        for list in lists where !list.isGroup && !list.isSmartList && isListIncluded(list.id) {
+        for list in lists where !list.isGroup && !list.isSmartList && isListIncluded(list) {
             for r in list.reminders {
                 guard !r.completed, r.dateEnabled, r.dueAt != nil, r.countdownId == nil else { continue }
                 var copy = r
@@ -494,9 +504,17 @@ final class CountdownStore: ObservableObject {
         saveSet(pinnedEventIds, Keys.eventsOn)
     }
 
-    func toggleListIncluded(_ listId: String) {
-        if excludedListIds.contains(listId) { excludedListIds.remove(listId) } else { excludedListIds.insert(listId) }
+    func toggleListIncluded(_ list: ReminderList) {
+        let shouldInclude = !isListIncluded(list)
+        includedListIds.remove(list.id)
+        excludedListIds.remove(list.id)
+        if shouldInclude {
+            includedListIds.insert(list.id)
+        } else {
+            excludedListIds.insert(list.id)
+        }
         saveSet(excludedListIds, Keys.listsOff)
+        saveSet(includedListIds, Keys.listsOn)
     }
 
     func toggleCalendarIncluded(_ calendar: EventCalendar) {

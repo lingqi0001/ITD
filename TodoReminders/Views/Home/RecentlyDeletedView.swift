@@ -252,7 +252,7 @@ struct RecentlyDeletedView: View {
             Text("These items and their time records will be permanently deleted.")
         }
         .sheet(isPresented: $showMoveSheet) {
-            moveToListSheet
+            moveToListSheet.appStores()
         }
     }
 
@@ -598,7 +598,7 @@ struct RecentlyDeletedView: View {
             .reminderGlass(cornerRadius: 22)
             .disabled(selected.isEmpty)
             .popover(isPresented: $confirmSelectionDelete, attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) {
-                selectionDeletePopover
+                selectionDeletePopover.appStores()
             }
         }
         .padding(.horizontal, 20)

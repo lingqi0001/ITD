@@ -14,6 +14,8 @@ struct CountdownRootView: View {
     @EnvironmentObject private var calendarStore: CalendarStore
 
     @State private var path: [CountdownRoute] = []
+    /// Per multi-column section: the slice of its height (in the section's own coordinates) to build cells for.
+    @State private var gridWindows: [String: ClosedRange<CGFloat>] = [:]
     @SceneStorage("countdown.pathData") private var pathData = Data()
     @State private var editorTarget: CountdownEditorTarget?
     @State private var showingBirthdayImport = false
@@ -87,10 +89,10 @@ struct CountdownRootView: View {
         .chromeSuppressed(.countdown, "countdown-search", searchPresented || editMode.isEditing)
         .onChromePopToRoot(.countdown) { pathBinding.wrappedValue = [] }
         .sheet(item: $editorTarget) { target in
-            CountdownItemEditor(original: target.item)
+            CountdownItemEditor(original: target.item).appStores()
         }
         .sheet(isPresented: $showingBirthdayImport) {
-            CalendarBirthdayImportView()
+            CalendarBirthdayImportView().appStores()
         }
         .alert(
             "Delete Countdown?",
@@ -127,6 +129,26 @@ struct CountdownRootView: View {
         var upcoming: [CountdownItem]
         var imported: [CountdownImportedItem]
         var ended: [CountdownItem]
+        /// Rows a pinned / upcoming row may move among, and rows a pinned / ended row may move among.
+        /// Built once per page update; each row used to rebuild its own set.
+        private(set) var activeDragIds: Set<String> = []
+        private(set) var endedDragIds: Set<String> = []
+
+        init(pinned: [CountdownItem], pinnedImported: [CountdownImportedItem], upcoming: [CountdownItem],
+             imported: [CountdownImportedItem], ended: [CountdownItem]) {
+            self.pinned = pinned
+            self.pinnedImported = pinnedImported
+            self.upcoming = upcoming
+            self.imported = imported
+            self.ended = ended
+            refreshDragIds()
+        }
+
+        mutating func refreshDragIds() {
+            let pinnedIds = pinned.map(\.id)
+            activeDragIds = Set(pinnedIds + upcoming.map(\.id))
+            endedDragIds = Set(pinnedIds + ended.map(\.id))
+        }
 
         var isEmpty: Bool { pinned.isEmpty && pinnedImported.isEmpty && upcoming.isEmpty && imported.isEmpty && ended.isEmpty }
     }
@@ -217,6 +239,7 @@ struct CountdownRootView: View {
         } else {
             return sections
         }
+        preview.refreshDragIds()
         return preview
     }
 
@@ -246,8 +269,7 @@ struct CountdownRootView: View {
     /// can go straight on to drag.
     private func rowDragActions(_ item: CountdownItem, in s: Sections) -> ListRowDragActions? {
         guard gestureReorderEnabled, resizingId == nil else { return nil }
-        var ids = Set(s.pinned.map(\.id))
-        ids.formUnion(item.isEnded(now: now) ? s.ended.map(\.id) : s.upcoming.map(\.id))
+        let ids = item.isEnded(now: now) ? s.endedDragIds : s.activeDragIds
         return ListRowDragActions(
             accepts: { ids.contains($0) },
             willLift: { _ in enterEditMode() },
@@ -264,7 +286,7 @@ struct CountdownRootView: View {
 
     private func list(_ s: Sections, starts: Set<String>) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: isPixel ? 0 : 20) {
+            LazyVStack(alignment: .leading, spacing: isPixel ? 0 : 20) {
                 if !s.pinned.isEmpty || !s.pinnedImported.isEmpty {
                     let entries = s.pinned.map(GridCell.own) + s.pinnedImported.map(GridCell.imported)
                     listSection("Pinned", entries: entries, starts: starts, s: s)
@@ -320,18 +342,22 @@ struct CountdownRootView: View {
                     .padding(.leading, 4)
             }
             if columns > 1 {
-                multiColumnGroups(groups, rows: rows, s: s)
+                multiColumnGroups(groups, rows: rows, s: s, key: String(localized: title))
                     .id(columns)
-            } else {
-                VStack(spacing: isPixel ? 12 : 10) {
+            } else if isPixel {
+                VStack(spacing: 12) {
                     listGroups(groups, rows: rows, s: s)
+                }
+            } else {
+                LazyVStack(spacing: 0) {
+                    lazyListRows(groups, rows: rows, s: s)
                 }
             }
         }
     }
 
     @ViewBuilder
-    private func multiColumnGroups(_ groups: [[GridCell]], rows: [String], s: Sections) -> some View {
+    private func multiColumnGroups(_ groups: [[GridCell]], rows: [String], s: Sections, key: String) -> some View {
         let u = PixelMetrics.cell(2, scale: displayScale)
         let gap: CGFloat = isPixel ? 12 : 10
         let plan = CountdownMultiColumnLayout.plan(
@@ -345,10 +371,15 @@ struct CountdownRootView: View {
         )
         let entryById = Dictionary(groups.flatMap { $0 }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let groupById = Dictionary(groups.compactMap { g in g.first.map { ($0.id, g) } }, uniquingKeysWith: { first, _ in first })
+        // A layout builds every child, so only cells near the visible part of the section are given to it
+        // (the grid keeps its full height); 286 imported countdowns on a wide Mac window built every row.
+        let window = gridWindows[key] ?? 0...1600
+        let shownGroups = plan.groups.filter { $0.y + $0.height >= window.lowerBound && $0.y <= window.upperBound }
+        let shownCells = plan.cells.filter { $0.y + $0.height >= window.lowerBound && $0.y <= window.upperBound }
 
         CountdownSectionGridLayout(columns: columns, gap: gap, totalHeight: plan.totalHeight) {
             if isPixel {
-                ForEach(plan.groups) { placedGroup in
+                ForEach(shownGroups) { placedGroup in
                     let groupEntries = groupById[placedGroup.id] ?? []
                     pixelMultiColumnGroupCard(placedGroup, entries: groupEntries, section: rows, cell: u, s: s)
                         .layoutValue(key: CountdownSectionSlotKey.self, value: CountdownSectionSlot(
@@ -361,7 +392,7 @@ struct CountdownRootView: View {
                         ))
                 }
             } else {
-                ForEach(plan.cells) { cell in
+                ForEach(shownCells) { cell in
                     if let entry = entryById[cell.id], let group = groupById[cell.groupId] {
                         let shape = cellShape(cell.corners)
                         let topHairline = cell.topNeighborId.map { topId in
@@ -392,6 +423,13 @@ struct CountdownRootView: View {
                     }
                 }
             }
+        }
+        .onGeometryChange(for: CGRect?.self) { $0.bounds(of: .scrollView) } action: { visible in
+            guard let visible else { return }
+            // Cells are built 600 pt past each visible edge, and the slice moves in 300 pt steps.
+            let step: CGFloat = 300
+            let next = (floor(visible.minY / step) - 2) * step ... (ceil(visible.maxY / step) + 2) * step
+            if gridWindows[key] != next { gridWindows[key] = next }
         }
     }
 
@@ -525,6 +563,52 @@ struct CountdownRootView: View {
             }
             .frame(maxWidth: .infinity, alignment: .topLeading)
             .modifier(CountdownListCard(isPixel: isPixel, cell: u, cornerRadius: Self.groupCornerRadius))
+        }
+    }
+
+    private struct FlatRow: Identifiable {
+        let entry: GridCell
+        let index: Int
+        let count: Int
+        let lastGroup: Bool
+        var id: String { entry.id }
+    }
+
+    /// Single-column rows as direct children of a lazy stack, so only rows on screen are built: one list
+    /// card of 1000 countdowns built every row (each with swipe, drag and menu hosts) and froze the page.
+    /// Each row draws its own slice of the list card: background in the row's shape, the hairline under
+    /// it, and the gap after the last row of a list.
+    private func lazyListRows(_ groups: [[GridCell]], rows: [String], s: Sections) -> some View {
+        let lastGroup = groups.count - 1
+        var flat: [FlatRow] = []
+        for (g, group) in groups.enumerated() {
+            for (index, entry) in group.enumerated() {
+                flat.append(FlatRow(entry: entry, index: index, count: group.count, lastGroup: g == lastGroup))
+            }
+        }
+        return ForEach(flat) { row in
+            let shape = groupRowShape(index: row.index, count: row.count)
+            Group {
+                switch row.entry {
+                case .own(let item):
+                    ownRow(item, shape: shape, groupCount: row.count, section: rows,
+                           dragActions: rowDragActions(item, in: s))
+                case .imported(let imp):
+                    importedRow(imp, shape: shape, groupCount: row.count, section: rows)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if row.index < row.count - 1 && row.entry.item.imagePath == nil {
+                    Color(uiColor: .separator)
+                        .opacity(0.55)
+                        .frame(height: 0.5)
+                        .padding(.leading, 60)
+                        .allowsHitTesting(false)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .background(CountdownPalette.rowBackground, in: shape)
+            .padding(.bottom, row.index == row.count - 1 && !row.lastGroup ? 10 : 0)
         }
     }
 
@@ -982,9 +1066,9 @@ struct CountdownRootView: View {
         AppMenu {
             ForEach(reminderStore.reminderLists) { list in
                 Button {
-                    store.toggleListIncluded(list.id)
+                    store.toggleListIncluded(list)
                 } label: {
-                    if store.isListIncluded(list.id) {
+                    if store.isListIncluded(list) {
                         Label(list.name, systemImage: "checkmark")
                     } else {
                         Text(list.name)
@@ -993,7 +1077,7 @@ struct CountdownRootView: View {
             }
         } label: {
             let lists = reminderStore.reminderLists
-            let shown = lists.filter { store.isListIncluded($0.id) }.count
+            let shown = lists.filter { store.isListIncluded($0) }.count
             Label {
                 Text("Reminder Lists")
                 Text("\(shown) of \(lists.count) shown")

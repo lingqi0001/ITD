@@ -222,10 +222,10 @@ struct ListDetailView: View {
             }
         }
         .sheet(item: $editorMode) { mode in
-            ReminderEditorView(mode: mode)
+            ReminderEditorView(mode: mode).appStores()
         }
         .sheet(isPresented: $showListInfo) {
-            ListEditorView(listId: listId)
+            ListEditorView(listId: listId).appStores()
         }
         .confirmationDialog("Delete selected reminders?", isPresented: $confirmDeleteSelection, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
@@ -278,7 +278,7 @@ struct ListDetailView: View {
         } message: {
             Text("This will delete all reminders in this list.")
         }
-        .sheet(isPresented: $showShare) { ListShareSheet(listId: listId) }
+        .sheet(isPresented: $showShare) { ListShareSheet(listId: listId).appStores() }
         .task(id: "\(listId)|\(cloud.session?.accountKey ?? "")|\(cloud.isAvailable)") {
             guard let session = cloud.session, let client = cloud.activeClient else { return }
             let state = sharing.listState(list, session: session)

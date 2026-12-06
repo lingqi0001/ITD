@@ -6,6 +6,7 @@ import UIKit
 struct ReminderGlass: ViewModifier {
     var cornerRadius: CGFloat = 16
     @Environment(\.isPixel) private var isPixel
+    @AppStorage(MacGlass.storageKey) private var macGlassStyle = MacGlass.liquid
 
     @ViewBuilder
     func body(content: Content) -> some View {
@@ -21,8 +22,8 @@ struct ReminderGlass: ViewModifier {
     @ViewBuilder
     private func glass(_ content: Content) -> some View {
         #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            content.glassEffect(.regular.interactive(), in: .rect(cornerRadius: cornerRadius))
+        if #available(iOS 26.0, *), MacGlass.usesLiquid(macGlassStyle) {
+            content.glassEffect(.regular.interactive(MacGlass.interactive), in: .rect(cornerRadius: cornerRadius))
         } else {
             fallback(content)
         }
@@ -90,6 +91,7 @@ private struct DiscardChangesPopover: ViewModifier {
             .padding(.vertical, 8)
             .frame(width: 248)
             .presentationCompactAdaptation(.popover)
+            .appStores()
         }
     }
 }
@@ -174,14 +176,17 @@ struct GlassOrPixel<S: Shape>: ViewModifier {
     let shape: S
     var interactive: Bool = true
     @Environment(\.isPixel) private var isPixel
+    @AppStorage(MacGlass.storageKey) private var macGlassStyle = MacGlass.liquid
 
     @ViewBuilder
     func body(content: Content) -> some View {
         if isPixel {
             // The pixel panel ignores touches, so keep the whole shape tappable like the glass was.
             content.pixelPanel(.raised).contentShape(Rectangle())
+        } else if MacGlass.usesLiquid(macGlassStyle) {
+            content.glassEffect(.regular.interactive(interactive && MacGlass.interactive), in: shape)
         } else {
-            content.glassEffect(.regular.interactive(interactive), in: shape)
+            content.background(.ultraThinMaterial, in: shape)
         }
     }
 }

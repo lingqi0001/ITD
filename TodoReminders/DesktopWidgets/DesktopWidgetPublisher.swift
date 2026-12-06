@@ -12,6 +12,9 @@ final class DesktopWidgetPublisher: ObservableObject {
     private let timer: TimerStore
     private var subscriptions = Set<AnyCancellable>()
     private var pending: Task<Void, Never>?
+    private let countdownCards = DesktopCountdownCardCache()
+    /// Encoding, hashing and writing every card file took a large share of each export; it runs here, in order.
+    private static let saveQueue = DispatchQueue(label: "com.lingqi.chrono.desktop-widgets.save", qos: .utility)
 
     init(reminders: ReminderStore, countdowns: CountdownStore, calendar: CalendarStore,
          courses: CourseStore, timer: TimerStore) {
@@ -65,19 +68,25 @@ final class DesktopWidgetPublisher: ObservableObject {
                                                                      calendars: calendar.calendars, now: now),
                                   events: calendar.events, calendars: calendar.calendars, lists: reminders.lists,
                                   courseBook: courses.book, presets: timer.presets, sequences: timer.sequences)
-        var cards = makeDesktopCountdownCards(data: data, store: countdowns, dates: dates, until: until)
+        var cards = makeDesktopCountdownCards(data: data, store: countdowns, dates: dates, until: until,
+                                              cache: countdownCards)
         cards.append(makeDesktopAgendaCard(data: data, dates: dates))
         cards.append(CourseHomeWidget.desktopCard(data: data, dates: dates))
         cards += makeDesktopTimerCards(timer: timer, now: now, until: until)
         let snapshot = DesktopWidgetSnapshot(generatedAt: now, validUntil: until,
                                              timeZoneIdentifier: TimeZone.current.identifier,
                                              localeIdentifier: Locale.current.identifier, cards: cards)
-        do {
-            // Reload only kinds whose visible content changed, after all files are written; this keeps
-            // WidgetKit's daily reload budget for real edits.
-            let changed = try storage.save(snapshot)
-            for kind in changed { WidgetCenter.shared.reloadTimelines(ofKind: kind.widgetKind) }
-        } catch { DiagLog.shared.log("Desktop widgets: snapshot export failed (group \(storage.groupIdentifier ?? "-")): \(error)") }
+        Self.saveQueue.async {
+            do {
+                // Reload only kinds whose visible content changed, after all files are written; this keeps
+                // WidgetKit's daily reload budget for real edits.
+                let changed = try storage.save(snapshot)
+                guard !changed.isEmpty else { return }
+                DispatchQueue.main.async {
+                    for kind in changed { WidgetCenter.shared.reloadTimelines(ofKind: kind.widgetKind) }
+                }
+            } catch { DiagLog.shared.log("Desktop widgets: snapshot export failed (group \(storage.groupIdentifier ?? "-")): \(error)") }
+        }
     }
 }
 

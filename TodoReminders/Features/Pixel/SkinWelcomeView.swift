@@ -203,6 +203,7 @@ struct SkinSettingsRow: View {
                     controller.select(picked)
                     presenting = false
                 }
+                .appStores()
             }
         }
     }

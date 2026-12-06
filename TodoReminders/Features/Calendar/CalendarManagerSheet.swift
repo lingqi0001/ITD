@@ -120,11 +120,14 @@ struct CalendarManagerSheet: View {
                 Text(importMessage ?? "")
             }
             .sheet(item: $adding) { kind in
-                switch kind {
-                case .calendar: CalendarNewView()
-                case .subscription: CalendarSubscriptionView()
-                case .holiday: CalendarHolidaySheet()
+                Group {
+                    switch kind {
+                    case .calendar: CalendarNewView()
+                    case .subscription: CalendarSubscriptionView()
+                    case .holiday: CalendarHolidaySheet()
+                    }
                 }
+                .appStores()
             }
         }
     }

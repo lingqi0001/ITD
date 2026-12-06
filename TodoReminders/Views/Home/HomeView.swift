@@ -223,19 +223,22 @@ struct HomeView: View {
         .bottomSearchBar(isPresented: $searchPresented, text: $searchText)
         .toolbar { toolbarContent }
         .sheet(isPresented: $showWidgetGallery, onDismiss: { DiagLog.shared.log("sheet dismissed"); DiagLog.shared.extend(20) }) {
-            let _ = DiagLog.shared.count("HomeView.sheetContent")
-            HomeWidgetDataProvider(addedIds: Set(gridIds), shared: widgetDataBuilder) {
-                HomeWidgetGallerySheet(
-                    // The home grid's own cell width (already measured): the sheet never measures itself.
-                    cellWidth: max(40, (gridWidth - 24) / 4),
-                    onAdd: { addWidget($0) },
-                    onAddEvent: { eventId in
-                        DiagLog.shared.log("HomeView.sheet.onAddEvent eventId=\(eventId)")
-                        countdownStore?.pinEvent(eventId)
-                        addWidget(homeEventCountdownWidgetId(eventId))
-                    }
-                )
+            Group {
+                let _ = DiagLog.shared.count("HomeView.sheetContent")
+                HomeWidgetDataProvider(addedIds: Set(gridIds), shared: widgetDataBuilder) {
+                    HomeWidgetGallerySheet(
+                        // The home grid's own cell width (already measured): the sheet never measures itself.
+                        cellWidth: max(40, (gridWidth - 24) / 4),
+                        onAdd: { addWidget($0) },
+                        onAddEvent: { eventId in
+                            DiagLog.shared.log("HomeView.sheet.onAddEvent eventId=\(eventId)")
+                            countdownStore?.pinEvent(eventId)
+                            addWidget(homeEventCountdownWidgetId(eventId))
+                        }
+                    )
+                }
             }
+            .appStores()
         }
         .fullScreenCover(item: $previewPreset) { preset in
             TimerPresetPreview(
@@ -256,6 +259,7 @@ struct HomeView: View {
             )
             // Grows out of the shortcut widget and shrinks back into it (iOS 18 zoom), like the countdowns.
             .zoomDestination(id: HomeWidgetKind.timerShortcut.id(preset.id), in: widgetZoom)
+            .appStores()
         }
         // Already saved by HomeWidgetBridge; an open adjust draft takes it too so Done keeps it.
         .sheet(item: $presetEdit) { req in
@@ -264,6 +268,7 @@ struct HomeView: View {
                 onSave: { timerStore?.savePreset($0) },
                 onDelete: { timerStore?.deletePreset(req.preset) }
             )
+            .appStores()
         }
         .onReceive(NotificationCenter.default.publisher(for: .homeWidgetAdd)) { note in
             if adjust.active, let id = note.object as? String {
@@ -288,6 +293,7 @@ struct HomeView: View {
         .sheet(item: $sheet) { sheet in
             sheetContent(sheet)
                 .environmentObject(store)
+                .appStores()
         }
     }
 
@@ -332,6 +338,7 @@ struct HomeView: View {
         .sheet(item: $sheet) { sheet in
             sheetContent(sheet)
                 .environmentObject(store)
+                .appStores()
         }
     }
 

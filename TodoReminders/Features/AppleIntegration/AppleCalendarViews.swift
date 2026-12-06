@@ -316,7 +316,7 @@ private struct AppleCalendarDetailView: View {
             Text(errorText ?? "")
         }
         .sheet(item: $newCalendarAccount) { account in
-            AppleNewCalendarSheet(account: account) { error in errorText = error }
+            AppleNewCalendarSheet(account: account) { error in errorText = error }.appStores()
         }
     }
 

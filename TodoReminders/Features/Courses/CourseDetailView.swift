@@ -47,7 +47,7 @@ struct CourseDetailView: View {
             }
         }
         .linkedTimerScreen(isPresented: $showingTimer)
-        .sheet(item: $editingReminder) { ReminderEditorView(mode: .edit(reminderId: $0.id)) }
+        .sheet(item: $editingReminder) { ReminderEditorView(mode: .edit(reminderId: $0.id)).appStores() }
         .sheet(item: $openCountdown) { item in
             NavigationStack {
                 if countdownStore.item(id: item.id) != nil {
@@ -56,6 +56,7 @@ struct CourseDetailView: View {
                     ContentUnavailableView("Countdown Deleted", systemImage: "trash")
                 }
             }
+            .appStores()
         }
     }
 

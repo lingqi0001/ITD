@@ -65,7 +65,7 @@ struct CalendarEventRow: View {
             if isEditing && active != inlineKey { finishEditing() }
         }
         .sheet(item: $countdownDraft, onDismiss: linkNewCountdown) { draft in
-            CountdownItemEditor(original: nil, prefill: draft.item)
+            CountdownItemEditor(original: nil, prefill: draft.item).appStores()
         }
     }
 

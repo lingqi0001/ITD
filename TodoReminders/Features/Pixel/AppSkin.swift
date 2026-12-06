@@ -184,6 +184,7 @@ private struct PixelSkinRootModifier: ViewModifier {
                     showWelcome = false
                 }
                 .interactiveDismissDisabled()
+                .appStores()
             }
     }
 }

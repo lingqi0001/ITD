@@ -291,7 +291,7 @@ struct TimerRootView: View {
         }
         .sheet(item: Binding(get: { editingReminderId.map(TimerSearchEdit.init) },
                              set: { editingReminderId = $0?.id })) { edit in
-            ReminderEditorView(mode: .edit(reminderId: edit.id))
+            ReminderEditorView(mode: .edit(reminderId: edit.id)).appStores()
         }
         .sheet(item: $presetRequest) { req in
             TimerPresetEditor(
@@ -305,6 +305,7 @@ struct TimerRootView: View {
                 onDelete: { store.deletePreset(req.preset) }
             )
             .environmentObject(store)
+            .appStores()
         }
         .sheet(item: $sequenceRequest) { req in
             IntervalEditorView(
@@ -315,6 +316,7 @@ struct TimerRootView: View {
                     pathBinding.wrappedValue.removeAll()
                 }
             )
+            .appStores()
         }
         .fullScreenCover(item: $previewPreset) { preset in
             TimerPresetPreview(
@@ -332,6 +334,7 @@ struct TimerRootView: View {
                 },
                 onClose: { previewPreset = nil }
             )
+            .appStores()
         }
         .fullScreenCover(isPresented: $isFullscreen) {
             TimerFullscreenView(onDismiss: { isFullscreen = false })
@@ -340,6 +343,7 @@ struct TimerRootView: View {
                 .environmentObject(calendarStore)
                 .environmentObject(countdownStore)
                 .preferredColorScheme(forcedScheme)
+                .appStores()
         }
         .alert("Timer", isPresented: $store.doneAlertPending) {
             Button("Repeat") { store.startCountdown() }
@@ -1363,6 +1367,7 @@ struct TimerPresetEditor: View {
                     draft.links = links
                 }
                 .environmentObject(store)
+                .appStores()
             }
         }
     }

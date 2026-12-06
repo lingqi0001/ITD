@@ -657,17 +657,21 @@ private struct QuadrantPresentations: ViewModifier {
     @EnvironmentObject private var calendarStore: CalendarStore
     func body(content: Content) -> some View {
         content
-            .sheet(item: $controller.editorMode) { ReminderEditorView(mode: $0) }
+            .sheet(item: $controller.editorMode) { ReminderEditorView(mode: $0).appStores() }
             .sheet(isPresented: Binding(get: { controller.eventEditorMode != nil }, set: { if !$0 { controller.eventEditorMode = nil } })) {
-                if let mode = controller.eventEditorMode {
-                    CalendarEventEditorView(mode: mode)
+                Group {
+                    if let mode = controller.eventEditorMode {
+                        CalendarEventEditorView(mode: mode)
+                    }
                 }
+                .appStores()
             }
             .sheet(item: $controller.scheduleRequest) { request in
                 QuadrantScheduleSheet(reminderTitle: controller.find(request.itemKey, reminders: store, calendars: calendarStore)?.title ?? "",
                                       initialDate: initialDate(for: request)) { date in
                     controller.applySchedule(request, date: date, reminders: store, calendars: calendarStore)
                 }
+                .appStores()
             }
             .alert("Delete Item?", isPresented: presence(\.deletePrompt), presenting: controller.deletePrompt) { item in
                 Button("Cancel", role: .cancel) {}

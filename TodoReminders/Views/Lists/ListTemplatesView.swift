@@ -128,8 +128,8 @@ struct ListTemplatesView: View {
                     }
                 }
             }
-            .sheet(item: $sharingTemplate) { TemplateShareSheet(template: $0) }
-            .sheet(item: $editingTemplate) { TemplateEditorView(template: $0) }
+            .sheet(item: $sharingTemplate) { TemplateShareSheet(template: $0).appStores() }
+            .sheet(item: $editingTemplate) { TemplateEditorView(template: $0).appStores() }
             .environment(\.editMode, $editMode)
             .alert("Name List", isPresented: Binding(
                 get: { selected != nil }, set: { if !$0 { selected = nil } }
@@ -263,9 +263,12 @@ private struct TemplateEditorView: View {
                     .disabled(listName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .sheet(isPresented: Binding(get: { editingReminderID != nil }, set: { if !$0 { editingReminderID = nil } })) {
-                if let id = editingReminderID, let index = draft.snapshot.reminders.firstIndex(where: { $0.id == id }) {
-                    TemplateReminderEditor(reminder: $draft.snapshot.reminders[index], sections: draft.snapshot.sections)
+                Group {
+                    if let id = editingReminderID, let index = draft.snapshot.reminders.firstIndex(where: { $0.id == id }) {
+                        TemplateReminderEditor(reminder: $draft.snapshot.reminders[index], sections: draft.snapshot.sections)
+                    }
                 }
+                .appStores()
             }
         }
     }
