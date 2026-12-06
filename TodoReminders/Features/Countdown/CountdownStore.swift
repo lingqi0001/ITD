@@ -685,7 +685,7 @@ final class CountdownStore: ObservableObject {
 private extension EventCalendar {
     /// Mirrors Android `TodoCalendar.isExcludedByDefault()` for countdown source filtering.
     var isExcludedFromCountdownByDefault: Bool {
-        let holidayWords = ["holiday", "holidays", "节假日", "假日", "节日", "假期", "法定"]
+        let holidayWords = ["holiday", "holidays"] + MatchTerms.holidayWordsCJK
         return isSubscription || holidayWords.contains { name.localizedCaseInsensitiveContains($0) }
     }
 }

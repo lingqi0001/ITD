@@ -1,0 +1,553 @@
+{
+ "subjects": {
+  "calculus": {
+   "keywords": [
+    "高数",
+    "高等数学",
+    "微积分",
+    "数学",
+    "数分",
+    "calculus",
+    "math"
+   ],
+   "exact": []
+  },
+  "linear": {
+   "keywords": [
+    "线代",
+    "线性代数",
+    "代数",
+    "矩阵",
+    "algebra",
+    "linear",
+    "matri"
+   ],
+   "exact": []
+  },
+  "probability": {
+   "keywords": [
+    "概率",
+    "随机",
+    "probab"
+   ],
+   "exact": []
+  },
+  "statistics": {
+   "keywords": [
+    "统计",
+    "statist"
+   ],
+   "exact": []
+  },
+  "physics": {
+   "keywords": [
+    "物理",
+    "力学",
+    "光学",
+    "电磁",
+    "热学",
+    "physic"
+   ],
+   "exact": []
+  },
+  "chemistry": {
+   "keywords": [
+    "化学",
+    "化工",
+    "chem"
+   ],
+   "exact": []
+  },
+  "biology": {
+   "keywords": [
+    "生物",
+    "生命",
+    "植物",
+    "生态",
+    "biolog",
+    "ecolog"
+   ],
+   "exact": []
+  },
+  "astronomy": {
+   "keywords": [
+    "天文",
+    "宇宙",
+    "astro"
+   ],
+   "exact": []
+  },
+  "geography": {
+   "keywords": [
+    "地理",
+    "地球",
+    "geog"
+   ],
+   "exact": []
+  },
+  "history": {
+   "keywords": [
+    "历史",
+    "史",
+    "histor"
+   ],
+   "exact": []
+  },
+  "english": {
+   "keywords": [
+    "英语",
+    "英文",
+    "外语",
+    "日语",
+    "法语",
+    "德语",
+    "韩语",
+    "俄语",
+    "翻译",
+    "english",
+    "japanese",
+    "french",
+    "german",
+    "spanish",
+    "language"
+   ],
+   "exact": []
+  },
+  "chinese": {
+   "keywords": [
+    "语文",
+    "文学",
+    "写作",
+    "中文",
+    "汉语",
+    "古文",
+    "诗",
+    "literat",
+    "writing",
+    "chinese",
+    "poetry"
+   ],
+   "exact": []
+  },
+  "speaking": {
+   "keywords": [
+    "口语",
+    "演讲",
+    "听力",
+    "沟通",
+    "交流",
+    "辩论",
+    "speak",
+    "speech",
+    "debate"
+   ],
+   "exact": []
+  },
+  "programming": {
+   "keywords": [
+    "编程",
+    "程序",
+    "代码",
+    "软件",
+    "算法",
+    "数据结构",
+    "计算机",
+    "java",
+    "python",
+    "c++",
+    "c语言",
+    "coding",
+    "program",
+    "code",
+    "software",
+    "algorithm",
+    "computer"
+   ],
+   "exact": []
+  },
+  "ai": {
+   "keywords": [
+    "人工智能",
+    "智能",
+    "机器学习",
+    "深度学习",
+    "神经网络",
+    "artificial",
+    "machine learning",
+    "deep learning"
+   ],
+   "exact": [
+    "ai"
+   ]
+  },
+  "database": {
+   "keywords": [
+    "数据库",
+    "数据",
+    "大数据",
+    "database",
+    "sql",
+    "data"
+   ],
+   "exact": []
+  },
+  "circuit": {
+   "keywords": [
+    "电路",
+    "电子",
+    "电工",
+    "电气",
+    "模电",
+    "数电",
+    "circuit",
+    "electr"
+   ],
+   "exact": []
+  },
+  "mechanics": {
+   "keywords": [
+    "机械",
+    "工程",
+    "制图",
+    "机电",
+    "材料",
+    "mechan",
+    "engineer"
+   ],
+   "exact": []
+  },
+  "architecture": {
+   "keywords": [
+    "建筑",
+    "土木",
+    "城市",
+    "规划",
+    "archit",
+    "civil"
+   ],
+   "exact": []
+  },
+  "design": {
+   "keywords": [
+    "设计",
+    "design"
+   ],
+   "exact": [
+    "ui",
+    "ux"
+   ]
+  },
+  "art": {
+   "keywords": [
+    "美术",
+    "绘画",
+    "艺术",
+    "素描",
+    "书法",
+    "painting",
+    "drawing",
+    "sketch"
+   ],
+   "exact": [
+    "art",
+    "arts",
+    "fine arts"
+   ]
+  },
+  "photography": {
+   "keywords": [
+    "摄影",
+    "影视",
+    "拍摄",
+    "电影",
+    "photo",
+    "film",
+    "cinema"
+   ],
+   "exact": []
+  },
+  "music": {
+   "keywords": [
+    "音乐",
+    "声乐",
+    "钢琴",
+    "乐理",
+    "合唱",
+    "music",
+    "piano",
+    "choir"
+   ],
+   "exact": []
+  },
+  "pe": {
+   "keywords": [
+    "体育",
+    "运动",
+    "篮球",
+    "足球",
+    "排球",
+    "羽毛球",
+    "网球",
+    "乒乓",
+    "健身",
+    "游泳",
+    "跑步",
+    "瑜伽",
+    "sport",
+    "gym",
+    "fitness",
+    "basketball",
+    "football",
+    "soccer",
+    "tennis",
+    "yoga"
+   ],
+   "exact": [
+    "pe"
+   ]
+  },
+  "psychology": {
+   "keywords": [
+    "心理",
+    "psych"
+   ],
+   "exact": []
+  },
+  "philosophy": {
+   "keywords": [
+    "哲学",
+    "思想",
+    "思政",
+    "马克思",
+    "毛概",
+    "伦理",
+    "逻辑",
+    "政治",
+    "philos",
+    "logic",
+    "ethic",
+    "politic"
+   ],
+   "exact": []
+  },
+  "economics": {
+   "keywords": [
+    "经济",
+    "金融",
+    "商业",
+    "市场",
+    "营销",
+    "管理",
+    "投资",
+    "econ",
+    "business",
+    "market",
+    "financ",
+    "manage"
+   ],
+   "exact": []
+  },
+  "accounting": {
+   "keywords": [
+    "会计",
+    "财务",
+    "审计",
+    "税",
+    "account",
+    "audit",
+    "taxation"
+   ],
+   "exact": [
+    "tax"
+   ]
+  },
+  "law": {
+   "keywords": [
+    "法律",
+    "法学",
+    "宪法",
+    "民法",
+    "刑法",
+    "法理",
+    "法规",
+    "legal",
+    "law"
+   ],
+   "exact": []
+  },
+  "medicine": {
+   "keywords": [
+    "医学",
+    "医",
+    "护理",
+    "药",
+    "解剖",
+    "病理",
+    "临床",
+    "medic",
+    "nurs",
+    "anatom",
+    "pharma"
+   ],
+   "exact": []
+  }
+ },
+ "groceryChineseSuffixes": [
+  {
+   "category": "beverages",
+   "suffixes": [
+    "果汁",
+    "橙汁",
+    "汽水",
+    "可乐",
+    "苏打水"
+   ]
+  },
+  {
+   "category": "coffee_tea",
+   "suffixes": [
+    "咖啡",
+    "拿铁",
+    "茶"
+   ]
+  },
+  {
+   "category": "wine_beer_spirits",
+   "suffixes": [
+    "啤酒",
+    "红酒",
+    "白酒",
+    "葡萄酒",
+    "洋酒"
+   ]
+  },
+  {
+   "category": "dairy_eggs_cheese",
+   "suffixes": [
+    "牛奶",
+    "酸奶",
+    "奶酪",
+    "芝士",
+    "鸡蛋"
+   ]
+  },
+  {
+   "category": "meat",
+   "suffixes": [
+    "猪肉",
+    "牛肉",
+    "羊肉",
+    "鸡肉",
+    "五花肉",
+    "排骨"
+   ]
+  },
+  {
+   "category": "breads_cereals",
+   "suffixes": [
+    "面包",
+    "吐司",
+    "麦片"
+   ]
+  },
+  {
+   "category": "bakery",
+   "suffixes": [
+    "蛋糕",
+    "蛋挞",
+    "可颂"
+   ]
+  },
+  {
+   "category": "oils_dressings",
+   "suffixes": [
+    "食用油",
+    "橄榄油",
+    "沙拉酱"
+   ]
+  },
+  {
+   "category": "sauces_condiments",
+   "suffixes": [
+    "酱油",
+    "辣酱",
+    "番茄酱",
+    "牛肉酱"
+   ]
+  },
+  {
+   "category": "snacks_candy",
+   "suffixes": [
+    "薯片",
+    "饼干",
+    "糖果",
+    "巧克力"
+   ]
+  },
+  {
+   "category": "personal_care_health",
+   "suffixes": [
+    "洗发水",
+    "沐浴露",
+    "牙膏",
+    "洗面奶"
+   ]
+  },
+  {
+   "category": "household_items",
+   "suffixes": [
+    "洗衣液",
+    "洗洁精",
+    "垃圾袋",
+    "纸巾"
+   ]
+  },
+  {
+   "category": "pet_care",
+   "suffixes": [
+    "猫粮",
+    "狗粮",
+    "猫砂"
+   ]
+  }
+ ],
+ "groceryFrozenCJK": [
+  "冷冻",
+  "冷凍",
+  "速冻",
+  "冰冻"
+ ],
+ "groceryCannedCJK": [
+  "罐装",
+  "罐头",
+  "罐頭"
+ ],
+ "groceryStripCJK": [
+  "新鲜",
+  "有机"
+ ],
+ "holidayWordsCJK": [
+  "节假日",
+  "假日",
+  "节日",
+  "假期",
+  "法定"
+ ],
+ "seasonLabelAliases": {
+  "春季": "Spring",
+  "夏季": "Summer",
+  "秋季": "Fall",
+  "冬季": "Winter"
+ },
+ "termSeasonWords": [
+  "春季",
+  "秋季"
+ ],
+ "termSuffix": "学期",
+ "groceryQuantityNumerals": "一二两三四五六七八九十百千万",
+ "groceryQuantityWords": [
+  "千克",
+  "毫升"
+ ],
+ "groceryQuantityChars": "瓶盒袋包斤克升听罐条个颗只块片箱打"
+}

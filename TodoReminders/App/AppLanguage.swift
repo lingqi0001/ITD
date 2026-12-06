@@ -31,7 +31,16 @@ enum AppLanguage {
         case "zh": code = "zh-Hans"
         default: code = Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "zh-Hans" : "en"
         }
-        return Bundle.main.path(forResource: code, ofType: "lproj").flatMap(Bundle.init(path:)) ?? .main
+        return bundle(for: code)
+    }
+
+    private static func bundle(for code: String) -> Bundle {
+        Bundle.main.path(forResource: code, ofType: "lproj").flatMap(Bundle.init(path:)) ?? .main
+    }
+
+    /// Looks up a previous display name when matching existing saved data.
+    static func text(_ key: String, in language: String) -> String {
+        bundle(for: language).localizedString(forKey: key, value: nil, table: nil)
     }
 
     /// The language the process started in.
@@ -56,45 +65,48 @@ enum StarterContentLocalizer {
     static func apply(countdowns: CountdownStore, calendars: CalendarStore, timer: TimerStore, courses: CourseStore) {
         guard AppLanguage.bundleIsChinese else { return }
 
-        let calendarNames: [String: (en: String, zh: String)] = [
-            EventCalendar.personalId: ("Personal", "个人"),
-            EventCalendar.workId: ("Work", "工作"),
-            courseCalendarId: ("Courses", "课程"),
+        let calendarKeys = [
+            EventCalendar.personalId: "Personal",
+            EventCalendar.workId: "Work",
+            courseCalendarId: "Courses",
         ]
         for cal in calendars.calendars {
-            guard let names = calendarNames[cal.id], cal.name == names.en else { continue }
+            guard let key = calendarKeys[cal.id], cal.name == AppLanguage.text(key, in: "en") else { continue }
             var renamed = cal
-            renamed.name = names.zh
+            renamed.name = AppLanguage.text(key, in: "zh-Hans")
             calendars.updateCalendar(renamed)
         }
 
-        let text: [String: String] = [
-            "New Year fireworks": "新年烟花",
-            "Gaokao finished": "高考结束",
-            "Past record": "过往记录",
-            "First met": "初次见面",
-            "The day we started getting things done": "从这天开始，一起把事情做完",
-            "Try Timer": "体验计时器",
-            "Plan this week": "规划这一周",
-            "Focus 35 min": "专注 35 分钟",
-            "Calculus": "高数",
-            "Prof. Chen": "陈教授",
-            "English": "英语",
-            "Ms. Lin": "林老师",
-            "Physics": "物理",
-            "Prof. Zhou": "周教授",
-            "Coding": "编程",
-            "Mr. Zhang": "张老师",
-            "Algebra": "线代",
-            "Dr. Wu": "吴老师",
-            "Psych": "心理",
-            "Ms. Su": "苏老师",
-            "Design": "设计",
-            "Ms. Xu": "许老师",
-            "PE": "体育",
-            "Coach Liu": "刘教练",
-            "Gym": "体育馆",
+        let starterKeys = [
+            "StarterContent.new_year_fireworks",
+            "StarterContent.gaokao_finished",
+            "StarterContent.past_record",
+            "StarterContent.first_met",
+            "StarterContent.the_day_we_started_getting_things_done",
+            "StarterContent.try_timer",
+            "StarterContent.plan_this_week",
+            "StarterContent.focus_35_min",
+            "StarterContent.calculus",
+            "StarterContent.prof_chen",
+            "StarterContent.english",
+            "StarterContent.ms_lin",
+            "StarterContent.physics",
+            "StarterContent.prof_zhou",
+            "StarterContent.coding",
+            "StarterContent.mr_zhang",
+            "StarterContent.algebra",
+            "StarterContent.dr_wu",
+            "StarterContent.psych",
+            "StarterContent.ms_su",
+            "StarterContent.design",
+            "StarterContent.ms_xu",
+            "StarterContent.pe",
+            "StarterContent.coach_liu",
+            "StarterContent.gym",
         ]
+        let text = Dictionary(uniqueKeysWithValues: starterKeys.map { key in
+            (AppLanguage.text(key, in: "en"), AppLanguage.text(key, in: "zh-Hans"))
+        })
         for id in [DemoSeed.newYearId, DemoSeed.gaokaoId, DemoSeed.firstMeetId] {
             guard var item = countdowns.items.first(where: { $0.id == id }) else { continue }
             var changed = false

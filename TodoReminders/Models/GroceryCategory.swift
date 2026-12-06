@@ -14,38 +14,28 @@ enum GroceryCategory: String, CaseIterable, Identifiable, Codable, Sendable {
 
     var id: String { rawValue }
 
-    var englishTitle: String {
-        switch self {
-        case .babyCare: "Baby Care"; case .bakery: "Bakery"; case .bakingItems: "Baking Items"
-        case .beverages: "Beverages"; case .breadsCereals: "Breads & Cereals"; case .cannedFoodsSoups: "Canned Foods & Soups"
-        case .coffeeTea: "Coffee & Tea"; case .dairyEggsCheese: "Dairy, Eggs & Cheese"; case .deli: "Deli"
-        case .frozenFoods: "Frozen Foods"; case .householdItems: "Household Items"; case .meat: "Meat"
-        case .oilsDressings: "Oils & Dressings"; case .pastaRiceBeans: "Pasta, Rice & Beans"
-        case .personalCareHealth: "Personal Care & Health"; case .petCare: "Pet Care"; case .produce: "Produce"
-        case .saucesCondiments: "Sauces & Condiments"; case .seafood: "Seafood"; case .snacksCandy: "Snacks & Candy"
-        case .spicesSeasonings: "Spices & Seasonings"; case .wineBeerSpirits: "Wine, Beer & Spirits"; case .other: "Other"
-        }
+    private var titleKey: String { "GroceryCategory.\(rawValue)" }
+
+    var title: String {
+        NSLocalizedString(titleKey, bundle: AppLanguage.stringsBundle, comment: "Grocery section name")
     }
 
-    var chineseTitle: String {
-        switch self {
-        case .babyCare: "婴儿护理"; case .bakery: "烘焙食品"; case .bakingItems: "烘焙原料"
-        case .beverages: "饮料"; case .breadsCereals: "面包与谷物"; case .cannedFoodsSoups: "罐头与汤品"
-        case .coffeeTea: "咖啡与茶"; case .dairyEggsCheese: "乳制品、蛋类与奶酪"; case .deli: "熟食"
-        case .frozenFoods: "冷冻食品"; case .householdItems: "家居用品"; case .meat: "肉类"
-        case .oilsDressings: "食用油与沙拉酱"; case .pastaRiceBeans: "意面、米与豆类"
-        case .personalCareHealth: "个人护理与健康"; case .petCare: "宠物护理"; case .produce: "生鲜果蔬"
-        case .saucesCondiments: "酱料与调味品"; case .seafood: "海鲜"; case .snacksCandy: "零食与糖果"
-        case .spicesSeasonings: "香料与调料"; case .wineBeerSpirits: "酒类"; case .other: "其他"
+    private static let savedTitles: [String: GroceryCategory] = {
+        var titles: [String: GroceryCategory] = [:]
+        for category in allCases {
+            for name in [category.rawValue,
+                         AppLanguage.text(category.titleKey, in: "en"),
+                         AppLanguage.text(category.titleKey, in: "zh-Hans")] {
+                let key = name.lowercased()
+                if titles[key] == nil { titles[key] = category }
+            }
         }
-    }
-
-    static var usesChinese: Bool { Locale.preferredLanguages.first?.hasPrefix("zh") == true }
-    var title: String { Self.usesChinese ? chineseTitle : englishTitle }
+        return titles
+    }()
 
     static func from(sectionTitle: String?) -> GroceryCategory? {
         guard let normalized = sectionTitle?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !normalized.isEmpty else { return nil }
-        return allCases.first { $0.rawValue == normalized || $0.englishTitle.lowercased() == normalized || $0.chineseTitle == normalized }
+        return savedTitles[normalized] ?? allCases.first { $0.title.lowercased() == normalized }
     }
 
     static func from(id: String?) -> GroceryCategory {
@@ -82,7 +72,7 @@ enum GroceryCategorizer {
         text = replacing(text, pattern: "^[\\s•*\\-–—;:.,#>]+", with: "")
         text = text.map { fractionCharacters.contains($0) ? " " : String($0) }.joined()
         text = replacing(text, pattern: "\\d+(?:[.,/]\\d+)?", with: " ")
-        text = replacing(text, pattern: "[一二两三四五六七八九十百千万\\d]+(?:千克|毫升|[瓶盒袋包斤克升听罐条个颗只块片箱打])", with: " ")
+        text = replacing(text, pattern: "[" + MatchTerms.groceryQuantityNumerals + "\\d]+(?:" + (MatchTerms.groceryQuantityWords + ["[" + MatchTerms.groceryQuantityChars + "]"]).joined(separator: "|") + ")", with: " ")
         text = replacing(text, pattern: "([\\u4E00-\\u9FFF])([a-zA-Z])", with: "$1 $2")
         text = replacing(text, pattern: "([a-zA-Z])([\\u4E00-\\u9FFF])", with: "$1 $2")
         let tokens = text.split(whereSeparator: \.isWhitespace).map(String.init)
@@ -144,15 +134,7 @@ enum GroceryCategorizer {
     }
 
     private static func inferChineseCategory(_ text: String) -> GroceryCategory? {
-        let rules: [(GroceryCategory, [String])] = [
-            (.beverages, ["果汁", "橙汁", "汽水", "可乐", "苏打水"]), (.coffeeTea, ["咖啡", "拿铁", "茶"]),
-            (.wineBeerSpirits, ["啤酒", "红酒", "白酒", "葡萄酒", "洋酒"]), (.dairyEggsCheese, ["牛奶", "酸奶", "奶酪", "芝士", "鸡蛋"]),
-            (.meat, ["猪肉", "牛肉", "羊肉", "鸡肉", "五花肉", "排骨"]), (.breadsCereals, ["面包", "吐司", "麦片"]),
-            (.bakery, ["蛋糕", "蛋挞", "可颂"]), (.oilsDressings, ["食用油", "橄榄油", "沙拉酱"]),
-            (.saucesCondiments, ["酱油", "辣酱", "番茄酱", "牛肉酱"]), (.snacksCandy, ["薯片", "饼干", "糖果", "巧克力"]),
-            (.personalCareHealth, ["洗发水", "沐浴露", "牙膏", "洗面奶"]), (.householdItems, ["洗衣液", "洗洁精", "垃圾袋", "纸巾"]),
-            (.petCare, ["猫粮", "狗粮", "猫砂"]),
-        ]
+        let rules: [(GroceryCategory, [String])] = MatchTerms.groceryChineseSuffixRules
         return rules.first(where: { rule in
             rule.1.contains(where: { ending in text.hasSuffix(ending) })
         })?.0
@@ -180,11 +162,11 @@ enum GroceryCategorizer {
 
     private static let chineseKeys = GroceryLexicon.chineseToEnglish.keys.sorted { $0.count > $1.count }
     private static let fractionCharacters = Set("½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞⅐⅑⅒")
-    private static let stripTokens: Set<String> = ["of", "a", "an", "the", "fresh", "organic", "raw", "新鲜", "有机", "cup", "cups", "tbsp", "tbs", "tablespoon", "tablespoons", "tsp", "teaspoon", "teaspoons", "oz", "ounce", "ounces", "lb", "lbs", "pound", "pounds", "g", "gr", "gram", "grams", "kg", "mg", "ml", "l", "liter", "liters", "litre", "litres", "pint", "pints", "quart", "quarts", "gallon", "gallons", "clove", "cloves", "sprig", "sprigs", "bunch", "slice", "slices", "stick", "sticks", "head", "stalk", "stalks", "piece", "pieces", "can", "cans", "jar", "jars", "package", "packages", "pkg", "pack", "packs", "bag", "bags", "box", "boxes", "bottle", "bottles", "container", "carton", "cartons", "dozen", "small", "medium", "large", "x"]
+    private static let stripTokens: Set<String> = Set(["of", "a", "an", "the", "fresh", "organic", "raw", "cup", "cups", "tbsp", "tbs", "tablespoon", "tablespoons", "tsp", "teaspoon", "teaspoons", "oz", "ounce", "ounces", "lb", "lbs", "pound", "pounds", "g", "gr", "gram", "grams", "kg", "mg", "ml", "l", "liter", "liters", "litre", "litres", "pint", "pints", "quart", "quarts", "gallon", "gallons", "clove", "cloves", "sprig", "sprigs", "bunch", "slice", "slices", "stick", "sticks", "head", "stalk", "stalks", "piece", "pieces", "can", "cans", "jar", "jars", "package", "packages", "pkg", "pack", "packs", "bag", "bags", "box", "boxes", "bottle", "bottles", "container", "carton", "cartons", "dozen", "small", "medium", "large", "x"]).union(MatchTerms.groceryStripCJK)
     private static let invariantPlurals: Set<String> = ["oats", "hummus", "couscous", "asparagus", "molasses", "cheerios", "tots", "lettuce", "rice", "cheese", "juice", "sauce", "bass", "swiss", "glass"]
     private static let frozenWords: Set<String> = ["frozen", "freeze", "congelado", "congelada", "congelados", "congeladas", "surgele", "surgelé", "surgelée", "tiefkühl", "tiefgekühlt", "tiefkuehl", "diepvries", "bevroren", "fryst", "pakaste"]
     private static let cannedWords: Set<String> = ["canned", "tinned", "tin", "tins", "can", "cans", "jar", "jars", "jarred", "enlatado", "enlatada", "conserva", "conservas", "conserve", "konserven"]
-    private static let frozenCJKTerms = ["冷冻", "冷凍", "速冻", "冰冻"]
-    private static let cannedCJKTerms = ["罐装", "罐头", "罐頭"]
+    private static let frozenCJKTerms = MatchTerms.groceryFrozenCJK
+    private static let cannedCJKTerms = MatchTerms.groceryCannedCJK
     private static let nonFoodCanPhrases = ["trash can", "garbage can", "watering can", "tin foil"]
 }

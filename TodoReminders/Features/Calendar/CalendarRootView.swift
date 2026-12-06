@@ -50,7 +50,6 @@ struct CalendarRootView: View {
     @Environment(\.openAppUtility) private var openUtility
     @Environment(\.openCourse) private var openCourse
     @Environment(\.isPixel) private var isPixel
-    @Environment(\.locale) private var locale
 
     @State private var path: [CalendarRoute] = []
     @SceneStorage("calendar.pathData") private var pathData = Data()
@@ -191,10 +190,12 @@ struct CalendarRootView: View {
         })
         if isPixel {
             // Android TodoTabBar in the pixel skin: a sunken track with a hopping accent block, Y / M / W / D.
-            let zh = locale.language.languageCode?.identifier == "zh"
-            let labels: [DisplayMode: String] = zh
-                ? [.year: "年", .month: "月", .week: "周", .day: "日"]
-                : [.year: "Y", .month: "M", .week: "W", .day: "D"]
+            let labels: [DisplayMode: String] = [
+                .year: String(localized: "Calendar.ViewShort.Year"),
+                .month: String(localized: "Calendar.ViewShort.Month"),
+                .week: String(localized: "Calendar.ViewShort.Week"),
+                .day: String(localized: "Calendar.ViewShort.Day"),
+            ]
             PixelSegmentedControl(
                 DisplayMode.allCases.map { PixelSegment($0.rawValue, labels[$0] ?? "") },
                 selection: selection,

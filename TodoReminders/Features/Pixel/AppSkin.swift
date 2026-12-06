@@ -18,24 +18,12 @@ enum AppSkin: String, CaseIterable, Identifiable {
         if raw == "Frosted" { self = .liquid } else { self.init(rawValue: raw) }
     }
 
-    /// English name.
-    var en: String {
+    var title: LocalizedStringKey {
         switch self {
         case .liquid: "Liquid Glass"
-        case .pixel: "Pixel"
+        case .pixel: "AppSkin.Pixel"
         }
     }
-
-    /// Chinese name.
-    var zh: String {
-        switch self {
-        case .liquid: "液态玻璃"
-        case .pixel: "像素"
-        }
-    }
-
-    /// Name in the requested language.
-    func title(chinese: Bool) -> String { chinese ? zh : en }
 }
 
 extension TimerDialStyle {

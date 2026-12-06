@@ -57,8 +57,6 @@ enum TimerLimits {
 /// A complete look for the timer (Android TimerPalette). Colors are `nil` where Android uses Color.Unspecified.
 struct TimerPalette: Identifiable, Equatable {
     let id: String
-    let zh: String
-    let en: String
     let solid: Bool
     let accent: Color
     var disc: Color? = nil

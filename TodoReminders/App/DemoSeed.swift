@@ -25,8 +25,6 @@ enum DemoSeed {
         static let layout = "demo.layoutSeeded"
     }
 
-    private static var zh: Bool { Bundle.main.preferredLocalizations.first?.hasPrefix("zh") ?? false }
-
     static func apply(reminders: ReminderStore, countdowns: CountdownStore, calendars: CalendarStore,
                       timer: TimerStore, courses: CourseStore) {
         let d = UserDefaults.standard
@@ -82,7 +80,7 @@ enum DemoSeed {
         if !store.items.contains(where: { $0.id == newYearId }) {
             store.save(CountdownItem(
                 reminder: reminder(newYearId, "2027", day(2027, 1, 1)),
-                descriptionText: zh ? "新年烟花" : "New Year fireworks",
+                descriptionText: String(localized: "StarterContent.new_year_fireworks"),
                 pinned: true,
                 colorArgb: 0xFFFF_A000,
                 imagePath: coverPath()
@@ -90,8 +88,8 @@ enum DemoSeed {
         }
         if !store.items.contains(where: { $0.id == gaokaoId }) {
             store.save(CountdownItem(
-                reminder: reminder(gaokaoId, zh ? "高考结束" : "Gaokao finished", day(2026, 6, 8)),
-                descriptionText: zh ? "过往记录" : "Past record",
+                reminder: reminder(gaokaoId, String(localized: "StarterContent.gaokao_finished"), day(2026, 6, 8)),
+                descriptionText: String(localized: "StarterContent.past_record"),
                 colorArgb: 0xFF34_C759
             ))
         }
@@ -100,13 +98,13 @@ enum DemoSeed {
     /// "First met" on the masks photo, dated the day the app was first opened (Android DemoSeed).
     private static func seedFirstMeet(_ store: CountdownStore, firstOpen: Date) {
         guard !store.items.contains(where: { $0.id == firstMeetId }) else { return }
-        var r = Reminder(title: zh ? "初次见面" : "First met")
+        var r = Reminder(title: String(localized: "StarterContent.first_met"))
         r.id = firstMeetId
         r.dueAt = Calendar.current.startOfDay(for: firstOpen)
         r.dateEnabled = true
         store.save(CountdownItem(
             reminder: r,
-            descriptionText: zh ? "从这天开始，一起把事情做完" : "The day we started getting things done",
+            descriptionText: String(localized: "StarterContent.the_day_we_started_getting_things_done"),
             colorArgb: 0xFF8B_A446,
             imagePath: coverPath("demo_mask")
         ))
@@ -114,11 +112,11 @@ enum DemoSeed {
 
     private static func seedEvents(_ store: CalendarStore, firstOpen: Date) {
         let cal = Calendar.current
-        let title = zh ? "体验计时器" : "Try Timer"
+        let title = String(localized: "StarterContent.try_timer")
         let start = cal.startOfDay(for: firstOpen)
         let end = cal.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86_400)
         let minute = cal.dateInterval(of: .minute, for: firstOpen)?.start ?? firstOpen
-        store.saveEvent(CalendarEvent(id: "demo-event-first-day", title: zh ? "规划这一周" : "Plan this week", startAt: start, endAt: end, allDay: true))
+        store.saveEvent(CalendarEvent(id: "demo-event-first-day", title: String(localized: "StarterContent.plan_this_week"), startAt: start, endAt: end, allDay: true))
         store.saveEvent(CalendarEvent(id: "demo-event-first-open", title: title, startAt: minute, endAt: minute.addingTimeInterval(3600)))
     }
 
@@ -132,7 +130,7 @@ enum DemoSeed {
             cooldownSeconds: 5 * 60,
             skipLastRest: true
         ).withEditableSteps()
-        return IntervalSequence(id: intervalId, title: zh ? "专注 35 分钟" : "Focus 35 min", stages: [stage])
+        return IntervalSequence(id: intervalId, title: String(localized: "StarterContent.focus_35_min"), stages: [stage])
     }
 
     /// Starter timetable using palette 1 (Milk Pastel) with short course titles.
@@ -150,14 +148,14 @@ enum DemoSeed {
         let palette = ColorPaletteCatalog.palettes[1]
         let endWeek = min(16, max(term.weekCount, 1))
         let specs: [(id: String, name: String, teacher: String, color: UInt32, slots: [(wd: Int, ps: Int, pe: Int, b: String, r: String)])] = [
-            ("demo-course-calculus", zh ? "高数" : "Calculus", zh ? "陈教授" : "Prof. Chen", palette[0], [(1, 1, 2, "A", "101"), (3, 1, 2, "A", "101")]),
-            ("demo-course-english", zh ? "英语" : "English", zh ? "林老师" : "Ms. Lin", palette[5], [(1, 3, 4, "B", "204"), (4, 1, 2, "B", "204")]),
-            ("demo-course-physics", zh ? "物理" : "Physics", zh ? "周教授" : "Prof. Zhou", palette[7], [(1, 5, 6, "B", "108"), (5, 1, 2, "B", "108")]),
-            ("demo-course-coding", zh ? "编程" : "Coding", zh ? "张老师" : "Mr. Zhang", palette[4], [(2, 1, 2, "E", "302"), (5, 3, 4, "E", "302")]),
-            ("demo-course-algebra", zh ? "线代" : "Algebra", zh ? "吴老师" : "Dr. Wu", palette[6], [(2, 5, 6, "A", "203"), (4, 5, 6, "A", "203")]),
-            ("demo-course-psych", zh ? "心理" : "Psych", zh ? "苏老师" : "Ms. Su", palette[2], [(2, 9, 10, "C", "102")]),
-            ("demo-course-design", zh ? "设计" : "Design", zh ? "许老师" : "Ms. Xu", palette[1], [(3, 5, 6, "D", "105")]),
-            ("demo-course-pe", zh ? "体育" : "PE", zh ? "刘教练" : "Coach Liu", palette[3], [(4, 7, 8, "", zh ? "体育馆" : "Gym")]),
+            ("demo-course-calculus", String(localized: "StarterContent.calculus"), String(localized: "StarterContent.prof_chen"), palette[0], [(1, 1, 2, "A", "101"), (3, 1, 2, "A", "101")]),
+            ("demo-course-english", String(localized: "StarterContent.english"), String(localized: "StarterContent.ms_lin"), palette[5], [(1, 3, 4, "B", "204"), (4, 1, 2, "B", "204")]),
+            ("demo-course-physics", String(localized: "StarterContent.physics"), String(localized: "StarterContent.prof_zhou"), palette[7], [(1, 5, 6, "B", "108"), (5, 1, 2, "B", "108")]),
+            ("demo-course-coding", String(localized: "StarterContent.coding"), String(localized: "StarterContent.mr_zhang"), palette[4], [(2, 1, 2, "E", "302"), (5, 3, 4, "E", "302")]),
+            ("demo-course-algebra", String(localized: "StarterContent.algebra"), String(localized: "StarterContent.dr_wu"), palette[6], [(2, 5, 6, "A", "203"), (4, 5, 6, "A", "203")]),
+            ("demo-course-psych", String(localized: "StarterContent.psych"), String(localized: "StarterContent.ms_su"), palette[2], [(2, 9, 10, "C", "102")]),
+            ("demo-course-design", String(localized: "StarterContent.design"), String(localized: "StarterContent.ms_xu"), palette[1], [(3, 5, 6, "D", "105")]),
+            ("demo-course-pe", String(localized: "StarterContent.pe"), String(localized: "StarterContent.coach_liu"), palette[3], [(4, 7, 8, "", String(localized: "StarterContent.gym"))]),
         ]
         let calId = store.calendarId(calendars)
         // The course calendar starts hidden; Countdown also requires an explicit opt-in.

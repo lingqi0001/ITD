@@ -9,15 +9,12 @@ struct SkinWelcomeView: View {
 
     @State private var selected: AppSkin
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.locale) private var locale
 
     init(initial: AppSkin? = nil, onContinue: @escaping (AppSkin) -> Void) {
         self.initial = initial
         self.onContinue = onContinue
         _selected = State(initialValue: initial ?? AppSkinController.recommendedSkin)
     }
-
-    private var chinese: Bool { locale.language.languageCode?.identifier == "zh" }
 
     var body: some View {
         let dark = scheme == .dark
@@ -28,10 +25,10 @@ struct SkinWelcomeView: View {
         let accent = Color(argb: 0xFF7463E8)
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text(chinese ? "选择你的界面风格" : "Choose your look")
+                Text("SkinWelcome.Title")
                     .font(.system(size: 28, weight: .bold))
                     .foregroundStyle(foreground)
-                Text(chinese ? "您可随时在设置中调整" : "You can change this anytime in Settings")
+                Text("SkinWelcome.SettingsHint")
                     .font(.system(size: 15))
                     .foregroundStyle(secondary)
                     .padding(.bottom, 12)
@@ -41,7 +38,7 @@ struct SkinWelcomeView: View {
                 Button {
                     onContinue(selected)
                 } label: {
-                    Text(chinese ? "继续" : "Continue")
+                    Text("Continue")
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(ChronoBrand.cream)
                         .frame(maxWidth: .infinity)
@@ -58,13 +55,12 @@ struct SkinWelcomeView: View {
         .background(background.ignoresSafeArea())
     }
 
-    private func description(_ skin: AppSkin) -> String {
+    private func description(_ skin: AppSkin) -> LocalizedStringKey {
         switch skin {
         case .liquid:
-            return chinese ? "完整模拟Apple液态玻璃。"
-                           : "A full simulation of Apple's Liquid Glass."
+            return "SkinWelcome.LiquidDescription"
         case .pixel:
-            return chinese ? "很好玩的像素风！" : "A playful pixel style!"
+            return "SkinWelcome.PixelDescription"
         }
     }
 
@@ -78,11 +74,11 @@ struct SkinWelcomeView: View {
                 HStack(alignment: .center, spacing: 14) {
                     VStack(alignment: .leading, spacing: 5) {
                         HStack(spacing: 8) {
-                            Text(skin.title(chinese: chinese))
+                            Text(skin.title)
                                 .font(.system(size: 17, weight: .semibold))
                                 .foregroundStyle(foreground)
                             if skin == AppSkinController.recommendedSkin {
-                                Text(chinese ? "推荐" : "Suggested")
+                                Text("SkinWelcome.Suggested")
                                     .font(.system(size: 12, weight: .semibold))
                                     .foregroundStyle(accent)
                             }
@@ -100,7 +96,7 @@ struct SkinWelcomeView: View {
                     }
                     .frame(width: 22, height: 22)
                 }
-                SkinNavigationPreview(skin: skin, chinese: chinese)
+                SkinNavigationPreview(skin: skin)
             }
             .padding(18)
             .background(shape.fill(card))
@@ -115,13 +111,12 @@ struct SkinWelcomeView: View {
 /// A two-tab navigation bar drawn in the given skin, so the cards show what each look feels like.
 private struct SkinNavigationPreview: View {
     let skin: AppSkin
-    let chinese: Bool
     @State private var tab = "reminders"
 
     var body: some View {
         let items = [
             PixelNavItem(id: "reminders", title: String(localized: "Reminders"), symbol: "checklist"),
-            PixelNavItem(id: "calendar", title: chinese ? "日历" : "Calendar", symbol: "calendar"),
+            PixelNavItem(id: "calendar", title: String(localized: "Calendar"), symbol: "calendar"),
         ]
         Group {
             if skin == .pixel {
@@ -177,19 +172,17 @@ private struct GlassPreviewBar: View {
 /// Settings row that shows the current skin and opens the skin picker full screen (Android Settings > Skin).
 struct SkinSettingsRow: View {
     @Environment(\.appSkinController) private var controller
-    @Environment(\.locale) private var locale
     @State private var presenting = false
 
     var body: some View {
         if let controller {
-            let chinese = locale.language.languageCode?.identifier == "zh"
             Button {
                 presenting = true
             } label: {
                 HStack {
-                    Label(chinese ? "皮肤" : "Skin", systemImage: "paintpalette")
+                    Label("Skin", systemImage: "paintpalette")
                     Spacer()
-                    Text(controller.current.title(chinese: chinese))
+                    Text(controller.current.title)
                         .foregroundStyle(.secondary)
                     Image(systemName: "chevron.right")
                         .font(.footnote.weight(.semibold))

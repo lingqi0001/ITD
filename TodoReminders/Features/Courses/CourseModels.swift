@@ -508,11 +508,11 @@ private enum TermSeason: Int, CaseIterable {
     case spring, summer, fall, winter
 
     init?(label: Substring) {
-        switch label {
-        case "Spring", "春季": self = .spring
-        case "Summer", "夏季": self = .summer
-        case "Fall", "秋季": self = .fall
-        case "Winter", "冬季": self = .winter
+        switch MatchTerms.seasonLabelAliases[String(label)] ?? String(label) {
+        case "Spring": self = .spring
+        case "Summer": self = .summer
+        case "Fall": self = .fall
+        case "Winter": self = .winter
         default: return nil
         }
     }
@@ -539,7 +539,7 @@ private struct SeasonalTerm {
 }
 
 private func normalizedTermName(_ name: String) -> String {
-    name.replacingOccurrences(of: #"^([0-9]{4}) ?(春季|秋季)学期$"#, with: "$1 $2", options: .regularExpression)
+    name.replacingOccurrences(of: "^([0-9]{4}) ?(" + MatchTerms.termSeasonWords.joined(separator: "|") + ")" + MatchTerms.termSuffix + "$", with: "$1 $2", options: .regularExpression)
 }
 
 private func seasonalTerm(named name: String) -> SeasonalTerm? {

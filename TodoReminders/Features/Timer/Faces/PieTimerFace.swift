@@ -47,7 +47,7 @@ struct PieTimerFace: View {
                 PieFaceReadout(phase: ctx.phase, seconds: ctx.seconds, fontSize: font, color: fc.ink,
                                weight: .semibold, model: model, onTick: onTick)
                 if ctx.phase != .done {
-                    Text(PieFaceKit.text("Countdown", "倒计时"))
+                    Text(String(localized: "TimerFace.Countdown"))
                         .font(.system(size: size * 0.038, weight: .medium))
                         .foregroundStyle(fc.ink.opacity(0.62))
                         .lineLimit(1)
@@ -173,11 +173,6 @@ enum PieFaceKit {
     /// The half of the compass face opposite the dial colour: pale on dark faces, near-black on light ones.
     static func compassContrast(_ face: Color) -> Color {
         lum(face) < 0.5 ? Color.lerp(Color(argb: 0xFFF1F1F3), face, 0.05) : Color.lerp(Color(argb: 0xFF17181B), face, 0.08)
-    }
-
-    /// English or Chinese depending on the preferred language (Android listText).
-    static func text(_ en: String, _ zh: String) -> String {
-        (Locale.preferredLanguages.first ?? "en").hasPrefix("zh") ? zh : en
     }
 
     /// 60 minute marks and 0-55 numerals, used by both faces.
@@ -376,7 +371,7 @@ struct PieFaceReadout: View {
         let hit = fontSize * 1.5
         ZStack {
             if phase == .done {
-                Text(PieFaceKit.text("Time's Up", "时间到"))
+                Text("Time's Up")
                     .font(.system(size: fontSize * 0.8, weight: weight))
                     .foregroundStyle(color)
                     .lineLimit(1)

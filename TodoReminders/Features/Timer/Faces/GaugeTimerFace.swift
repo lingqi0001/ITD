@@ -8,8 +8,6 @@ import UIKit
 // MARK: - Shared helpers (also used by TimeDiscTimerFace.swift)
 
 enum GaugeFaceKit {
-    static var isZh: Bool { Locale.preferredLanguages.first?.hasPrefix("zh") ?? false }
-    static func text(_ en: String, _ zh: String) -> String { isZh ? zh : en }
 
     static func nowMs() -> Int64 { Int64((ProcessInfo.processInfo.systemUptime * 1000).rounded()) }
 
@@ -88,14 +86,18 @@ enum GaugeFaceKit {
         minutes >= 120 && minutes % 60 == 0 ? "\(minutes / 60)h" : String(minutes)
     }
 
-    static func scaleLabelLong(_ minutes: Int, zh: Bool) -> String {
-        if minutes >= 60 && minutes % 60 == 0 { return zh ? "\(minutes / 60) 小时" : "\(minutes / 60) h" }
-        return zh ? "\(minutes) 分" : "\(minutes) min"
+    static func scaleLabelLong(_ minutes: Int) -> String {
+        if minutes >= 60 && minutes % 60 == 0 {
+            return String(format: String(localized: "TimerFace.Scale.HourLong"), Int64(minutes / 60))
+        }
+        return String(format: String(localized: "TimerFace.Scale.MinuteLong"), Int64(minutes))
     }
 
-    static func scaleLabelShort(_ minutes: Int, zh: Bool) -> String {
-        if minutes >= 60 && minutes % 60 == 0 { return zh ? "\(minutes / 60)时" : "\(minutes / 60)h" }
-        return zh ? "\(minutes)分" : "\(minutes)m"
+    static func scaleLabelShort(_ minutes: Int) -> String {
+        if minutes >= 60 && minutes % 60 == 0 {
+            return String(format: String(localized: "TimerFace.Scale.HourShort"), Int64(minutes / 60))
+        }
+        return String(format: String(localized: "TimerFace.Scale.MinuteShort"), Int64(minutes))
     }
 }
 
@@ -150,7 +152,7 @@ struct GaugeFaceReadout: View {
         let hit = fontSize * 1.5
         ZStack {
             if phase == .done {
-                Text(GaugeFaceKit.text("Time's Up", "时间到"))
+                Text("Time's Up")
                     .font(.system(size: fontSize * 0.8, weight: weight))
                     .foregroundStyle(color)
                     .lineLimit(1)
@@ -562,10 +564,8 @@ struct GaugeTimerFace: View {
     @ViewBuilder
     private func labelLayer(size: CGFloat, setup: Bool, scaleMax: Int, content: Color) -> some View {
         let palette = ctx.palette
-        let caption = GaugeFaceKit.text("Countdown", "倒计时")
-        let scaleText = GaugeFaceKit.text(
-            "Scale \(GaugeFaceKit.scaleLabelLong(scaleMax, zh: false))",
-            "刻度 \(GaugeFaceKit.scaleLabelLong(scaleMax, zh: true))")
+        let caption = String(localized: "TimerFace.Countdown")
+        let scaleText = String(format: String(localized: "TimerFace.Scale.Value"), GaugeFaceKit.scaleLabelLong(scaleMax))
         let secondary: Color = ctx.dark ? Color.white.opacity(0.6) : Color.black.opacity(0.55)
         let openFromEntry: () -> Void = { openMenu(CGPoint(x: size / 2, y: size * cy), drag: false, size: size) }
         let readoutPhase = ctx.phase
@@ -582,7 +582,7 @@ struct GaugeTimerFace: View {
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(GaugeFaceKit.text("Scale", "刻度"))
+                .accessibilityLabel("TimerFace.Scale.Label")
                 .allowsHitTesting(setup)
                 GaugeFaceReadout(phase: readoutPhase, seconds: ctx.seconds, fontSize: size * 0.14, color: content,
                                  onSeconds: { model.setTotal($0) }, onTick: onTick, weight: .semibold)
@@ -839,9 +839,9 @@ private struct GaugeFineBubble: View {
             let a = abs(d)
             // Until the finger first moves, the bubble explains the mode; then it shows the change.
             let label: String = !state.touched
-                ? GaugeFaceKit.text("Slide up/down to fine-tune", "上下滑动微调")
+                ? String(localized: "TimerFace.FineTune")
                 : (a >= 60 ? "\(sign)\(a / 60):\(String(format: "%02d", a % 60))"
-                           : GaugeFaceKit.text("\(sign)\(a)s", "\(sign)\(a)秒"))
+                           : String(format: String(localized: "TimerFace.FineTune.Seconds"), sign, Int64(a)))
             let bob: Double = state.touched ? 0 : Self.bob(tl.date)
             HStack(spacing: 6) {
                 Image(systemName: "chevron.up.chevron.down")
@@ -900,7 +900,6 @@ private struct GaugeScaleRingMenu: View {
         let surface: Color = dark ? Color(argb: 0xFF2C2C2E) : .white
         let labelInk: Color = dark ? .white : Color(argb: 0xFF1C1C1E)
         let hl = state.drag ? state.highlight : tapHighlight
-        let zh = GaugeFaceKit.isZh
         TimelineView(.animation) { tl in
             let appear = spring.step(to: tl.date, damping: 0.72, stiffness: 380)
             ZStack {
@@ -949,7 +948,7 @@ private struct GaugeScaleRingMenu: View {
                     let rPx = Self.ringRadius * CGFloat(0.6 + 0.4 * appear)
                     let isHl = i == hl
                     let isCur = Self.options[i] == current
-                    Text(GaugeFaceKit.scaleLabelShort(Self.options[i], zh: zh))
+                    Text(GaugeFaceKit.scaleLabelShort(Self.options[i]))
                         .font(.system(size: 13, weight: (isHl || isCur) ? .bold : .medium))
                         .foregroundStyle(isHl ? onAccent : (isCur ? accent : labelInk))
                         .lineLimit(1)
