@@ -88,6 +88,35 @@ final class LocationAlertService: NSObject, ObservableObject, CLLocationManagerD
 private let reminderCompleteActionIdentifier = "todo.reminder.complete"
 private let reminderSnoozeActionIdentifier = "todo.reminder.snooze"
 
+/// Every add / remove the app sends to Notification Center goes through this one serial queue, in call order.
+///
+/// `removePendingNotificationRequests` is a synchronous round trip to the system's notification service and
+/// waits behind everything sent before it. On phones upgraded from earlier builds that service had become
+/// slow, and a single remove on the main thread (the timer's, when the app went to or came from the
+/// background) blocked it past the 10 s watchdog: the app was killed (0x8BADF00D, 1.0.2 build 20).
+/// Here the main thread never waits; one queue keeps a remove from overtaking an add for the same id.
+enum NotificationCenterQueue {
+    private static let queue = DispatchQueue(label: "com.lingqi.chrono.notification-center", qos: .userInitiated)
+
+    static func add(_ request: UNNotificationRequest) {
+        queue.async { UNUserNotificationCenter.current().add(request, withCompletionHandler: nil) }
+    }
+
+    static func remove(pending: [String], delivered: [String] = []) {
+        guard !pending.isEmpty || !delivered.isEmpty else { return }
+        queue.async {
+            let center = UNUserNotificationCenter.current()
+            if !pending.isEmpty { center.removePendingNotificationRequests(withIdentifiers: pending) }
+            if !delivered.isEmpty { center.removeDeliveredNotifications(withIdentifiers: delivered) }
+        }
+    }
+
+    /// Runs `work` on the queue, after everything queued before it (it may block; it is off the main thread).
+    static func perform(_ work: @escaping (UNUserNotificationCenter) -> Void) {
+        queue.async { work(UNUserNotificationCenter.current()) }
+    }
+}
+
 /// Schedules local notifications per reminder (due, early, snooze, and CoreLocation geofence).
 /// Identifiers: "<reminderId>", "<reminderId>.early", "<reminderId>.snooze", "<reminderId>.location".
 @MainActor
@@ -159,6 +188,56 @@ final class NotificationScheduler: NSObject, ObservableObject, UNUserNotificatio
         let previousChildren = Self.subtaskIds[r.id] ?? []
         cancel([r.id], keepingSnooze: keep)
         cancel(previousChildren, keepingSnooze: keep)
+        scheduleAfterCancel(r, keepingSnooze: keepingSnooze)
+    }
+
+    /// Schedules many reminders at launch or after an import. Same result as calling `schedule` for each,
+    /// but the old alerts are removed in one batch instead of two system calls per reminder (1000
+    /// countdowns meant thousands of calls on the main thread while the app was starting).
+    func scheduleAll(_ reminders: [Reminder], keepingSnooze: Bool = false) {
+        guard !reminders.isEmpty else { return }
+        // `keepingSnooze` only keeps a snooze for open reminders, so completed ones are cleared fully.
+        let keep = reminders.filter { keepingSnooze && !$0.completed }
+        let full = reminders.filter { !(keepingSnooze && !$0.completed) }
+        for (group, keepSnooze) in [(keep, true), (full, false)] where !group.isEmpty {
+            let ids = group.map(\.id)
+            let previousChildren = ids.flatMap { Self.subtaskIds[$0] ?? [] }
+            cancel(ids + previousChildren, keepingSnooze: keepSnooze)
+        }
+        for r in reminders { scheduleAfterCancel(r, keepingSnooze: keepingSnooze) }
+    }
+
+    /// The first timed alert `schedule` would set for this reminder (early or due), or nil when it would set
+    /// none. Countdown uses it to schedule only its soonest alerts.
+    func nextAlertDate(for r: Reminder, now: Date = Date()) -> Date? {
+        guard !r.completed, r.dateEnabled, let due = r.dueAt else { return nil }
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = r.timeZone
+        let earlyOffset = TimeInterval(max(0, r.earlyReminderMinutes ?? 0) * 60)
+        // Same occurrence choice as `scheduleAfterCancel`.
+        var occurrence = due
+        if alertDate(for: occurrence, reminder: r, cal: cal) <= now,
+           let rule = r.repeatRule, rule.isActive,
+           var next = RepeatEngine.nextOccurrence(for: r, from: occurrence, now: now) {
+            var steps = 0
+            while alertDate(for: next, reminder: r, cal: cal) <= now && steps < 8 {
+                steps += 1
+                guard let later = RepeatEngine.nextOccurrence(for: r, from: next, now: next) else { break }
+                next = later
+            }
+            occurrence = next
+        }
+        let dueFire = alertDate(for: occurrence, reminder: r, cal: cal)
+        if earlyOffset > 0 {
+            let earlyFire = dueFire.addingTimeInterval(-earlyOffset)
+            if earlyFire > now { return earlyFire }
+        }
+        return dueFire > now ? dueFire : nil
+    }
+
+    /// `schedule` once the reminder's previous alerts are gone.
+    private func scheduleAfterCancel(_ r: Reminder, keepingSnooze: Bool) {
+        let keep = keepingSnooze && !r.completed
         // Apple Reminders already alerts for reminders mirrored from it.
         if Self.externalReminderIds.contains(r.id) && !Self.externalAlertsEnabled && !r.urgent { return }
         Self.subtaskIds[r.id] = r.subtasks.map(\.id)
@@ -219,7 +298,7 @@ final class NotificationScheduler: NSObject, ObservableObject, UNUserNotificatio
         #else
         let trigger = UNLocationNotificationTrigger(region: region, repeats: false)
         let request = UNNotificationRequest(identifier: "\(r.id).location", content: content, trigger: trigger)
-        center.add(request, withCompletionHandler: nil)
+        NotificationCenterQueue.add(request)
         #endif
     }
 
@@ -239,8 +318,7 @@ final class NotificationScheduler: NSObject, ObservableObject, UNUserNotificatio
         let suffixes = keepingSnooze ? ["", ".early", ".location"] : ["", ".early", ".snooze", ".location"]
         let children = ids.flatMap { Self.subtaskIds[$0] ?? [] }
         let identifiers = (ids + children).flatMap { id in suffixes.map { id + $0 } }
-        center.removePendingNotificationRequests(withIdentifiers: identifiers)
-        center.removeDeliveredNotifications(withIdentifiers: identifiers)
+        NotificationCenterQueue.remove(pending: identifiers, delivered: identifiers)
         #if targetEnvironment(macCatalyst)
         MacGeofence.shared.stop(reminderIds: ids + children)
         #endif
@@ -297,7 +375,7 @@ final class NotificationScheduler: NSObject, ObservableObject, UNUserNotificatio
             UrgentAlarms.schedule(identifier: id, reminderId: r.id, title: content.title,
                                   at: fireDate, fallback: request)
         } else {
-            center.add(request, withCompletionHandler: nil)
+            NotificationCenterQueue.add(request)
         }
     }
 
@@ -403,13 +481,13 @@ final class NotificationScheduler: NSObject, ObservableObject, UNUserNotificatio
             content: content,
             trigger: UNTimeIntervalNotificationTrigger(timeInterval: 9 * 60, repeats: false)
         )
-        center.removePendingNotificationRequests(withIdentifiers: ["\(id).snooze"])
+        NotificationCenterQueue.remove(pending: ["\(id).snooze"])
         UrgentAlarms.cancel(["\(id).snooze"])
         if urgent, UrgentAlarms.isAuthorized {
             UrgentAlarms.schedule(identifier: "\(id).snooze", reminderId: id, title: title,
                                   at: Date().addingTimeInterval(9 * 60), fallback: request)
         } else {
-            center.add(request, withCompletionHandler: nil)
+            NotificationCenterQueue.add(request)
         }
     }
 

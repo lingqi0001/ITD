@@ -929,14 +929,16 @@ final class ReminderStore: ObservableObject {
     /// Writes changes pulled from Apple Reminders. Callers pass the whole edited list array so a
     /// sync lands as one save.
     func applyExternalChanges(lists newLists: [ReminderList], recentlyDeleted newDeleted: [DeletedReminder]) {
+        let uniqued = Self.uniquingReminderIds(newLists)
+        // A sync that found nothing new (every app launch, every Apple change elsewhere) must not
+        // republish, save and re-plan every alert: that re-rendered the whole app on the main thread.
+        guard uniqued != lists || newDeleted != recentlyDeleted else { return }
         let before = Self.alertIds(lists)
-        lists = Self.uniquingReminderIds(newLists)
+        lists = uniqued
         recentlyDeleted = newDeleted
         persist()
         NotificationScheduler.shared.cancel(Array(before.subtracting(Self.alertIds(lists))))
-        for list in lists where list.isExternal {
-            for reminder in list.reminders { NotificationScheduler.shared.schedule(reminder, keepingSnooze: true) }
-        }
+        NotificationScheduler.shared.scheduleAll(lists.filter(\.isExternal).flatMap(\.reminders), keepingSnooze: true)
     }
 
     /// The Chrono list that takes reminders leaving Apple Reminders.
@@ -1015,11 +1017,7 @@ final class ReminderStore: ObservableObject {
     }
 
     func rescheduleAll() {
-        let ids = lists.flatMap(\.reminders).map(\.id)
-        NotificationScheduler.shared.cancel(ids, keepingSnooze: true)
-        for list in lists {
-            for reminder in list.reminders { NotificationScheduler.shared.schedule(reminder, keepingSnooze: true) }
-        }
+        NotificationScheduler.shared.scheduleAll(lists.flatMap(\.reminders), keepingSnooze: true)
     }
 
     // MARK: - Persistence

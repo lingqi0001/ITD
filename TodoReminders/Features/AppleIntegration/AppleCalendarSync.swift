@@ -456,23 +456,26 @@ final class AppleCalendarSync: ObservableObject {
     }
 
     private final class FetchResult: @unchecked Sendable {
-        let events: [EKEvent]
-        init(_ events: [EKEvent]) { self.events = events }
+        let fetched: [Fetched]
+        init(_ fetched: [Fetched]) { self.fetched = fetched }
     }
 
     private func fetch(_ calendars: [EKCalendar], window: (start: Date, end: Date)) async -> [Fetched] {
         guard !calendars.isEmpty else { return [] }
         let request = FetchRequest(store: eventStore,
                                    predicate: eventStore.predicateForEvents(withStart: window.start, end: window.end, calendars: calendars))
-        let result = await Task.detached(priority: .userInitiated) {
-            FetchResult(request.store.events(matching: request.predicate))
-        }.value
         // Events Chrono writes from its own features are not mirrored back.
         let exported = AppleCalendarExport.shared.exportedEventIds
-        return result.events.filter { !exported.contains($0.eventIdentifier ?? "") }.map { ek in
-            let link = ExternalEventLink(ek: ek)
-            return Fetched(key: link.syncKey, ek: ek, fields: AppleEventFields(ek: ek), link: link)
-        }
+        // Reading every field of every event (hundreds of them, each property a lookup in EventKit) runs
+        // with the fetch, off the main thread; the main thread only gets the finished values.
+        let result = await Task.detached(priority: .userInitiated) {
+            let events = request.store.events(matching: request.predicate)
+            return FetchResult(events.filter { !exported.contains($0.eventIdentifier ?? "") }.map { ek in
+                let link = ExternalEventLink(ek: ek)
+                return Fetched(key: link.syncKey, ek: ek, fields: AppleEventFields(ek: ek), link: link)
+            })
+        }.value
+        return result.fetched
     }
 
     private func loadAccounts() {

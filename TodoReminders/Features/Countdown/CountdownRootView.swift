@@ -37,6 +37,7 @@ struct CountdownRootView: View {
     @State private var liveHeight: CGFloat?
     @Environment(\.isPixel) private var isPixel
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.openAppUtility) private var openUtility
     @PixelTheme private var px
     @Namespace private var zoom
 
@@ -345,8 +346,8 @@ struct CountdownRootView: View {
                 multiColumnGroups(groups, rows: rows, s: s, key: String(localized: title))
                     .id(columns)
             } else if isPixel {
-                VStack(spacing: 12) {
-                    listGroups(groups, rows: rows, s: s)
+                LazyVStack(spacing: 0) {
+                    pixelLazyListRows(groups, rows: rows, s: s)
                 }
             } else {
                 LazyVStack(spacing: 0) {
@@ -537,35 +538,6 @@ struct CountdownRootView: View {
         }
     }
 
-    private func listGroups(_ groups: [[GridCell]], rows: [String], s: Sections) -> some View {
-        let u = PixelMetrics.cell(2, scale: displayScale)
-        return ForEach(groups, id: \.first!.id) { group in
-            VStack(spacing: 0) {
-                ForEach(Array(group.enumerated()), id: \.element.id) { index, entry in
-                    let shape = groupRowShape(index: index, count: group.count)
-                    if isPixel && index > 0 {
-                        PixelDottedRule().padding(.horizontal, 12)
-                    }
-                    switch entry {
-                    case .own(let item):
-                        ownRow(item, shape: shape, groupCount: group.count, section: rows,
-                               dragActions: rowDragActions(item, in: s))
-                    case .imported(let imp):
-                        importedRow(imp, shape: shape, groupCount: group.count, section: rows)
-                    }
-                    if !isPixel && index < group.count - 1 && entry.item.imagePath == nil {
-                        Color(uiColor: .separator)
-                            .opacity(0.55)
-                            .frame(height: 0.5)
-                            .padding(.leading, 60)
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .topLeading)
-            .modifier(CountdownListCard(isPixel: isPixel, cell: u, cornerRadius: Self.groupCornerRadius))
-        }
-    }
-
     private struct FlatRow: Identifiable {
         let entry: GridCell
         let index: Int
@@ -609,6 +581,44 @@ struct CountdownRootView: View {
             .frame(maxWidth: .infinity, alignment: .topLeading)
             .background(CountdownPalette.rowBackground, in: shape)
             .padding(.bottom, row.index == row.count - 1 && !row.lastGroup ? 10 : 0)
+        }
+    }
+
+    /// The pixel skin's single column, lazy like `lazyListRows`. Each row draws its own slice of the raised
+    /// list panel (sides only, plus the top edge on the first row and the bottom edge and shadow on the
+    /// last); one panel around 1000 rows was a single canvas tens of thousands of points tall.
+    private func pixelLazyListRows(_ groups: [[GridCell]], rows: [String], s: Sections) -> some View {
+        let u = PixelMetrics.cell(2, scale: displayScale)
+        let lastGroup = groups.count - 1
+        var flat: [FlatRow] = []
+        for (g, group) in groups.enumerated() {
+            for (index, entry) in group.enumerated() {
+                flat.append(FlatRow(entry: entry, index: index, count: group.count, lastGroup: g == lastGroup))
+            }
+        }
+        return ForEach(flat) { row in
+            let shape = groupRowShape(index: row.index, count: row.count)
+            let first = row.index == 0
+            let last = row.index == row.count - 1
+            VStack(spacing: 0) {
+                if !first {
+                    PixelDottedRule().padding(.horizontal, 12)
+                }
+                switch row.entry {
+                case .own(let item):
+                    ownRow(item, shape: shape, groupCount: row.count, section: rows,
+                           dragActions: rowDragActions(item, in: s))
+                case .imported(let imp):
+                    importedRow(imp, shape: shape, groupCount: row.count, section: rows)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            // Same insets as `CountdownListCard` in pixel, split between the first and last row.
+            .padding(.horizontal, u * 2)
+            .padding(.top, first ? u * 2 : 0)
+            .padding(.bottom, last ? u * 3 : 0)
+            .background(CountdownPixelPanelSlice(top: first, bottom: last))
+            .padding(.bottom, last && !row.lastGroup ? 12 : 0)
         }
     }
 
@@ -1022,12 +1032,22 @@ struct CountdownRootView: View {
                     .appConfirmationButton()
                     .fontWeight(.semibold)
             } else {
-                AppMenu {
-                    optionsMenu
-                } label: {
-                    Label("Countdown Options", systemImage: "ellipsis")
+                if isPixel {
+                    AppMenu {
+                        optionsMenu
+                    } label: {
+                        Label("Countdown Options", systemImage: "ellipsis")
+                    }
+                    .tint(.primary)
+                } else {
+                    // Native UIKit menu so choosing several sources keeps it open (see the type).
+                    CountdownOptionsMenuButton(
+                        store: store, reminderStore: reminderStore, calendarStore: calendarStore,
+                        canEdit: !sections(now: now).isEmpty,
+                        importBirthdays: { showingBirthdayImport = true },
+                        editCountdowns: { withAnimation { editMode = .active } },
+                        openUtility: openUtility)
                 }
-                .tint(.primary)
                 Button {
                     searchPresented = true
                 } label: {
@@ -1136,6 +1156,26 @@ private struct CountdownSourceToggle: View {
         } else {
             button
         }
+    }
+}
+
+/// One row's piece of the raised pixel list panel: the panel is drawn taller than the row where the list
+/// continues and clipped to the row, so the top and bottom edges show only on the first and last row.
+private struct CountdownPixelPanelSlice: View {
+    let top: Bool
+    let bottom: Bool
+    /// More than the panel's edge, corner notch and shadow, so none of them shows mid-list.
+    private let overhang: CGFloat = 24
+
+    var body: some View {
+        Color.clear
+            .overlay {
+                PixelPanelBackground(style: .raised, shadow: true, shadowOpacity: 0.25)
+                    .padding(.top, top ? 0 : -overhang)
+                    .padding(.bottom, bottom ? 0 : -overhang)
+            }
+            .clipped()
+            .allowsHitTesting(false)
     }
 }
 

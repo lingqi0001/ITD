@@ -70,7 +70,7 @@ struct TodoRemindersApp: App {
                 .environment(\.countdownStoreRef, countdownStore)
                 .pixelSkinRoot(skinController)
                 .task { await NotificationScheduler.shared.requestAuthorization() }
-                .task { desktopWidgets.refreshNow() }
+                .task { desktopWidgets.refreshAfterLaunch() }
                 // Android CloudSyncManager: local edits schedule a debounced upload.
                 .onReceive(store.$revision.dropFirst()) { _ in cloudSync.localChanged() }
                 .onReceive(courseStore.$book.dropFirst()) { _ in cloudSync.localChanged() }
@@ -83,7 +83,9 @@ struct TodoRemindersApp: App {
                 .onReceive(timerStore.$sequences.dropFirst()) { _ in cloudSync.localChanged() }
                 .onReceive(timerStore.logs.$entries.dropFirst()) { _ in cloudSync.localChanged() }
                 .onChange(of: scenePhase) { _, phase in
-                    if phase == .active || phase == .background { desktopWidgets.refreshNow() }
+                    // Leaving: export now, before the app is suspended. Arriving: one deferred export.
+                    if phase == .background { desktopWidgets.refreshNow() }
+                    if phase == .active { desktopWidgets.refreshAfterLaunch() }
                     switch phase {
                     case .active:
                         cloudSync.appBecameActive()

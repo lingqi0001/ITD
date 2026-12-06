@@ -193,6 +193,15 @@ enum DesktopWidgetExamples {
             state.progress = 0.4; state.start = date.addingTimeInterval(-12); state.end = date.addingTimeInterval(28)
             state.remainingSeconds = 28; state.rows = rows; state.currentRowIndex = 2
             state.phaseProgress = 0.3; state.totalSeconds = 180
+        case .quadrant:
+            let examples: [(Int, String)] = [
+                (1, String(localized: "Plan the trip")), (2, String(localized: "Reply to emails")),
+                (3, String(localized: "Buy groceries")), (3, String(localized: "Water the plants"))
+            ]
+            state.status = "quadrant.ready"
+            state.rows = examples.enumerated().map { index, example in
+                DesktopWidgetRow(id: "q\(index)", title: example.1, argb: QuadrantDesktopStyle.accent(example.0), stage: example.0)
+            }
         }
         return DesktopWidgetCard(id: id, kind: kind, title: title, symbol: symbol,
                                  background: kind.defaultBackground, states: [state])
@@ -208,6 +217,7 @@ extension DesktopWidgetKind {
         case .course: String(localized: "Course Table")
         case .timerShortcut: String(localized: "Timer Shortcut")
         case .interval: String(localized: "Interval Timer")
+        case .quadrant: String(localized: "Matrix")
         }
     }
     var symbol: String {
@@ -218,6 +228,7 @@ extension DesktopWidgetKind {
         case .course: "book"
         case .timerShortcut: "timer"
         case .interval: "repeat"
+        case .quadrant: "square.grid.2x2"
         }
     }
 }

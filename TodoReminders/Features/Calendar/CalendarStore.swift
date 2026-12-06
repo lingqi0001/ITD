@@ -409,6 +409,8 @@ final class CalendarStore: ObservableObject {
 
     /// Replaces calendars and events in one step (Apple Calendar sync).
     func applyExternalChanges(calendars: [EventCalendar], events: [CalendarEvent], deletedEvents: [DeletedCalendarEvent]) {
+        // Nothing new from Apple Calendar: skip the save and the full alert re-plan.
+        guard self.calendars != calendars || self.events != events || self.deletedEvents != deletedEvents else { return }
         if self.calendars != calendars { self.calendars = calendars }
         if self.events != events { self.events = events }
         if self.deletedEvents != deletedEvents {
@@ -533,13 +535,20 @@ final class CalendarStore: ObservableObject {
             try? await Task.sleep(nanoseconds: 400_000_000)
             guard !Task.isCancelled, let self else { return }
             let requests = self.pendingAlertRequests(now: Date())
-            let center = UNUserNotificationCenter.current()
-            let pending = await center.pendingNotificationRequests()
-            guard !Task.isCancelled else { return }
-            let stale = pending.map(\.identifier).filter { $0.hasPrefix(CalendarStore.notificationPrefix) }
-            center.removePendingNotificationRequests(withIdentifiers: stale)
-            for request in requests {
-                try? await center.add(request)
+            // Read, remove and add on the notification queue, never waiting on the main thread. The pending
+            // list is read there too, so it reflects every add / remove queued before this replan.
+            let prefix = CalendarStore.notificationPrefix
+            NotificationCenterQueue.perform { center in
+                final class Box: @unchecked Sendable { var ids: [String] = [] }
+                let stale = Box()
+                let done = DispatchSemaphore(value: 0)
+                center.getPendingNotificationRequests { pending in
+                    stale.ids = pending.map(\.identifier).filter { $0.hasPrefix(prefix) }
+                    done.signal()
+                }
+                done.wait()
+                if !stale.ids.isEmpty { center.removePendingNotificationRequests(withIdentifiers: stale.ids) }
+                for request in requests { center.add(request, withCompletionHandler: nil) }
             }
         }
     }

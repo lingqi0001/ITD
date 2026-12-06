@@ -40,6 +40,7 @@ struct DesktopWidgetNavigationModifier: ViewModifier {
                     case .agenda: CalendarRootView()
                     case .countdownList: CountdownRootView()
                     case .timerShortcut: TimerRootView()
+                    case .quadrant: QuadrantRootView()
                     }
                 }
                 .appStores()
@@ -93,6 +94,7 @@ struct DesktopWidgetNavigationModifier: ViewModifier {
         case .countdownList: select(.countdown, fallback: route)
         case .agenda: select(.calendar, fallback: route)
         case .course: select(.courses, fallback: route)
+        case .quadrant: select(.quadrant, fallback: route)
         }
     }
 

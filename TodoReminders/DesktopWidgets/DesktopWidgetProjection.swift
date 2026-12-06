@@ -4,7 +4,7 @@ import ImageIO
 import CryptoKit
 
 /// App-only adapter: uses the same palette, recurrence, agenda, course and run engines as in-app cards.
-@MainActor
+/// Stateless, so countdown cards can be built on the export queue.
 enum DesktopWidgetProjection {
     static func background(argb: UInt32, coverPath: String? = nil) -> DesktopWidgetBackground {
         let palette = HomeCardPalette.forList(argb)

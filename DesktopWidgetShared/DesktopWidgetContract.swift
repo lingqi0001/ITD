@@ -2,7 +2,7 @@ import Foundation
 
 // Shared by the app and extension. Keep this file independent of app stores and SwiftUI.
 enum DesktopWidgetKind: String, Codable, CaseIterable {
-    case countdown, countdownList, agenda, course, timerShortcut, interval
+    case countdown, countdownList, agenda, course, timerShortcut, interval, quadrant
 
     var widgetKind: String { "com.todo.app.desktop.\(rawValue)" }
     var takesSelection: Bool { [.countdown, .timerShortcut, .interval].contains(self) }
@@ -11,6 +11,7 @@ enum DesktopWidgetKind: String, Codable, CaseIterable {
         case .countdownList: "w:countdowns"
         case .agenda: "w:agenda"
         case .course: "w:course"
+        case .quadrant: "w:quadrant"
         default: ""
         }
     }
@@ -32,6 +33,8 @@ enum DesktopWidgetKind: String, Codable, CaseIterable {
         case .agenda: DesktopWidgetBackground(colors: [0xFFF59C9C, 0xFFEE8486, 0xFFE36C6E])
         case .course: DesktopWidgetBackground(colors: [0xFF9FE3B3, 0xFF8CD8A1, 0xFF71C789], centerX: 0.25)
         case .timerShortcut, .interval: DesktopWidgetBackground(colors: [0xFF7AC6FC, 0xFF65B6F2, 0xFF4E9FE7])
+        // The matrix is a plain white sheet, like the in-app quadrant cards.
+        case .quadrant: DesktopWidgetBackground(colors: [0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF])
         }
     }
 }

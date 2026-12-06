@@ -117,7 +117,71 @@ final class CountdownStore: ObservableObject {
         showHidden = defaults.bool(forKey: Keys.showHidden)
         load()
         loadDeleted()
-        items.forEach { NotificationScheduler.shared.schedule($0.reminder) }
+        // Alerts are planned shortly after launch, off the path to the first interactive frame.
+        planAlerts(after: 1.5)
+        for name in [UIApplication.didBecomeActiveNotification, UIApplication.significantTimeChangeNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.planAlerts(after: 1.0) }
+            }
+        }
+    }
+
+    // MARK: - Alerts
+
+    /// iOS keeps only the 64 soonest pending notifications per app, shared with reminders and events, so
+    /// only the soonest countdown alerts are scheduled; the rest follow as these fire (re-planned whenever
+    /// the app becomes active and after every change). Scheduling all 1000 test countdowns took thousands
+    /// of system calls on the main thread at every launch.
+    static let alertBudget = 32
+    /// What is currently scheduled per countdown id: the reminder as scheduled and its first alert.
+    private var scheduledAlerts: [String: (reminder: Reminder, fire: Date)] = [:]
+    private var alertsPlannedOnce = false
+    private var alertPlanTask: Task<Void, Never>?
+
+    func planAlerts(after delay: Double = 0.3) {
+        alertPlanTask?.cancel()
+        alertPlanTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            guard !Task.isCancelled else { return }
+            self?.applyAlertPlan()
+        }
+    }
+
+    private func applyAlertPlan() {
+        let now = Date()
+        let scheduler = NotificationScheduler.shared
+        var upcoming: [(fire: Date, item: CountdownItem)] = []
+        var firedIds: Set<String> = []
+        for item in items {
+            if let fire = scheduler.nextAlertDate(for: item.reminder, now: now) {
+                upcoming.append((fire, item))
+            } else {
+                firedIds.insert(item.id)
+            }
+        }
+        upcoming.sort { $0.fire < $1.fire }
+        let chosen = upcoming.prefix(Self.alertBudget)
+        let chosenIds = Set(chosen.map { $0.item.id })
+
+        // Dropped out of the budget, deleted, or (first plan after launch) left by a version that
+        // scheduled every countdown. A countdown whose alert already fired keeps its delivered banner.
+        var stale = Set(scheduledAlerts.keys).subtracting(chosenIds).subtracting(firedIds)
+        if !alertsPlannedOnce {
+            stale.formUnion(upcoming.map { $0.item.id }.filter { !chosenIds.contains($0) })
+            alertsPlannedOnce = true
+        }
+        scheduler.cancel(Array(stale))
+
+        // Only new or changed alerts are (re)scheduled; unchanged pending ones stay as they are.
+        let changed = chosen.filter { entry in
+            guard let current = scheduledAlerts[entry.item.id] else { return true }
+            return current.reminder != entry.item.reminder || current.fire != entry.fire
+        }
+        scheduler.scheduleAll(changed.map { $0.item.reminder })
+
+        var next: [String: (reminder: Reminder, fire: Date)] = [:]
+        for entry in chosen { next[entry.item.id] = (entry.item.reminder, entry.fire) }
+        scheduledAlerts = next
     }
 
     // MARK: - Queries
@@ -355,7 +419,7 @@ final class CountdownStore: ObservableObject {
             }
         }
         persist()
-        NotificationScheduler.shared.schedule(item.reminder)
+        planAlerts()
     }
 
     var visibleDeletedCountdowns: [DeletedCountdown] {
@@ -373,6 +437,8 @@ final class CountdownStore: ObservableObject {
         persist()
         persistDeleted()
         NotificationScheduler.shared.cancel([id])
+        scheduledAlerts.removeValue(forKey: id)
+        planAlerts()
     }
 
     func recoverDeletedCountdown(id: String, in reminderStore: ReminderStore?) {
@@ -553,9 +619,10 @@ final class CountdownStore: ObservableObject {
         decoder.dateDecodingStrategy = .millisecondsSince1970
         guard let payload = try? decoder.decode(CountdownPayload.self, from: data) else { return false }
         NotificationScheduler.shared.cancel(items.map(\.id))
+        scheduledAlerts = [:]
         items = payload.items
         persist()
-        items.forEach { NotificationScheduler.shared.schedule($0.reminder) }
+        planAlerts()
         return true
     }
 

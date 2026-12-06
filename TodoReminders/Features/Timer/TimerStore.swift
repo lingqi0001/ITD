@@ -673,10 +673,19 @@ final class TimerStore: ObservableObject {
 
     // MARK: - Notifications
 
+    /// Sent through `NotificationCenterQueue`: removing these two alerts on the main thread when the app went
+    /// to / came from the background blocked it past the 10 s watchdog (0x8BADF00D, 1.0.2 build 20).
+    private struct PendingAlert: @unchecked Sendable {
+        let id: String
+        let content: UNNotificationContent
+        let fireDate: Date
+    }
+
     private func scheduleNotifications() {
-        let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: [Self.endNotificationId, Self.intervalNotificationId])
+        let ids = [Self.endNotificationId, Self.intervalNotificationId]
+        var alerts: [PendingAlert] = []
         let now = TimerClock.nowMs()
+        let nowDate = Date()
         if phase == .running, endAtMs > now {
             let content = UNMutableNotificationContent()
             content.title = activePreset?.displayTitle(String(localized: "Timer")) ?? String(localized: "Timer")
@@ -684,8 +693,8 @@ final class TimerStore: ObservableObject {
             content.sound = .default
             content.interruptionLevel = .timeSensitive
             content.threadIdentifier = "timer"
-            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(Double(endAtMs - now) / 1000, 1), repeats: false)
-            center.add(UNNotificationRequest(identifier: Self.endNotificationId, content: content, trigger: trigger), withCompletionHandler: nil)
+            alerts.append(PendingAlert(id: Self.endNotificationId, content: content,
+                                       fireDate: nowDate.addingTimeInterval(Double(endAtMs - now) / 1000)))
         }
         if interval.status == .running, let cur = interval.current, interval.remainingMs > 0 {
             let content = UNMutableNotificationContent()
@@ -698,16 +707,26 @@ final class TimerStore: ObservableObject {
             content.sound = .default
             content.interruptionLevel = .timeSensitive
             content.threadIdentifier = "timer"
-            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(Double(interval.remainingMs) / 1000, 1), repeats: false)
-            center.add(UNNotificationRequest(identifier: Self.intervalNotificationId, content: content, trigger: trigger), withCompletionHandler: nil)
+            alerts.append(PendingAlert(id: Self.intervalNotificationId, content: content,
+                                       fireDate: nowDate.addingTimeInterval(Double(interval.remainingMs) / 1000)))
+        }
+        NotificationCenterQueue.perform { center in
+            center.removePendingNotificationRequests(withIdentifiers: ids)
+            for alert in alerts {
+                // Measured when the request is actually added, so time spent waiting here is not added on.
+                let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(alert.fireDate.timeIntervalSinceNow, 1), repeats: false)
+                center.add(UNNotificationRequest(identifier: alert.id, content: alert.content, trigger: trigger),
+                           withCompletionHandler: nil)
+            }
         }
     }
 
     private func cancelNotifications() {
         let ids = [Self.endNotificationId, Self.intervalNotificationId]
-        let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: ids)
-        center.removeDeliveredNotifications(withIdentifiers: ids)
+        NotificationCenterQueue.perform { center in
+            center.removePendingNotificationRequests(withIdentifiers: ids)
+            center.removeDeliveredNotifications(withIdentifiers: ids)
+        }
     }
 
     private func observeLifecycle() {

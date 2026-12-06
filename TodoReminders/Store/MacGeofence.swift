@@ -84,7 +84,7 @@ final class MacGeofence: NSObject, CLLocationManagerDelegate {
         content.userInfo = ["reminderId": alert.reminderId, "urgent": alert.urgent]
         if alert.urgent { content.interruptionLevel = .timeSensitive }
         let request = UNNotificationRequest(identifier: "\(alert.reminderId).location", content: content, trigger: nil)
-        UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
+        NotificationCenterQueue.add(request)
         stop(reminderIds: [alert.reminderId])
     }
 }

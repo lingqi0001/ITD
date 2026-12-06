@@ -519,7 +519,7 @@ struct CountdownListHomeWidget: View {
     @EnvironmentObject private var countdownStore: CountdownStore
 
     private var upcoming: [CountdownItem] {
-        homeUpcomingCountdowns(data: data, store: countdownStore, now: now)
+        homeUpcomingCountdowns(data: data, hidden: countdownStore.showHidden ? [] : countdownStore.hiddenIds, now: now)
     }
 
     var body: some View {
@@ -709,9 +709,10 @@ enum CountdownHomeWidgetAdd {
     }
 }
 
-@MainActor
-private func homeUpcomingCountdowns(data: HomeWidgetData, store: CountdownStore, now: Date) -> [CountdownItem] {
-    let own = data.countdowns.filter { store.showHidden || !store.isHidden($0.id) }
+/// `hidden`: countdown ids left out (empty while hidden rows are shown). Pure, so the desktop export can run
+/// it off the main thread.
+private func homeUpcomingCountdowns(data: HomeWidgetData, hidden: Set<String>, now: Date) -> [CountdownItem] {
+    let own = data.countdowns.filter { !hidden.contains($0.id) }
     let pinnedImported = data.imported.map(\.item).filter(\.pinned)
     return (own + pinnedImported).compactMap { item -> (CountdownItem, Date)? in
         guard !item.isEnded(now: now), let target = item.targetDate(now: now) else { return nil }
@@ -725,8 +726,8 @@ private func homeUpcomingCountdowns(data: HomeWidgetData, store: CountdownStore,
 /// Per-item desktop countdown cards from the previous export. Every store change re-exports, and projecting
 /// all items on the main thread froze the app (~1 s with 286 items on a Mac, longer with 1000 on a phone);
 /// an unchanged item keeps its card until its next projected state is due.
-@MainActor
-final class DesktopCountdownCardCache {
+/// Used only on the desktop export queue (one export at a time).
+final class DesktopCountdownCardCache: @unchecked Sendable {
     struct Entry {
         let item: CountdownItem
         let until: Date
@@ -746,11 +747,12 @@ final class DesktopCountdownCardCache {
     }
 }
 
-@MainActor
-func makeDesktopCountdownCards(data: HomeWidgetData, store: CountdownStore, dates: [Date], until: Date,
+/// Pure on its inputs (no store access), so it runs on the desktop export queue, not the main thread.
+/// `hidden`: countdown ids left out (empty while hidden rows are shown).
+func makeDesktopCountdownCards(data: HomeWidgetData, hidden: Set<String>, dates: [Date], until: Date,
                                cache: DesktopCountdownCardCache? = nil) -> [DesktopWidgetCard] {
     guard let now = dates.first else { return [] }
-    let own = data.countdowns.filter { store.showHidden || !store.isHidden($0.id) }
+    let own = data.countdowns.filter { !hidden.contains($0.id) }
     var seen = Set<String>()
     let items = (own + data.imported.map(\.item)).filter { seen.insert($0.id).inserted }
     let locale = Locale.current.identifier
@@ -804,7 +806,7 @@ func makeDesktopCountdownCards(data: HomeWidgetData, store: CountdownStore, date
     // on a shown item's own day (hours / minutes left) and when a shown item ends.
     var listDays = Set<Date>()
     var listBoundaries: [Date] = []
-    for item in homeUpcomingCountdowns(data: data, store: store, now: now).prefix(24) {
+    for item in homeUpcomingCountdowns(data: data, hidden: hidden, now: now).prefix(24) {
         guard let target = item.targetDate(now: now), target < until else { continue }
         listDays.insert(calendar.startOfDay(for: target))
         listBoundaries.append(target.addingTimeInterval(0.01))
@@ -814,7 +816,7 @@ func makeDesktopCountdownCards(data: HomeWidgetData, store: CountdownStore, date
         return date == now || day == date || listDays.contains(day)
     } + listBoundaries)).sorted()
     let states = listDates.map { date -> DesktopWidgetState in
-        let upcoming = homeUpcomingCountdowns(data: data, store: store, now: date)
+        let upcoming = homeUpcomingCountdowns(data: data, hidden: hidden, now: date)
         return DesktopWidgetState(date: date, status: upcoming.isEmpty ? "empty" : "countdownList.ready",
                                   title: String(localized: "Countdowns"), value: String(upcoming.count),
                                   rows: upcoming.prefix(24).map { item in

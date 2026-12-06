@@ -13,7 +13,7 @@ final class DesktopWidgetPublisher: ObservableObject {
     private var subscriptions = Set<AnyCancellable>()
     private var pending: Task<Void, Never>?
     private let countdownCards = DesktopCountdownCardCache()
-    /// Encoding, hashing and writing every card file took a large share of each export; it runs here, in order.
+    /// Countdown cards and the encoding, hashing and writing of every card file run here, one export at a time.
     private static let saveQueue = DispatchQueue(label: "com.lingqi.chrono.desktop-widgets.save", qos: .utility)
 
     init(reminders: ReminderStore, countdowns: CountdownStore, calendar: CalendarStore,
@@ -42,14 +42,26 @@ final class DesktopWidgetPublisher: ObservableObject {
         }
     }
 
+    /// Exports wait at least until this time; launch and returning to the app push it out so the first
+    /// seconds stay free for touches.
+    private var notBefore = Date.distantPast
+
     private func schedule() {
         pending?.cancel()
         // ObservableObject sends before mutation; wait until all related store writes have settled.
+        let delay = max(0.5, notBefore.timeIntervalSinceNow)
         pending = Task { @MainActor [weak self] in
-            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
             guard !Task.isCancelled else { return }
             self?.refreshNow()
         }
+    }
+
+    /// One export a little after launch / coming back to the app, instead of an immediate one on the main
+    /// thread while the first screen is becoming interactive. Later store changes fold into the same export.
+    func refreshAfterLaunch() {
+        notBefore = Date().addingTimeInterval(2)
+        schedule()
     }
 
     func refreshNow() {
@@ -68,15 +80,27 @@ final class DesktopWidgetPublisher: ObservableObject {
                                                                      calendars: calendar.calendars, now: now),
                                   events: calendar.events, calendars: calendar.calendars, lists: reminders.lists,
                                   courseBook: courses.book, presets: timer.presets, sequences: timer.sequences)
-        var cards = makeDesktopCountdownCards(data: data, store: countdowns, dates: dates, until: until,
-                                              cache: countdownCards)
-        cards.append(makeDesktopAgendaCard(data: data, dates: dates))
-        cards.append(CourseHomeWidget.desktopCard(data: data, dates: dates))
-        cards += makeDesktopTimerCards(timer: timer, now: now, until: until)
-        let snapshot = DesktopWidgetSnapshot(generatedAt: now, validUntil: until,
-                                             timeZoneIdentifier: TimeZone.current.identifier,
-                                             localeIdentifier: Locale.current.identifier, cards: cards)
+        // The small cards are built here from the stores; the countdown cards (one per countdown, the bulk
+        // of the work with 1000 of them) and the file writes run on the export queue.
+        var others = [makeDesktopAgendaCard(data: data, dates: dates)]
+        others.append(CourseHomeWidget.desktopCard(data: data, dates: dates))
+        others.append(makeDesktopQuadrantCard(reminders: reminders, calendar: calendar, now: now))
+        others += makeDesktopTimerCards(timer: timer, now: now, until: until)
+        // The memo is a per-export cache that is not thread-safe: the queue gets its own.
+        var queueData = data
+        queueData.memo = HomeWidgetMemo()
+        let hidden = countdowns.showHidden ? [] : countdowns.hiddenIds
+        let cache = countdownCards
+        let timeZone = TimeZone.current.identifier
+        let localeId = Locale.current.identifier
+        // Lets an export started on the way to the background finish before the app is suspended.
+        let background = ExportBackgroundTask()
         Self.saveQueue.async {
+            defer { Task { @MainActor in background.end() } }
+            let cards = makeDesktopCountdownCards(data: queueData, hidden: hidden, dates: dates, until: until,
+                                                  cache: cache) + others
+            let snapshot = DesktopWidgetSnapshot(generatedAt: now, validUntil: until, timeZoneIdentifier: timeZone,
+                                                 localeIdentifier: localeId, cards: cards)
             do {
                 // Reload only kinds whose visible content changed, after all files are written; this keeps
                 // WidgetKit's daily reload budget for real edits.
@@ -88,6 +112,40 @@ final class DesktopWidgetPublisher: ObservableObject {
             } catch { DiagLog.shared.log("Desktop widgets: snapshot export failed (group \(storage.groupIdentifier ?? "-")): \(error)") }
         }
     }
+}
+
+/// Background time for one export; ended when the export finishes or the time runs out. Main thread only.
+private final class ExportBackgroundTask: @unchecked Sendable {
+    private var id = UIBackgroundTaskIdentifier.invalid
+
+    @MainActor init() {
+        id = UIApplication.shared.beginBackgroundTask(withName: "DesktopWidgetExport") { [weak self] in
+            MainActor.assumeIsolated { self?.end() }
+        }
+    }
+
+    @MainActor func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
+    }
+}
+
+/// The matrix widget shows the same items, sort and list filters as the in-app Quadrant page.
+/// Membership depends only on the items themselves, so one state covers the whole projection.
+@MainActor
+private func makeDesktopQuadrantCard(reminders: ReminderStore, calendar: CalendarStore, now: Date) -> DesktopWidgetCard {
+    let groups = QuadrantController().grouped(reminders, calendars: calendar)
+    let rows = Quadrant.allCases.flatMap { quadrant in
+        // A large widget shows at most six rows per quadrant.
+        (groups[quadrant] ?? []).prefix(8).map { item in
+            DesktopWidgetRow(id: item.key, title: item.title, argb: TimerPalettes.argb(of: quadrant.accent), stage: quadrant.index)
+        }
+    }
+    let state = DesktopWidgetState(date: now, status: rows.isEmpty ? "empty" : "quadrant.ready",
+                                   title: String(localized: "Matrix"), rows: rows)
+    return DesktopWidgetCard(id: DesktopWidgetKind.quadrant.singletonID, kind: .quadrant, title: String(localized: "Matrix"),
+                             symbol: "square.grid.2x2", background: DesktopWidgetKind.quadrant.defaultBackground, states: [state])
 }
 
 @MainActor

@@ -80,3 +80,13 @@
 "+%lld more classes" = "还有 %lld 节";
 "Add timetable" = "添加课程表";
 "Tap to set up your classes" = "点按设置你的课程";
+"Matrix" = "四象限";
+"Your reminders sorted into the four quadrants." = "按四个象限查看提醒事项。";
+"Important & Urgent" = "重要且紧急";
+"Important, Not Urgent" = "重要不紧急";
+"Urgent, Not Important" = "紧急不重要";
+"Not Important or Urgent" = "不重要不紧急";
+"No Reminders" = "没有提醒";
+"Plan the trip" = "规划旅行";
+"Reply to emails" = "回复邮件";
+"Water the plants" = "给植物浇水";

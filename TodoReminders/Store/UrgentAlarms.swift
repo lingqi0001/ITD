@@ -103,7 +103,7 @@ enum UrgentAlarms {
                     guard !alreadyThere else { return }
                     scheduled[id.uuidString] = nil
                     guard index == 0, generations[ring] == generation else { return }
-                    try? await UNUserNotificationCenter.current().add(fallback)
+                    NotificationCenterQueue.add(fallback)
                 }
             }
         }

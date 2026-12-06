@@ -2,7 +2,8 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-private let quadrantOverviewItemLimit = 15
+/// Height of each overview card's scrolling list; all four cards share it.
+private let quadrantOverviewListHeight: CGFloat = 225
 
 struct QuadrantRootView: View {
     @EnvironmentObject private var store: ReminderStore
@@ -109,23 +110,19 @@ private struct QuadrantCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             header
-            if items.isEmpty {
-                ListPixelLabel(text: String(localized: "No Reminders"), color: isPixel ? px.inkDim : .secondary, rows: 9, smoothFont: .footnote)
-                    .frame(maxWidth: .infinity).padding(.vertical, 24)
-            } else {
-                let preview = Array(items.prefix(quadrantOverviewItemLimit))
-                if CGFloat(preview.count) * rowHeight > 225 {
-                    scrollingRows(preview).scrollIndicators(.hidden).frame(height: 225)
-                } else { rows(preview) }
-                if items.count > quadrantOverviewItemLimit {
-                    ListPixelLabel(text: String(localized: "\(items.count - quadrantOverviewItemLimit) more"),
-                                   color: isPixel ? px.inkDim : .secondary, rows: 9, smoothFont: .footnote)
-                        .padding(.horizontal, 4).padding(.top, 4)
+            // Every card reserves the same list area, so all four cards match the tallest one.
+            Group {
+                if items.isEmpty {
+                    ListPixelLabel(text: String(localized: "No Reminders"), color: isPixel ? px.inkDim : .secondary, rows: 9, smoothFont: .footnote)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    scrollingRows(items).scrollIndicators(.hidden)
                 }
             }
+            .frame(height: quadrantOverviewListHeight)
         }
-        .padding(.horizontal, 6).padding(.top, 10)
-        .frame(maxWidth: .infinity, minHeight: 144, maxHeight: .infinity, alignment: .top)
+        .padding(.horizontal, 6).padding(.top, 10).padding(.bottom, 6)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .clipShape(RoundedRectangle(cornerRadius: isPixel ? 0 : 20, style: .continuous))
         .background {
             if isPixel {
@@ -182,7 +179,7 @@ private struct QuadrantCard: View {
     }
 
     private func rows(_ preview: [QuadrantItem]) -> some View {
-        VStack(spacing: 0) {
+        LazyVStack(spacing: 0) {
             ForEach(Array(preview.enumerated()), id: \.element.id) { index, item in
                 VStack(spacing: 0) {
                     if index > 0 {
