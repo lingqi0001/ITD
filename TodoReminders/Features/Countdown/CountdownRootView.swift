@@ -1065,15 +1065,9 @@ struct CountdownRootView: View {
 
         AppMenu {
             ForEach(reminderStore.reminderLists) { list in
-                Button {
-                    store.toggleListIncluded(list)
-                } label: {
-                    if store.isListIncluded(list) {
-                        Label(list.name, systemImage: "checkmark")
-                    } else {
-                        Text(list.name)
-                    }
-                }
+                CountdownSourceToggle(store: store, title: list.name,
+                                      isOn: { $0.isListIncluded(list) },
+                                      toggle: { $0.toggleListIncluded(list) })
             }
         } label: {
             let lists = reminderStore.reminderLists
@@ -1087,15 +1081,9 @@ struct CountdownRootView: View {
         }
         AppMenu {
             ForEach(calendarStore.calendars) { calendar in
-                Button {
-                    store.toggleCalendarIncluded(calendar)
-                } label: {
-                    if store.isCalendarIncluded(calendar) {
-                        Label(calendar.name, systemImage: "checkmark")
-                    } else {
-                        Text(calendar.name)
-                    }
-                }
+                CountdownSourceToggle(store: store, title: calendar.name,
+                                      isOn: { $0.isCalendarIncluded(calendar) },
+                                      toggle: { $0.toggleCalendarIncluded(calendar) })
             }
         } label: {
             let calendars = calendarStore.calendars
@@ -1123,6 +1111,34 @@ struct CountdownRootView: View {
 }
 
 /// The box around one list of countdown rows: a rounded card, or a raised pixel panel.
+/// One source (reminder list / calendar) in the Countdown menu. Choosing it keeps the menu open so several
+/// sources can be switched in one go; the user closes the menu. Observes the store so the checkmark
+/// updates while the menu stays up.
+private struct CountdownSourceToggle: View {
+    @ObservedObject var store: CountdownStore
+    let title: String
+    let isOn: (CountdownStore) -> Bool
+    let toggle: (CountdownStore) -> Void
+    @Environment(\.pixelMenuPresenter) private var pixelMenu
+
+    var body: some View {
+        let button = Button { toggle(store) } label: {
+            if isOn(store) {
+                Label(title, systemImage: "checkmark")
+            } else {
+                Text(title)
+            }
+        }
+        .menuActionDismissBehavior(.disabled)
+        // The pixel menu closes after an action unless the row runs it directly.
+        if pixelMenu != nil {
+            button.buttonStyle(PixelMenuDirectStyle())
+        } else {
+            button
+        }
+    }
+}
+
 private struct CountdownListCard: ViewModifier {
     let isPixel: Bool
     let cell: CGFloat
