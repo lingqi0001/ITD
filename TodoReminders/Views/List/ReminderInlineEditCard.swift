@@ -86,6 +86,7 @@ struct ReminderQuickActionBar: View {
                             Button { showTags = false } label: { Image(systemName: "xmark") }
                                 .accessibilityLabel("Close")
                                 .tint(.primary)
+                                .keyboardShortcut(.cancelAction)
                         }
                         .pixelHidesGlass()
                         ToolbarItem(placement: .confirmationAction) {

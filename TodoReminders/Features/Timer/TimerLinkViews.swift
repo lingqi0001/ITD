@@ -707,6 +707,7 @@ struct TimerLinkPickerSheet: View {
                     Button { dismiss() } label: { Image(systemName: "xmark") }
                         .accessibilityLabel("Close")
                         .tint(.primary)
+                        .keyboardShortcut(.cancelAction)
                 }
                 .pixelHidesGlass()
                 if allowsMultiple {

@@ -90,10 +90,10 @@ final class CourseStore: ObservableObject {
 
     // MARK: Calendar operations (Android CourseOps)
 
-    /// The "Courses" calendar every class event lives in; created on first use.
+    /// The "Courses" calendar every class event lives in; hidden until enabled in Calendar.
     func calendarId(_ calendars: CalendarStore) -> String {
         if calendars.calendar(id: courseCalendarId) == nil {
-            calendars.ensureCalendar(EventCalendar(id: courseCalendarId, name: String(localized: "Courses"), colorArgb: 0xFFFF9500))
+            calendars.ensureCalendar(EventCalendar(id: courseCalendarId, name: String(localized: "Courses"), colorArgb: 0xFFFF9500, isVisible: false))
         }
         return courseCalendarId
     }

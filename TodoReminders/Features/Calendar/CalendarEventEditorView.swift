@@ -269,6 +269,7 @@ struct CalendarEventEditorView: View {
                     }
                     .accessibilityLabel("Close")
                     .tint(.primary)
+                    .keyboardShortcut(.cancelAction)
                     .disabled(importingImages)
                     .discardChangesPopover(isPresented: $confirmDiscard) { dismiss() }
                 }

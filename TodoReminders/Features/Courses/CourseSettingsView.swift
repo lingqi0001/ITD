@@ -119,14 +119,18 @@ struct CourseSettingsView: View {
                                 Text("No classes are held on holidays.")
                                     .font(.footnote).foregroundStyle(.secondary)
                             }
-                        } icon: { Image(systemName: "plus") }
+                        } icon: { Image(systemName: "plus").foregroundStyle(.primary) }
                     }
                 }
                 Toggle("Show other events on timetable", isOn: Binding(get: { book.overlayEvents }, set: { on in
                     courseStore.update { $0.overlayEvents = on }
                 }))
                 NavigationLink(value: CourseRoute.icsImport) {
-                    Label("Import from ICS", systemImage: "square.and.arrow.down")
+                    Label {
+                        Text("Import from ICS")
+                    } icon: {
+                        Image(systemName: "square.and.arrow.down").foregroundStyle(.primary)
+                    }
                 }
                 Button(role: .destructive) { pendingDeletion = .allCourses } label: {
                     Label("Delete all courses", systemImage: "trash")
@@ -142,14 +146,19 @@ struct CourseSettingsView: View {
             CoursePeriodGeneratorView(initial: courseStore.book.bellGenerator, onClose: { showGenerator = false })
                 .presentationDetents([.large])
         }
-        .alert(pendingDeletion?.title ?? "", isPresented: Binding(
-            get: { pendingDeletion != nil },
-            set: { if !$0 { pendingDeletion = nil } }
-        ), presenting: pendingDeletion) { deletion in
-            Button("Cancel", role: .cancel) {}
-            Button("Delete", role: .destructive) { delete(deletion) }
-        } message: { deletion in
-            Text(deletion.message)
+        .background {
+            // Scope the neutral alert tint separately from the form's themed controls.
+            Color.clear
+                .alert(pendingDeletion?.title ?? "", isPresented: Binding(
+                    get: { pendingDeletion != nil },
+                    set: { if !$0 { pendingDeletion = nil } }
+                ), presenting: pendingDeletion) { deletion in
+                    Button("Cancel", role: .cancel) {}
+                    Button("Delete", role: .destructive) { delete(deletion) }
+                } message: { deletion in
+                    Text(deletion.message)
+                }
+                .tint(.primary)
         }
     }
 
@@ -353,6 +362,7 @@ private struct CoursePeriodGeneratorView: View {
                         if hasChanges { confirmDiscard = true } else { onClose() }
                     }
                     .tint(.primary)
+                    .keyboardShortcut(.cancelAction)
                     .discardChangesPopover(isPresented: $confirmDiscard, dismissesSheetImmediately: true) { onClose() }
                 }
                 .pixelHidesGlass()

@@ -25,7 +25,7 @@ struct AppleIntegrationSettingsSection: View {
         } header: {
             Text("Apple Integration")
         } footer: {
-            Text("See and manage the calendars and reminders on this iPhone in Chrono.")
+            Text("See and manage the calendars and reminders on this \(DeviceNoun.current) in Chrono.")
         }.pixelFormSection()
     }
 }
@@ -111,7 +111,7 @@ private struct AppleRemindersIntroView: View {
                     .font(.title2.weight(.bold))
                     .multilineTextAlignment(.center)
                 VStack(alignment: .leading, spacing: 10) {
-                    bullet("See every Apple Reminders list on this iPhone in Chrono")
+                    bullet("See every Apple Reminders list on this \(DeviceNoun.current) in Chrono")
                     bullet("Only view them, or also change them in Chrono")
                     bullet("Your data stays on this device and is not uploaded")
                     bullet("Pause or disconnect at any time without deleting anything in Apple Reminders")
@@ -123,7 +123,7 @@ private struct AppleRemindersIntroView: View {
                 switch sync.access {
                 case .denied, .restricted:
                     Text(sync.access == .restricted
-                         ? LocalizedStringKey("Access to Reminders is restricted on this iPhone.")
+                         ? LocalizedStringKey("Access to Reminders is restricted on this \(DeviceNoun.current).")
                          : LocalizedStringKey("Chrono is not allowed to access Reminders. Turn it on in Settings."))
                         .font(.footnote)
                         .foregroundStyle(.secondary)

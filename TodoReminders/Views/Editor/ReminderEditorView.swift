@@ -127,6 +127,7 @@ struct ReminderEditorView: View {
                     }
                     .accessibilityLabel("Close")
                     .tint(.primary)
+                    .keyboardShortcut(.cancelAction)
                     .discardChangesPopover(isPresented: $showDiscardDialog) {
                         finished = true
                         dismiss()

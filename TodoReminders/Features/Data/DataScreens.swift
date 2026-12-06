@@ -170,11 +170,13 @@ struct AppSyncSheet: View {
                     .listRowBackground(Color.clear)
                     // The list row clips its content; leave room for the glass capsule's rim and shadow.
                     .listRowInsets(EdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6))
+                    .listRowSeparator(.hidden)
                 if !isSignUp {
                     Button("Forgot Password?") { showForgotPassword = true }
                         .font(.subheadline)
                         .frame(maxWidth: .infinity)
                         .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                 }
             }.pixelFormSection()
             Section {

@@ -129,6 +129,7 @@ struct CalendarBirthdayImportView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
+                        .keyboardShortcut(.cancelAction)
                 }
                 .pixelHidesGlass()
                 ToolbarItem(placement: .confirmationAction) {

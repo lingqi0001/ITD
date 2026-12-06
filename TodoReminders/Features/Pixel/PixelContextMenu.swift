@@ -50,13 +50,8 @@ private struct AppMenuPrimaryAction: ViewModifier {
     let isEnabled: Bool
     let action: () -> Void
     @ViewBuilder func body(content: Content) -> some View {
-        if isEnabled {
-            #if targetEnvironment(macCatalyst)
-            content.onTapGesture(count: 2, perform: action)
-            #else
-            content.onTapGesture(perform: action)
-            #endif
-        } else { content }
+        // A single click opens on a Mac too, like every other list and card in the app.
+        if isEnabled { content.onTapGesture(perform: action) } else { content }
     }
 }
 
@@ -98,7 +93,11 @@ final class AppPixelMenuInteraction: NSObject, UIInteraction, UIGestureRecognize
     }
     func didMove(to view: UIView?) {
         self.view = view
+        // A Mac opens menus with a right click only; a held mouse button stays free for drags and
+        // for entering home card adjust mode, as the system skin's context menus do there.
+        #if !targetEnvironment(macCatalyst)
         view?.addGestureRecognizer(hold)
+        #endif
         view?.addGestureRecognizer(secondary)
     }
 

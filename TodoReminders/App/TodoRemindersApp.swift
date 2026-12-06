@@ -21,6 +21,9 @@ struct TodoRemindersApp: App {
 
     init() {
         DiagLog.shared.registerMainThread()
+        #if targetEnvironment(macCatalyst)
+        EscapeKeyDismiss.install()
+        #endif
         // Attach the notification delegate before any notification can arrive.
         _ = NotificationScheduler.shared
         let reminders = ReminderStore()
@@ -93,6 +96,7 @@ struct TodoRemindersApp: App {
                 }
                 .fullScreenCover(item: $notificationScheduler.activeUrgentAlarm) { alarm in
                     UrgentAlarmView(alarm: alarm)
+                        .interactiveDismissDisabled()
                 }
         }
         .commands { AppCommands(center: AppCommandCenter.shared) }
@@ -170,6 +174,7 @@ private struct UrgentAlarmView: View {
                     }
                     .buttonStyle(.bordered)
                     .tint(.white)
+                    .keyboardShortcut(.cancelAction)
                 }
                 .padding(.horizontal, 24)
                 .padding(.bottom, 28)

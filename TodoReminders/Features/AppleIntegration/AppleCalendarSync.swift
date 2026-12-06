@@ -1,6 +1,7 @@
 import Combine
 import EventKit
 import SwiftUI
+import UIKit
 
 /// Mirrors Apple Calendar into CalendarStore and writes Chrono edits back.
 ///
@@ -55,6 +56,7 @@ final class AppleCalendarSync: ObservableObject {
     // MARK: Private
 
     let eventStore = EKEventStore()
+    private var lastRequestGranted: Bool?
     private weak var store: CalendarStore?
     private let defaults = UserDefaults.standard
     private var state = SyncState()
@@ -101,6 +103,12 @@ final class AppleCalendarSync: ObservableObject {
     func configure(store: CalendarStore) {
         guard self.store == nil else { return }
         self.store = store
+        // Do not expire the request result when a permission dialog makes the
+        // app inactive; expire it when leaving for Settings or another app.
+        NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.lastRequestGranted = nil }
+            .store(in: &cancellables)
         store.$events.dropFirst().map { _ in () }
             .merge(with: store.$calendars.dropFirst().map { _ in () })
             .sink { [weak self] in self?.localChanged() }
@@ -124,38 +132,31 @@ final class AppleCalendarSync: ObservableObject {
     // MARK: Access
 
     func refreshAccess() {
+        let systemAccess: Access
         switch EKEventStore.authorizationStatus(for: .event) {
-        case .notDetermined: access = .notDetermined
-        case .restricted: access = .restricted
-        case .denied: access = .denied
-        case .writeOnly: access = .writeOnly
-        case .fullAccess, .authorized: access = .full
-        @unknown default: access = .denied
+        case .notDetermined: systemAccess = .notDetermined
+        case .restricted: systemAccess = .restricted
+        case .denied: systemAccess = .denied
+        case .writeOnly: systemAccess = .writeOnly
+        case .fullAccess, .authorized: systemAccess = .full
+        @unknown default: systemAccess = .denied
         }
+        access = systemAccess.resolving(requestGranted: lastRequestGranted)
+        if systemAccess == .full || systemAccess == .restricted { lastRequestGranted = nil }
         if access == .full { loadAccounts() } else { accounts = [] }
     }
 
     @discardableResult
     func requestAccess() async -> Bool {
-        var granted = false
+        lastError = nil
         do {
-            granted = try await eventStore.requestFullAccessToEvents()
+            lastRequestGranted = try await eventStore.requestFullAccessToEvents()
+            if lastRequestGranted == true { eventStore.reset() }
         } catch {
             lastError = error.localizedDescription
         }
         refreshAccess()
-        if granted, access != .full {
-            eventStore.reset()
-            refreshAccess()
-            if access != .full {
-                access = .full
-                loadAccounts()
-            }
-        } else if access == .full, accounts.isEmpty {
-            eventStore.reset()
-            loadAccounts()
-        }
-        return granted || access == .full
+        return access == .full
     }
 
     // MARK: Connection

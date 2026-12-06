@@ -124,8 +124,9 @@ private struct QuadrantCard: View {
                 }
             }
         }
-        .padding(.horizontal, 6).padding(.vertical, 10)
+        .padding(.horizontal, 6).padding(.top, 10)
         .frame(maxWidth: .infinity, minHeight: 144, maxHeight: .infinity, alignment: .top)
+        .clipShape(RoundedRectangle(cornerRadius: isPixel ? 0 : 20, style: .continuous))
         .background {
             if isPixel {
                 ZStack {
@@ -156,6 +157,7 @@ private struct QuadrantCard: View {
 
     @ViewBuilder private func scrollingRows(_ preview: [QuadrantItem]) -> some View {
         let scrollView = ScrollView { rows(preview) }
+            .contentMargins(.vertical, 0, for: .scrollContent)
         if #available(iOS 26.0, *) {
             // These lists have no bars; the automatic edge effect obscures the card's rows.
             scrollView.scrollEdgeEffectHidden(true, for: .vertical)
@@ -176,7 +178,7 @@ private struct QuadrantCard: View {
                 // Android: glyph, title and count only; new items come from the floating "+".
                 Text("\(items.count)").font(.system(size: 15, weight: .semibold)).foregroundStyle(.secondary).monospacedDigit()
             }
-        }.padding(.horizontal, 4).frame(minHeight: 40, alignment: .top)
+        }.padding(.horizontal, 4).frame(minHeight: 20, alignment: .top)
     }
 
     private func rows(_ preview: [QuadrantItem]) -> some View {

@@ -1245,19 +1245,22 @@
 "Apple Calendar" = "Apple 日历";
 "Apple Reminders" = "Apple 提醒事项";
 "Coming Soon" = "即将推出";
-"See and manage the calendars and reminders on this iPhone in Chrono." = "在晨序清单中查看和管理这台 iPhone 上的日历与提醒事项。";
+"See and manage the calendars and reminders on this %@ in Chrono." = "在晨序清单中查看和管理这台 %@ 上的日历与提醒事项。";
 "Not Connected" = "未连接";
 "Needs Access" = "需要授权";
 "Two-Way Sync" = "双向同步";
 "Read Only" = "只读";
 "Connect Apple Reminders" = "连接 Apple 提醒事项";
-"See every Apple Reminders list on this iPhone in Chrono" = "在晨序清单中查看这台 iPhone 上所有的提醒事项列表";
+"See every Apple Reminders list on this %@ in Chrono" = "在晨序清单中查看这台 %@ 上所有的提醒事项列表";
 "Only view them, or also change them in Chrono" = "可以只查看，也可以在晨序清单中修改";
 "Your data stays on this device and is not uploaded" = "数据保存在本机，不会自动上传";
 "Pause or disconnect at any time without deleting anything in Apple Reminders" = "随时可以暂停或断开，不会删除 Apple 提醒事项中的任何内容";
-"Access to Reminders is restricted on this iPhone." = "这台 iPhone 限制了对提醒事项的访问。";
+"Access to Reminders is restricted on this %@." = "这台 %@ 限制了对提醒事项的访问。";
 "Chrono is not allowed to access Reminders. Turn it on in Settings." = "晨序清单没有访问提醒事项的权限，请在系统设置中开启。";
 "Open Settings" = "打开设置";
+"Could Not Open Settings" = "无法打开设置";
+"Open System Settings → Privacy & Security, then allow Chrono to access Reminders or Calendars." = "请打开系统设置 → 隐私与安全性，允许晨序清单访问提醒事项或日历。";
+"Open Settings → Apps → Chrono, then allow access to Reminders or Calendar." = "请打开设置 → App → 晨序清单，允许访问提醒事项或日历。";
 "After you tap Connect, iOS asks for permission to access Reminders." = "点「连接」后，系统会请求访问提醒事项的权限。";
 "Lists marked with a lock can only be viewed." = "带锁的列表只能查看。";
 "Two-way sync writes your changes in Chrono back to Apple Reminders. Read only lets you view, link and time them; tags and other Chrono features still work." = "双向同步：在晨序清单中的修改会写回 Apple 提醒事项。只读：只能查看、关联和计时，标签等晨序清单功能仍可使用。";
@@ -1306,7 +1309,7 @@
 "Keep as Chrono Reminder" = "保留为本地事项";
 "\"%@\" was deleted in %@" = "「%@」已在 %@ 中删除";
 "This reminder was deleted in %@" = "该事项已在 %@ 中删除";
-"On My iPhone" = "我的 iPhone";
+"On My %@" = "我的 %@";
 "Could not read Apple Reminders. Nothing was changed." = "无法读取 Apple 提醒事项，没有做任何更改。";
 "Apple Reminders does not support this repeat, such as hourly repeats." = "Apple 提醒事项不支持这种重复方式（例如每小时重复）。";
 "A repeating reminder needs a date in Apple Reminders." = "在 Apple 提醒事项中，重复事项需要设置日期。";
@@ -1320,9 +1323,9 @@
 
 /* Apple Calendar integration and onboarding */
 "Connect Apple Calendar" = "连接 Apple 日历";
-"See the calendars on this iPhone, including subscribed, holiday and birthday calendars, in Chrono" = "在晨序清单里查看这台 iPhone 上的日历，包括订阅、节假日和生日日历";
+"See the calendars on this %@, including subscribed, holiday and birthday calendars, in Chrono" = "在晨序清单里查看这台 %@ 上的日历，包括订阅、节假日和生日日历";
 "Pause or disconnect at any time without deleting anything in Apple Calendar" = "随时暂停或断开，不会删除 Apple 日历里的任何内容";
-"Access to Calendar is restricted on this iPhone." = "这台 iPhone 限制了对日历的访问。";
+"Access to Calendar is restricted on this %@." = "这台 %@ 限制了对日历的访问。";
 "Chrono needs full access to Calendar. Turn it on in Settings." = "晨序清单需要日历的完全访问权限，请在设置中开启。";
 "After you tap Connect, iOS asks for permission to access Calendar." = "点「连接」后，iOS 会请求访问日历的权限。";
 "Calendars marked with a lock can only be viewed." = "带锁的日历只能查看。";
@@ -1361,10 +1364,10 @@
 "Keep as Chrono Event" = "保留为晨序清单日程";
 "This event was deleted in %@" = "该日程已在 %@ 中删除";
 "Bring In Your Reminders and Events" = "把 iPhone 上的提醒和日程带进来";
-"Chrono can show what is in Apple Reminders and Calendar on this iPhone, so you do not have to enter it again." = "晨序清单可以直接显示你在 Apple「提醒事项」和「日历」里的内容，不用重新输入。";
+"Chrono can show what is in Apple Reminders and Calendar on this %@, so you do not have to enter it again." = "晨序清单可以直接显示你在 Apple「提醒事项」和「日历」里的内容，不用重新输入。";
 "Every list in iCloud, Exchange and other accounts" = "iCloud、Exchange 等账户里的所有列表";
 "Including subscribed, holiday and birthday calendars" = "包括订阅、节假日和生日日历";
-"Your data stays on this iPhone and is not uploaded. You can change or disconnect this anytime in Settings → Apple Integration." = "数据只保存在这台 iPhone 上，不会自动上传。之后随时可以在「设置 → Apple 集成」里修改或断开。";
+"Your data stays on this %@ and is not uploaded. You can change or disconnect this anytime in Settings → Apple Integration." = "数据只保存在这台 %@ 上，不会自动上传。之后随时可以在「设置 → Apple 集成」里修改或断开。";
 "Not Now" = "以后再说";
 "What Will Be Synced" = "将同步哪些内容";
 "Syncs Both Ways" = "可以同步，两边改都会更新";

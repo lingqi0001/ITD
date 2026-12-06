@@ -117,6 +117,7 @@ struct CountdownReminderLinkView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { dismiss() }
+                        .keyboardShortcut(.cancelAction)
                 }
                 .pixelHidesGlass()
             }

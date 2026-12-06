@@ -475,6 +475,7 @@ struct CountdownInfoSheet: View {
                         Label("Close", systemImage: "xmark")
                     }
                     .tint(.primary)
+                    .keyboardShortcut(.cancelAction)
                 }
                 .pixelHidesGlass()
                 ToolbarItemGroup(placement: .primaryAction) {

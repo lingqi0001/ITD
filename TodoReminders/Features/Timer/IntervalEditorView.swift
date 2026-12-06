@@ -168,6 +168,7 @@ struct IntervalEditorView: View {
                     }
                     .accessibilityLabel(Text("Close"))
                     .tint(.primary)
+                    .keyboardShortcut(.cancelAction)
                     .discardChangesPopover(isPresented: $confirmDiscard) { dismiss() }
                 }
                 .pixelHidesGlass()

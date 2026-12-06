@@ -152,6 +152,7 @@ struct HomeWidgetGallerySheet: View {
                         Label("Close", systemImage: "xmark")
                     }
                     .tint(.primary)
+                    .keyboardShortcut(.cancelAction)
                 }
                 .pixelHidesGlass()
             }

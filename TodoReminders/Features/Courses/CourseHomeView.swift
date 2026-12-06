@@ -132,7 +132,8 @@ struct CourseHomeView: View {
                     .tabViewStyle(.page(indexDisplayMode: .never))
                     .frame(height: TimetableGrid.height(periods: book.bell.periods.count))
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { headerPin.gridTop = $0 }
-                    .listRowInsets(EdgeInsets())
+                    // Keep the grid above the inset-grouped section's bottom corner mask.
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: isPixel ? 0 : 16, trailing: 0))
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden, edges: .top)
                 }

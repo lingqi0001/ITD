@@ -680,6 +680,7 @@ struct RecentlyDeletedView: View {
                     }
                     .accessibilityLabel("Cancel")
                     .tint(.primary)
+                    .keyboardShortcut(.cancelAction)
                 }
                 .pixelHidesGlass()
                 ToolbarItem(placement: .confirmationAction) {

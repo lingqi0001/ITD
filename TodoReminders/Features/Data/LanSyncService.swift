@@ -269,7 +269,8 @@ final class LanSyncService: ObservableObject {
     private var deviceName: String { UIDevice.current.name }
 
     private static var deviceKind: String {
-        if ProcessInfo.processInfo.isiOSAppOnMac { return "computer" }
+        // Mac Catalyst scaled to iPad reports the `.pad` idiom, and `isiOSAppOnMac` is false for it.
+        if ProcessInfo.processInfo.isiOSAppOnMac || ProcessInfo.processInfo.isMacCatalystApp { return "computer" }
         switch UIDevice.current.userInterfaceIdiom {
         case .pad: return "tablet"
         case .mac: return "computer"

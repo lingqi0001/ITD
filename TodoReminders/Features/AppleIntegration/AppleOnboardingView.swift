@@ -29,20 +29,19 @@ struct FirstRunFlow: View {
 
 /// First-run guide shown after the look is chosen: whether to bring in Apple Reminders and
 /// Calendar, what can and cannot come over, the sync mode, and the result.
+@MainActor
 struct AppleOnboardingView: View {
     var onFinish: () -> Void
 
     @ObservedObject private var reminders = AppleRemindersSync.shared
     @ObservedObject private var calendar = AppleCalendarSync.shared
-    @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
     @State private var path: [Step] = []
     @State private var wantsReminders = true
     @State private var wantsCalendar = true
     @State private var mode: AppleRemindersSync.Mode = .twoWay
     @State private var connecting = false
-    @State private var remindersGranted = false
-    @State private var calendarGranted = false
+    @State private var showSettingsHelp = false
 
     private enum Step: Hashable { case contents, mode, done }
 
@@ -64,13 +63,22 @@ struct AppleOnboardingView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             reconcileAccessOnReturn()
         }
+        .alert("Could Not Open Settings", isPresented: $showSettingsHelp) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            if SystemSettingsLink.runsOnMac {
+                Text("Open System Settings → Privacy & Security, then allow Chrono to access Reminders or Calendars.")
+            } else {
+                Text("Open Settings → Apps → Chrono, then allow access to Reminders or Calendar.")
+            }
+        }
     }
 
     // MARK: 1. Connect?
 
     private var ask: some View {
         page(title: "Bring In Your Reminders and Events",
-             subtitle: "Chrono can show what is in Apple Reminders and Calendar on this iPhone, so you do not have to enter it again.") {
+             subtitle: "Chrono can show what is in Apple Reminders and Calendar on this \(DeviceNoun.current), so you do not have to enter it again.") {
             card {
                 sourceRow(isOn: $wantsReminders, symbol: "checklist", title: "Apple Reminders",
                           detail: "Every list in iCloud, Exchange and other accounts")
@@ -78,7 +86,7 @@ struct AppleOnboardingView: View {
                 sourceRow(isOn: $wantsCalendar, symbol: "calendar", title: "Apple Calendar",
                           detail: "Including subscribed, holiday and birthday calendars")
             }
-            note("Your data stays on this iPhone and is not uploaded. You can change or disconnect this anytime in Settings → Apple Integration.")
+            note("Your data stays on this \(DeviceNoun.current) and is not uploaded. You can change or disconnect this anytime in Settings → Apple Integration.")
         } buttons: {
             ChronoPrimaryButton("Continue") { path.append(.contents) }
                 .disabled(!wantsReminders && !wantsCalendar)
@@ -221,18 +229,17 @@ struct AppleOnboardingView: View {
     }
 
     private func connect() {
+        guard !connecting else { return }
         connecting = true
         Task {
             if wantsReminders {
-                remindersGranted = await reminders.requestAccess()
-                if remindersGranted { reminders.connect(mode: mode, hidden: []) }
+                if await reminders.requestAccess() { reminders.connect(mode: mode, hidden: []) }
             }
             if wantsCalendar {
-                calendarGranted = await calendar.requestAccess()
-                if calendarGranted { calendar.connect(mode: mode, hidden: []) }
+                if await calendar.requestAccess() { calendar.connect(mode: mode, hidden: []) }
             }
-            if remindersGranted { await reminders.syncNow() }
-            if calendarGranted { await calendar.syncNow() }
+            if wantsReminders && reminders.access == .full { await reminders.syncNow() }
+            if wantsCalendar && calendar.access == .full { await calendar.syncNow() }
             connecting = false
             path.append(.done)
         }
@@ -241,18 +248,23 @@ struct AppleOnboardingView: View {
     // MARK: 4. Done
 
     private var remindersConnected: Bool {
-        wantsReminders && (remindersGranted || reminders.access == .full)
+        wantsReminders && reminders.access == .full && reminders.connected
     }
 
     private var calendarConnected: Bool {
-        wantsCalendar && (calendarGranted || calendar.access == .full)
+        wantsCalendar && calendar.access == .full && calendar.connected
+    }
+
+    private var recovery: AppleAccess.Recovery {
+        AppleAccess.recovery(reminders: wantsReminders ? reminders.access : nil,
+                             calendar: wantsCalendar ? calendar.access : nil)
     }
 
     private var done: some View {
         let remindersOK = remindersConnected
         let calendarOK = calendarConnected
         let anyConnected = remindersOK || calendarOK
-        let needsReconnect = (wantsReminders && !remindersOK) || (wantsCalendar && !calendarOK)
+        let needsReconnect = recovery != .none
         return page(title: anyConnected ? "Connected" : "Not Connected", subtitle: nil, header: {
             Image(systemName: anyConnected ? "checkmark" : "xmark")
                 .font(.system(size: 30, weight: .bold))
@@ -280,18 +292,26 @@ struct AppleOnboardingView: View {
                 .padding(.horizontal, 4)
             }
             if wantsReminders && !remindersOK {
-                note("Reminders not allowed · You can turn it on later in Settings")
+                if reminders.access == .restricted {
+                    note("Access to Reminders is restricted on this \(DeviceNoun.current).")
+                } else {
+                    note("Reminders not allowed · You can turn it on later in Settings")
+                }
             }
             if wantsCalendar && !calendarOK {
-                note("Calendar not allowed · You can turn it on later in Settings")
+                if calendar.access == .restricted {
+                    note("Access to Calendar is restricted on this \(DeviceNoun.current).")
+                } else {
+                    note("Calendar not allowed · You can turn it on later in Settings")
+                }
             }
         } buttons: {
             if needsReconnect {
-                ChronoPrimaryButton("Reconnect", busy: connecting) { reconnect() }
+                ChronoPrimaryButton(recovery == .requestAccess ? "Reconnect" : "Open Settings", busy: connecting) { reconnect() }
                     .disabled(connecting)
-                ChronoSecondaryButton("Skip") { onFinish() }
+                ChronoSecondaryButton("Skip") { onFinish() }.disabled(connecting)
             } else {
-                ChronoPrimaryButton("Get Started") { onFinish() }
+                ChronoPrimaryButton("Get Started") { onFinish() }.disabled(connecting)
             }
         }
         .navigationBarBackButtonHidden()
@@ -299,6 +319,22 @@ struct AppleOnboardingView: View {
     }
 
     private func reconnect() {
+        guard !connecting else { return }
+        reminders.refreshAccess()
+        calendar.refreshAccess()
+        switch recovery {
+        case .remindersSettings:
+            openSettings(.reminders)
+            return
+        case .calendarSettings:
+            openSettings(.calendars)
+            return
+        case .none:
+            reconcileAccessOnReturn()
+            return
+        case .requestAccess:
+            break
+        }
         let needRemindersPrompt = wantsReminders && reminders.access == .notDetermined
         let needCalendarPrompt = wantsCalendar && calendar.access == .notDetermined
         if needRemindersPrompt || needCalendarPrompt {
@@ -306,7 +342,6 @@ struct AppleOnboardingView: View {
             Task {
                 if needRemindersPrompt {
                     let ok = await reminders.requestAccess()
-                    remindersGranted = ok
                     if ok {
                         reminders.connect(mode: mode, hidden: [])
                         await reminders.syncNow()
@@ -314,7 +349,6 @@ struct AppleOnboardingView: View {
                 }
                 if needCalendarPrompt {
                     let ok = await calendar.requestAccess()
-                    calendarGranted = ok
                     if ok {
                         calendar.connect(mode: mode, hidden: [])
                         await calendar.syncNow()
@@ -324,18 +358,24 @@ struct AppleOnboardingView: View {
             }
             return
         }
-        let pane: SystemSettingsLink.Pane = wantsReminders && !remindersGranted ? .reminders : .calendars
-        if let url = SystemSettingsLink.url(pane) {
-            openURL(url)
+    }
+
+    private func openSettings(_ pane: SystemSettingsLink.Pane) {
+        guard let url = SystemSettingsLink.url(pane) else {
+            showSettingsHelp = true
+            return
+        }
+        UIApplication.shared.open(url, options: [:]) { opened in
+            Task { @MainActor in
+                if !opened { showSettingsHelp = true }
+            }
         }
     }
 
     private func reconcileAccessOnReturn() {
-        guard path.last == .done else { return }
+        guard path.last == .done, !connecting else { return }
         reminders.refreshAccess()
         calendar.refreshAccess()
-        remindersGranted = reminders.access == .full
-        calendarGranted = calendar.access == .full
         let needReminders = wantsReminders && reminders.access == .full && !reminders.connected
         let needCalendar = wantsCalendar && calendar.access == .full && !calendar.connected
         guard needReminders || needCalendar else { return }

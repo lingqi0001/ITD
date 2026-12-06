@@ -24,6 +24,13 @@ jobs:
             -o "$RUNNER_TEMP/pixel-menu-tests"
           "$RUNNER_TEMP/pixel-menu-tests"
 
+      - name: Test Apple permission and recovery policy
+        run: |
+          swiftc TodoReminders/Features/AppleIntegration/AppleAccess.swift \
+            Tests/AppleAccess/main.swift \
+            -o "$RUNNER_TEMP/apple-access-tests"
+          "$RUNNER_TEMP/apple-access-tests"
+
       - name: Test cloud service region policy
         run: |
           swiftc TodoReminders/Features/Data/CloudServiceAvailability.swift \

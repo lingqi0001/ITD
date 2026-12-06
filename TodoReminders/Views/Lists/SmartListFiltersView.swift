@@ -63,6 +63,7 @@ struct SmartListFiltersView: View {
                     }
                     .accessibilityLabel("Close")
                     .tint(.primary)
+                    .keyboardShortcut(.cancelAction)
                     .discardChangesPopover(isPresented: $showDiscard) { dismiss() }
                 }
                 .pixelHidesGlass()

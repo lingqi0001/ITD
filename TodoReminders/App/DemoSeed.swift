@@ -160,7 +160,7 @@ enum DemoSeed {
             ("demo-course-pe", zh ? "体育" : "PE", zh ? "刘教练" : "Coach Liu", palette[3], [(4, 7, 8, "", zh ? "体育馆" : "Gym")]),
         ]
         let calId = store.calendarId(calendars)
-        // New users: class meetings show in Calendar but stay out of Countdown until turned on there.
+        // The course calendar starts hidden; Countdown also requires an explicit opt-in.
         countdowns.excludeCalendarByDefault(calId)
         let bell = store.book.bell
         for spec in specs {

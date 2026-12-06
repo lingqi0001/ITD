@@ -244,6 +244,7 @@ private struct TemplateEditorView: View {
                     Button { if draft != original { showDiscard = true } else { dismiss() } } label: { Image(systemName: "xmark") }
                         .accessibilityLabel(Text("Close"))
                         .tint(.primary)
+                        .keyboardShortcut(.cancelAction)
                         .discardChangesPopover(isPresented: $showDiscard) { dismiss() }
                 }
                 .pixelHidesGlass()
@@ -307,6 +308,7 @@ private struct TemplateReminderEditor: View {
                     Button { if draft != reminder { showDiscard = true } else { dismiss() } } label: { Image(systemName: "xmark") }
                         .accessibilityLabel(Text("Close"))
                         .tint(.primary)
+                        .keyboardShortcut(.cancelAction)
                         .discardChangesPopover(isPresented: $showDiscard) { dismiss() }
                 }
                 .pixelHidesGlass()

@@ -35,6 +35,15 @@ enum SystemSettingsLink {
     }
 }
 
+/// The product name for "this iPhone / iPad / Mac" in UI text. Product names stay untranslated.
+@MainActor
+enum DeviceNoun {
+    static var current: String {
+        if SystemSettingsLink.runsOnMac { return "Mac" }
+        return UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
+    }
+}
+
 enum AppUtility: String, Identifiable {
     case settings, sync, shared, timerSkin
     var id: String { rawValue }

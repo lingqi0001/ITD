@@ -519,9 +519,17 @@ struct HomeView: View {
                 )
             }
             .contentShape(.contextMenuPreview, shape)
-            .appContextMenu(isEnabled: adjust.active && !holdEnteringAdjust && adjust.dragId == nil && !resizing) {
+            // On a Mac a right click outside adjust mode offers to enter it (iPhone / iPad use a long press).
+            .appContextMenu(isEnabled: (SystemSettingsLink.runsOnMac && !adjust.active)
+                            || (adjust.active && !holdEnteringAdjust && adjust.dragId == nil && !resizing)) {
                 if adjust.active && !holdEnteringAdjust && adjust.dragId == nil && !resizing {
                     cardNativeMenuItems(id)
+                } else if SystemSettingsLink.runsOnMac && !adjust.active {
+                    Button {
+                        withAnimation(Self.cardSpring) { beginAdjust() }
+                    } label: {
+                        Label("Edit Home Cards", systemImage: "pencil")
+                    }
                 }
             }
             .accessibilityAddTraits(.isButton)
@@ -1336,6 +1344,7 @@ struct HomeView: View {
         ToolbarItem(placement: .cancellationAction) {
             Button { cancelAdjust() } label: { Image(systemName: "xmark") }
                 .tint(.primary)
+                .keyboardShortcut(.cancelAction)
                 .accessibilityLabel("Cancel")
                 .discardChangesPopover(isPresented: $showDiscardAdjust) {
                     withAnimation(Self.cardSpring) { adjust.end() }

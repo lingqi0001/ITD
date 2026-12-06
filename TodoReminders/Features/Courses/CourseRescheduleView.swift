@@ -59,6 +59,7 @@ struct CourseRescheduleView: View {
                     Button { confirmDiscard = true } label: { Image(systemName: "xmark") }
                         .accessibilityLabel(Text("Cancel"))
                         .tint(.primary)
+                        .keyboardShortcut(.cancelAction)
                         .discardChangesPopover(isPresented: $confirmDiscard) { dismiss() }
                 }
                 .pixelHidesGlass()

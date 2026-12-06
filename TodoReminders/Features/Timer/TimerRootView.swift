@@ -1334,6 +1334,7 @@ struct TimerPresetEditor: View {
                     }
                     .accessibilityLabel(Text("Cancel"))
                     .tint(.primary)
+                    .keyboardShortcut(.cancelAction)
                     .discardChangesPopover(isPresented: $confirmDiscard) { dismiss() }
                 }
                 .pixelHidesGlass()

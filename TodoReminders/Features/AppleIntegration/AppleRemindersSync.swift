@@ -16,7 +16,7 @@ final class AppleRemindersSync: ObservableObject {
 
     enum Mode: String { case readOnly, twoWay }
     enum RemovalPolicy: String { case strike, recentlyDeleted }
-    enum Access { case notDetermined, denied, restricted, writeOnly, full }
+    typealias Access = AppleAccess
 
     struct CalendarInfo: Identifiable, Equatable {
         var id: String
@@ -74,6 +74,7 @@ final class AppleRemindersSync: ObservableObject {
     // MARK: Private
 
     let eventStore = EKEventStore()
+    private var lastRequestGranted: Bool?
     private weak var store: ReminderStore?
     private let defaults = UserDefaults.standard
     private var state = SyncState()
@@ -113,6 +114,12 @@ final class AppleRemindersSync: ObservableObject {
     func configure(store: ReminderStore) {
         guard self.store == nil else { return }
         self.store = store
+        // Permission dialogs only make the app inactive. A real background
+        // transition (including opening Settings) expires the request snapshot.
+        NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.lastRequestGranted = nil }
+            .store(in: &cancellables)
         store.$revision.dropFirst()
             .sink { [weak self] _ in self?.localChanged() }
             .store(in: &cancellables)
@@ -136,39 +143,32 @@ final class AppleRemindersSync: ObservableObject {
 
     func refreshAccess() {
         let status = EKEventStore.authorizationStatus(for: .reminder)
+        let systemAccess: Access
         switch status {
-        case .notDetermined: access = .notDetermined
-        case .restricted: access = .restricted
-        case .denied: access = .denied
-        case .writeOnly: access = .writeOnly
-        case .fullAccess, .authorized: access = .full
-        @unknown default: access = .denied
+        case .notDetermined: systemAccess = .notDetermined
+        case .restricted: systemAccess = .restricted
+        case .denied: systemAccess = .denied
+        case .writeOnly: systemAccess = .writeOnly
+        case .fullAccess, .authorized: systemAccess = .full
+        @unknown default: systemAccess = .denied
         }
+        access = systemAccess.resolving(requestGranted: lastRequestGranted)
+        if systemAccess == .full || systemAccess == .restricted { lastRequestGranted = nil }
         if access == .full { loadAccounts() } else { accounts = [] }
     }
 
     /// Shows the system permission prompt. Returns true when full access was granted.
     @discardableResult
     func requestAccess() async -> Bool {
-        var granted = false
+        lastError = nil
         do {
-            granted = try await eventStore.requestFullAccessToReminders()
+            lastRequestGranted = try await eventStore.requestFullAccessToReminders()
+            if lastRequestGranted == true { eventStore.reset() }
         } catch {
             lastError = error.localizedDescription
         }
         refreshAccess()
-        if granted, access != .full {
-            eventStore.reset()
-            refreshAccess()
-            if access != .full {
-                access = .full
-                loadAccounts()
-            }
-        } else if access == .full, accounts.isEmpty {
-            eventStore.reset()
-            loadAccounts()
-        }
-        return granted || access == .full
+        return access == .full
     }
 
     // MARK: Connection
@@ -436,7 +436,7 @@ final class AppleRemindersSync: ObservableObject {
     }
 
     static func accountTitle(_ source: EKSource) -> String {
-        source.sourceType == .local ? String(localized: "On My iPhone") : source.title
+        source.sourceType == .local ? String(localized: "On My \(DeviceNoun.current)") : source.title
     }
 
     // MARK: Reconcile
