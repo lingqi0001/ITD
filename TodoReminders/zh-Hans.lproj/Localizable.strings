@@ -370,7 +370,7 @@
 "Include reminders from “%@”" = "包括来自“%@”的提醒事项";
 "Exclude reminders from “%@”" = "排除来自“%@”的提醒事项";
 "%@ %lld %@" = "%1$@ %2$lld %3$@";
-"%@ %@" = "%1$@ %2$@";
+"%@ %@" = "%@ %@";
 "%@: %@" = "%1$@：%2$@";
 "Close" = "关闭";
 "Amount" = "数量";
@@ -411,7 +411,7 @@
 "Within 7 Days" = "前后 7 天";
 "Events" = "事件";
 "No events today" = "今天没有事件";
-"No results" = "没有结果";
+"No results" = "无结果";
 "Due Today" = "今天到期";
 "Other Reminders" = "其他提醒事项";
 "Search Results" = "搜索结果";
@@ -431,7 +431,7 @@
 "No events to export" = "没有可导出的日程";
 "View" = "视图";
 "No events found in this file" = "此文件中没有日程";
-"Imported %lld new, updated %lld" = "已导入 %1$lld 个新日程，更新 %2$lld 个";
+"Imported %lld new, updated %lld" = "已导入 %lld 个新日程，更新 %lld 个";
 
 /* Timer shortcut editor (Android parity) */
 "Edit Timer Shortcut" = "编辑快捷计时器";
@@ -444,7 +444,7 @@
 "Duration" = "时长";
 "Dial" = "表盘";
 "Colour" = "颜色";
-"Animated Glow" = "动态光晕";
+"Animated Glow" = "光效动画";
 "Start Immediately" = "直接开始";
 "Keep Screen On" = "保持屏幕常亮";
 "Theme" = "主题";
@@ -543,14 +543,14 @@
 "Choose classes to cancel" = "选择停课日期（可多选）";
 "Choose classes to move" = "选择要调走的课程（可多选）";
 "No classes" = "没有可选的课";
-"Move to" = "调到";
+"Move to" = "移到";
 "All selected classes shift by the same number of days." = "选中的课会一起平移相同天数。";
 "Make-up class %lld" = "补课 %lld";
 "Add another make-up class" = "再加一次补课";
 "One class can be made up as several sessions." = "一节课可以拆成多次来补。";
 "Term name" = "学期名称";
 "First day of classes" = "开学日期";
-"Weeks" = "教学周数";
+"Weeks" = "周";
 "Weeks start on Sunday" = "每周从周日开始";
 "Holidays" = "假期";
 "Holiday" = "假期";
@@ -735,7 +735,7 @@
 "Connecting to %@…" = "正在连接 %@…";
 "Check the pairing code on both devices…" = "请在两台设备上核对配对码…";
 "Syncing with %@…" = "正在与 %@ 同步…";
-"Synced with %@ at %@" = "已与 %1$@ 完成同步（%2$@）";
+"Synced with %@ at %@" = "已与 %@ 完成同步（%@）";
 "Pairing cancelled" = "已取消配对";
 "Could not connect to %@" = "无法连接 %@";
 "Could not start local network sync" = "无法启动局域网同步";
@@ -864,7 +864,7 @@
 "Loading Birthdays…" = "正在读取生日…";
 "Allow access to Contacts in Settings to import birthdays." = "请在“设置”中允许访问通讯录，以导入生日。";
 "There are no contact birthdays that have not already been imported." = "通讯录中的生日都已导入。";
-"%lld of %lld selected" = "已选 %1$lld/%2$lld";
+"%lld of %lld selected" = "已选 %lld/%lld";
 "Birthdays are imported as yearly, date-only countdowns." = "生日会导入为每年重复、仅含日期的倒数日。";
 "Contacts Access Needed" = "需要访问通讯录";
 "Couldn’t Read Birthdays" = "无法读取生日";
@@ -921,7 +921,7 @@
 "Subscribed calendars are read-only and refresh automatically." = "订阅日历为只读，会自动刷新。";
 "Add Subscription" = "添加订阅";
 "Subscribe" = "订阅";
-"Holiday calendars are read-only feeds from external sources. Events are updated by the provider." = "节假日日历是来自外部来源的只读日历，日程由提供方更新。";
+"Holiday calendars are read-only feeds from external sources. Events are updated by the provider." = "节假日日历是外部提供的只读订阅，日程会随数据源更新。";
 "Search countries or regions" = "搜索国家或地区";
 "Preview" = "预览";
 "%lld more events…" = "还有 %lld 个日程…";
@@ -1006,24 +1006,24 @@
 "The chosen importance will be kept." = "所选的重要程度会保留。";
 "Some Items Not Moved" = "部分项目未移动";
 "Urgent reminders need a date and time." = "紧急提醒事项需要设置日期和时间。";
-"Scale" = "量程";
+"Scale" = "刻度";
 "Classic" = "经典";
-"Kitchen Knob" = "厨房旋钮";
+"Kitchen Knob" = "机械旋钮";
 "Hourglass" = "沙漏";
-"Vinyl" = "黑胶唱片";
+"Vinyl" = "旋转光盘";
 "Flip Clock" = "翻页钟";
 "Time Disc" = "时间圆盘";
-"Pie Timer" = "饼图计时器";
-"Compass Timer" = "罗盘计时器";
-"Arc · Minimal" = "弧形 · 简约";
-"Arc · Classic" = "弧形 · 经典";
+"Pie Timer" = "扇形计时";
+"Compass Timer" = "罗盘计时";
+"Arc · Minimal" = "弧形仪表·简洁";
+"Arc · Classic" = "弧形仪表·经典";
 "Sport Gauge" = "运动仪表";
-"Multi Gauge" = "多重仪表";
+"Multi Gauge" = "多色仪表盘";
 "Pixel Alarm" = "像素闹钟";
-"Water Orb" = "水球";
-"Pixel Sport" = "像素运动";
-"LCD Alarm" = "LCD 闹钟";
-"Flush Timer" = "冲水计时器";
+"Water Orb" = "水球计时";
+"Pixel Sport" = "像素运动仪表";
+"LCD Alarm" = "液晶闹钟";
+"Flush Timer" = "像素马桶";
 "Activity title" = "活动标题";
 "Add Stage" = "添加阶段";
 "Off: wait for a tap between phases." = "关闭时：每个阶段结束后需轻点才继续。";
@@ -1063,7 +1063,7 @@
 "Cool-down" = "放松";
 "DIAL" = "表盘";
 "COLOUR" = "颜色";
-"Face Colour" = "表盘颜色";
+"Face Colour" = "表盘色";
 "Accent Colour" = "强调色";
 "%@ finished. Next: %@" = "%1$@结束，下一项：%2$@";
 "Hourly" = "每小时";
@@ -1119,7 +1119,7 @@
 "Monthly on the %@" = "每月的%@";
 "Every %lld years" = "每 %lld 年";
 "%@ in %@" = "%1$@，%2$@";
-"%@ on the %@" = "%1$@，%2$@";
+"%@ on the %@" = "%@，%@";
 "Frequency" = "频率";
 "Every" = "每";
 "Pattern" = "模式";
@@ -1271,7 +1271,7 @@
 "Chrono can no longer access Reminders. Open Settings to allow it." = "晨序清单已无法访问提醒事项，请打开设置允许访问。";
 "%lld sync issues need attention" = "%lld 个同步问题需要处理";
 "Sync Paused" = "同步已暂停";
-"Two-Way Sync On" = "双向同步中";
+"Two-Way Sync On" = "双向同步已开启";
 "Not synced yet" = "尚未同步";
 "Last synced %@" = "最近同步：%@";
 "No sync issues." = "没有同步问题。";
@@ -1473,7 +1473,7 @@
 
 "Liquid Glass" = "液态玻璃";
 
-"Frosted Glass" = "毛玻璃";
+"Frosted Glass" = "磨砂玻璃";
 
 /* iOS interface and starter content */
 "TimerPalette.black_orange" = "黑橙";
@@ -1527,7 +1527,7 @@
 "SubjectIcon.law" = "法律";
 "SubjectIcon.medicine" = "医学";
 "GroceryCategory.baby_care" = "婴儿护理";
-"GroceryCategory.bakery" = "烘焙食品";
+"GroceryCategory.bakery" = "烘焙";
 "GroceryCategory.baking_items" = "烘焙原料";
 "GroceryCategory.beverages" = "饮料";
 "GroceryCategory.breads_cereals" = "面包与谷物";
@@ -1542,7 +1542,7 @@
 "GroceryCategory.pasta_rice_beans" = "意面、米与豆类";
 "GroceryCategory.personal_care_health" = "个人护理与健康";
 "GroceryCategory.pet_care" = "宠物护理";
-"GroceryCategory.produce" = "生鲜果蔬";
+"GroceryCategory.produce" = "果蔬";
 "GroceryCategory.sauces_condiments" = "酱料与调味品";
 "GroceryCategory.seafood" = "海鲜";
 "GroceryCategory.snacks_candy" = "零食与糖果";

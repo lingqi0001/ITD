@@ -172,6 +172,7 @@ private struct PixelSkinRootModifier: ViewModifier {
                     showWelcome = false
                 }
                 .interactiveDismissDisabled()
+                .environment(\.locale, AppLanguage.currentLocale)
                 .appStores()
             }
     }

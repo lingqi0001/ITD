@@ -23,15 +23,36 @@ enum AppLanguage {
         apply(UserDefaults.standard.string(forKey: storageKey) ?? "system")
     }
 
+    /// The .lproj name for a picker value; "system" follows the device's first preferred language.
+    static func code(for value: String?) -> String {
+        switch value {
+        case "en": return "en"
+        case "zh": return "zh-Hans"
+        default: return Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "zh-Hans" : "en"
+        }
+    }
+
     /// The .lproj matching the picker right now.
     static var stringsBundle: Bundle {
-        let code: String
+        bundle(for: code(for: UserDefaults.standard.string(forKey: storageKey)))
+    }
+
+    /// Locale for SwiftUI text when the picker is "system".
+    /// `Locale.current` can be e.g. `zh_CN` (no script), which SwiftUI does not match to `zh-Hans.lproj`
+    /// and so falls back to English. Keep the device's region and formats, but use the app's language code.
+    static var systemLocale: Locale {
+        var components = Locale.Components(locale: .current)
+        components.languageComponents = Locale.Language.Components(identifier: code(for: "system"))
+        return Locale(components: components)
+    }
+
+    /// Locale for SwiftUI text, following the saved picker value.
+    static var currentLocale: Locale {
         switch UserDefaults.standard.string(forKey: storageKey) {
-        case "en": code = "en"
-        case "zh": code = "zh-Hans"
-        default: code = Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "zh-Hans" : "en"
+        case "en": return Locale(identifier: "en")
+        case "zh": return Locale(identifier: "zh-Hans")
+        default: return systemLocale
         }
-        return bundle(for: code)
     }
 
     private static func bundle(for code: String) -> Bundle {

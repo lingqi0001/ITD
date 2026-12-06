@@ -752,7 +752,7 @@ struct RootTabView: View {
         switch appLanguage {
         case "en": Locale(identifier: "en")
         case "zh": Locale(identifier: "zh-Hans")
-        default: .current
+        default: AppLanguage.systemLocale
         }
     }
 }

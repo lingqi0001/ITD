@@ -549,5 +549,140 @@
   "千克",
   "毫升"
  ],
- "groceryQuantityChars": "瓶盒袋包斤克升听罐条个颗只块片箱打"
+ "groceryQuantityChars": "瓶盒袋包斤克升听罐条个颗只块片箱打",
+ "groceryCategoryLegacyTitles": {
+  "baby_care": [
+   "Baby Care",
+   "婴儿护理"
+  ],
+  "bakery": [
+   "Bakery",
+   "烘焙食品"
+  ],
+  "baking_items": [
+   "Baking Items",
+   "烘焙原料"
+  ],
+  "beverages": [
+   "Beverages",
+   "饮料"
+  ],
+  "breads_cereals": [
+   "Breads & Cereals",
+   "面包与谷物"
+  ],
+  "canned_foods_soups": [
+   "Canned Foods & Soups",
+   "罐头与汤品"
+  ],
+  "coffee_tea": [
+   "Coffee & Tea",
+   "咖啡与茶"
+  ],
+  "dairy_eggs_cheese": [
+   "Dairy, Eggs & Cheese",
+   "乳制品、蛋类与奶酪"
+  ],
+  "deli": [
+   "Deli",
+   "熟食"
+  ],
+  "frozen_foods": [
+   "Frozen Foods",
+   "冷冻食品"
+  ],
+  "household_items": [
+   "Household Items",
+   "家居用品"
+  ],
+  "meat": [
+   "Meat",
+   "肉类"
+  ],
+  "oils_dressings": [
+   "Oils & Dressings",
+   "食用油与沙拉酱"
+  ],
+  "pasta_rice_beans": [
+   "Pasta, Rice & Beans",
+   "意面、米与豆类"
+  ],
+  "personal_care_health": [
+   "Personal Care & Health",
+   "个人护理与健康"
+  ],
+  "pet_care": [
+   "Pet Care",
+   "宠物护理"
+  ],
+  "produce": [
+   "Produce",
+   "生鲜果蔬"
+  ],
+  "sauces_condiments": [
+   "Sauces & Condiments",
+   "酱料与调味品"
+  ],
+  "seafood": [
+   "Seafood",
+   "海鲜"
+  ],
+  "snacks_candy": [
+   "Snacks & Candy",
+   "零食与糖果"
+  ],
+  "spices_seasonings": [
+   "Spices & Seasonings",
+   "香料与调料"
+  ],
+  "wine_beer_spirits": [
+   "Wine, Beer & Spirits",
+   "酒类"
+  ],
+  "other": [
+   "Other",
+   "其他"
+  ]
+ },
+ "legacyDefaultNames": {
+  "calendar.personal": [
+   "Personal",
+   "个人"
+  ],
+  "calendar.work": [
+   "Work",
+   "工作"
+  ],
+  "list.reminders": [
+   "提醒",
+   "Reminders"
+  ]
+ },
+ "locationPresetAliases": {
+  "getting_in": [
+   "getting in car",
+   "getting in the car",
+   "上车时"
+  ],
+  "getting_out": [
+   "getting out of car",
+   "getting out of the car",
+   "下车时"
+  ],
+  "home": [
+   "arriving home",
+   "到家时"
+  ]
+ },
+ "holidayCountrySearchAliases": {
+  "中国": "china",
+  "美国": "usa",
+  "香港": "hong_kong"
+ },
+ "demoLegacyTitles": {
+  "newYear": [
+   "2027 新年倒计时",
+   "2027 New Year"
+  ]
+ }
 }
