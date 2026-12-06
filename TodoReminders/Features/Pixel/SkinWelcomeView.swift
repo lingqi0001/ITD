@@ -115,8 +115,8 @@ private struct SkinNavigationPreview: View {
 
     var body: some View {
         let items = [
-            PixelNavItem(id: "reminders", title: String(localized: "Reminders"), symbol: "checklist"),
-            PixelNavItem(id: "calendar", title: String(localized: "Calendar"), symbol: "calendar"),
+            PixelNavItem(id: "reminders", title: "Reminders", symbol: "checklist"),
+            PixelNavItem(id: "calendar", title: "Calendar", symbol: "calendar"),
         ]
         Group {
             if skin == .pixel {
