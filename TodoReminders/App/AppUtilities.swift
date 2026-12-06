@@ -115,6 +115,7 @@ struct AppSettingsSheet: View {
     @AppStorage("navigation.timer") private var showTimer = true
     @AppStorage("navigation.courses") private var showCourses = true
     @AppStorage("navigation.order") private var navigationOrder = ""
+    @AppStorage("navigation.maxVisibleTabs") private var maxVisibleTabs = 5
     @AppStorage("startup.tab") private var startupTab = "reminders"
     @AppStorage("startup.calendarMode") private var startupCalendarMode = "month"
     @AppStorage("startup.timerMode") private var startupTimerMode = "countdown"
@@ -167,6 +168,11 @@ struct AppSettingsSheet: View {
                 Section {
                     ForEach(orderedTabs) { tab in
                         navigationRow(for: tab)
+                    }
+                    Picker("Visible Tabs", selection: $maxVisibleTabs) {
+                        ForEach([2, 3, 4, 5], id: \.self) { count in
+                            Text("\(count)").tag(count)
+                        }
                     }
                 } header: {
                     Text("Navigation")

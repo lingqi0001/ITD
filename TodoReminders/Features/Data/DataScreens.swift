@@ -245,7 +245,7 @@ struct AppSyncSheet: View {
             Picker("Sync Mode", selection: Binding(get: { cloud.mode }, set: { cloud.setMode($0) })) {
                 ForEach(CloudSyncMode.allCases) { Text($0.title).tag($0) }
             }
-            LabeledContent("Last Synced", value: cloud.lastSyncedAt?.formatted(date: .abbreviated, time: .shortened) ?? String(localized: "Never"))
+            LabeledContent("Last Synced", value: cloud.lastSyncedAt?.formatted(date: .abbreviated, time: .shortened) ?? String(localized: "Sync.Never"))
             switch cloud.status {
             case .idle: LabeledContent("Status", value: String(localized: "Synced"))
             case .pending: LabeledContent("Status", value: String(localized: "Pending"))
@@ -856,7 +856,7 @@ struct TemplateShareSheet: View {
                         Toggle("Tags", isOn: $config.includeTags)
                         Toggle("Locations", isOn: $config.includeLocations)
                     } header: {
-                        Text("Include")
+                        Text("Template.Include")
                     } footer: {
                         Text("Templates sent to others will not contain images.")
                     }.pixelFormSection()

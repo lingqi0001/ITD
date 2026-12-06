@@ -120,7 +120,7 @@ private struct SkinNavigationPreview: View {
 
     var body: some View {
         let items = [
-            PixelNavItem(id: "reminders", title: chinese ? "提醒事项" : "Reminders", symbol: "checklist"),
+            PixelNavItem(id: "reminders", title: String(localized: "Reminders"), symbol: "checklist"),
             PixelNavItem(id: "calendar", title: chinese ? "日历" : "Calendar", symbol: "calendar"),
         ]
         Group {

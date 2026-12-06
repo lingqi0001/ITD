@@ -402,7 +402,7 @@ private struct QuadrantDetailView: View {
                 Spacer()
                 Button { controller.bulkFlag(rows.filter { selection.contains($0.key) }, reminders: store, calendars: calendarStore) } label: { Label("Star", systemImage: "star") }
                 Spacer()
-                Button { controller.bulkComplete(rows.filter { selection.contains($0.key) }, reminders: store); selection = [] } label: { Label("Complete", systemImage: "checkmark.circle") }
+                Button { controller.bulkComplete(rows.filter { selection.contains($0.key) }, reminders: store); selection = [] } label: { Label("Reminder.Complete", systemImage: "checkmark.circle") }
                 Spacer()
                 Button(role: .destructive) { confirmBulkDelete = true } label: { Label("Delete", systemImage: "trash") }
             }
@@ -427,7 +427,7 @@ private struct QuadrantDetailView: View {
                 ForEach(Quadrant.allCases) { q in Button(q.title) { controller.bulkMove(selected, to: q, reminders: store, calendars: calendarStore) } }
             } label: { Label("Move to Quadrant", systemImage: "square.grid.2x2") }
             Button { controller.bulkFlag(selected, reminders: store, calendars: calendarStore) } label: { Label("Star", systemImage: "star") }
-            Button { controller.bulkComplete(selected, reminders: store) } label: { Label("Complete", systemImage: "checkmark.circle") }
+            Button { controller.bulkComplete(selected, reminders: store) } label: { Label("Reminder.Complete", systemImage: "checkmark.circle") }
         }
     }
 }

@@ -492,7 +492,7 @@ private struct TimerLinkHeaderContent: View {
             let title = notice.link.titleSnapshot
             TimerPixelToast(
                 lines: [notice.completed ? String(localized: "Completed “\(title)”") : String(localized: "Complete “\(title)”?")],
-                action: notice.completed ? String(localized: "Undo") : String(localized: "Complete"),
+                action: notice.completed ? String(localized: "Undo") : String(localized: "Reminder.Complete"),
                 onAction: { notice.completed ? store.undoReminderCompletion() : store.completePendingReminder() },
                 onDismiss: { store.dismissReminderCompletion() })
         case .record(let entries):
@@ -523,7 +523,7 @@ private struct TimerLinkHeaderContent: View {
         case .completion(let notice):
             let title = notice.link.titleSnapshot
             toastCapsule(message: notice.completed ? Text("Completed “\(title)”") : Text("Complete “\(title)”?"),
-                         action: notice.completed ? Text("Undo") : Text("Complete"),
+                         action: notice.completed ? Text("Undo") : Text("Reminder.Complete"),
                          onAction: { notice.completed ? store.undoReminderCompletion() : store.completePendingReminder() },
                          onDismiss: { store.dismissReminderCompletion() })
         case .record(let entries):

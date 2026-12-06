@@ -309,10 +309,8 @@ struct CountdownRootView: View {
         .background { if isPixel { px.track.ignoresSafeArea() } else { Color(uiColor: .systemGroupedBackground).ignoresSafeArea() } }
         .safeAreaPadding(.bottom, searchPresented ? 72 : 0)
         .animation(.spring(response: 0.3, dampingFraction: 0.86), value: countdownReorder.landing)
-        .animation(.default, value: store.items)
         .animation(Self.editSpring, value: store.groupStartIds)
         .animation(Self.editSpring, value: store.rowHeights)
-        .animation(Self.editSpring, value: editing)
         .simultaneousGesture(TapGesture().onEnded {
             if activeSwipeId != nil { activeSwipeId = nil }
         })
@@ -655,147 +653,7 @@ struct CountdownRootView: View {
         guard !editing else { return }
         activeSwipeId = nil
         HomeHaptics.lift()
-        withAnimation(Self.editSpring) { editMode = .active }
-    }
-
-    /// Row body shared by own and imported rows: tap opens, long-press enters edit mode, and in edit mode
-    /// the corner controls sit on top (pin / hide / split / more at top-left, height handle at bottom-right).
-    private func rowContent<Background: View>(
-        _ item: CountdownItem,
-        hidden: Bool,
-        pinned: Bool,
-        groupCount: Int,
-        section: [String],
-        height: CGFloat?,
-        displayedHeight: CGFloat,
-        open: @escaping () -> Void,
-        togglePin: @escaping () -> Void,
-        menu: AnyView,
-        @ViewBuilder background: () -> Background
-    ) -> some View {
-        CountdownItemRow(item: item, now: now, height: height)
-            // Keeps the number clear of the height handle while editing.
-            .padding(.trailing, editing ? 30 : 0)
-            .opacity(hidden ? 0.5 : 1)
-            .background(background())
-            .contentShape(Rectangle())
-            .onTapGesture {
-                if activeSwipeId != nil {
-                    activeSwipeId = nil
-                } else if !editing {
-                    open()
-                }
-            }
-            // Rows that cannot be dragged (calendar / reminder rows) enter edit mode here; draggable rows
-            // enter it when the drag lifts them.
-            .simultaneousGesture(
-                LongPressGesture(minimumDuration: 0.4).onEnded { _ in enterEditMode() },
-                including: editing ? .subviews : .all
-            )
-            .overlay {
-                if editing {
-                    rowEditControls(item, hidden: hidden, pinned: pinned, groupCount: groupCount, section: section,
-                                    displayedHeight: displayedHeight, togglePin: togglePin, menu: menu)
-                        .transition(.scale(scale: 0.4).combined(with: .opacity))
-                }
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityAction(named: Text("Edit")) { enterEditMode() }
-    }
-
-    private func rowEditControls(_ item: CountdownItem, hidden: Bool, pinned: Bool, groupCount: Int, section: [String],
-                                 displayedHeight: CGFloat, togglePin: @escaping () -> Void, menu: AnyView) -> some View {
-        let alone = groupCount == 1
-        return ZStack {
-            HStack(spacing: 4) {
-                editButton(pinned ? "pin.slash.fill" : "pin.fill", pinned ? "Unpin" : "Pin") {
-                    withAnimation(Self.editSpring) { togglePin() }
-                }
-                editButton(hidden ? "eye" : "eye.slash", hidden ? "Unhide" : "Hide") {
-                    withAnimation(Self.editSpring) { store.toggleHidden(id: item.id) }
-                }
-                if !alone || section.count > 1 {
-                    editButton(alone ? "rectangle.stack" : "square.split.1x2",
-                               alone ? "Merge into List" : "Detach from List") {
-                        HomeHaptics.tick()
-                        let starts = alone
-                            ? CountdownGroups.merge(item.id, section: section, starts: store.groupStartIds)
-                            : CountdownGroups.detach(item.id, section: section, starts: store.groupStartIds)
-                        withAnimation(Self.editSpring) { store.setGroupStarts(starts) }
-                    }
-                }
-                // The full row menu (Edit, Share, Add to Home, Delete…); a long press in edit mode opens it too.
-                AppMenu {
-                    menu
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(.primary)
-                        .frame(width: 22, height: 22)
-                        .modifier(HomeCornerGlass())
-                        .contentShape(Circle())
-                }
-                .menuStyle(.button)
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text("More"))
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-
-            heightHandle(item, displayedHeight: displayedHeight)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-        }
-        .padding(4)
-    }
-
-    private func editButton(_ symbol: String, _ label: LocalizedStringKey, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.primary)
-                .frame(width: 22, height: 22)
-                .modifier(HomeCornerGlass())
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text(label))
-    }
-
-    /// Hold the corner and slide up / down: the row's height follows the finger smoothly (no steps), from
-    /// its natural height up to `CountdownItemRow.maxHeight`. Only the height changes.
-    private func heightHandle(_ item: CountdownItem, displayedHeight: CGFloat) -> some View {
-        HomeResizeCornerGlyph()
-            .stroke(.primary, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-            .frame(width: 10, height: 10)
-            .frame(width: 22, height: 22)
-            .modifier(HomeCornerGlass())
-            .padding([.top, .leading], 14)
-            .contentShape(Rectangle())
-            .highPriorityGesture(
-                DragGesture(minimumDistance: 0, coordinateSpace: .global)
-                    .onChanged { value in
-                        let natural = CountdownItemRow.height(for: item)
-                        if resizingId != item.id {
-                            resizeStartHeight = displayedHeight
-                            resizeOwnStartHeight = store.rowHeight(item.id) ?? natural
-                            resizeNaturalHeight = natural
-                            liveHeight = displayedHeight
-                            resizeMoved = false
-                            resizingId = item.id
-                            HomeHaptics.tick()
-                        }
-                        guard let start = resizeStartHeight else { return }
-                        if abs(value.translation.height) > 2 {
-                            resizeMoved = true
-                        }
-                        let next = min(max(start + value.translation.height, natural), CountdownItemRow.maxHeight)
-                        if let old = liveHeight, (old > natural) != (next > natural) || (old < CountdownItemRow.maxHeight) != (next < CountdownItemRow.maxHeight) {
-                            HomeHaptics.tick()
-                        }
-                        liveHeight = next
-                    }
-                    .onEnded { _ in finishResizing() }
-            )
-            .accessibilityLabel(Text("Resize"))
+        withAnimation(.easeOut(duration: 0.2)) { editMode = .active }
     }
 
     private func finishResizing() {
@@ -820,22 +678,35 @@ struct CountdownRootView: View {
                         hairlineLeadingInset: CGFloat = 0) -> some View {
         let ended = item.isEnded(now: now)
         let hidden = store.isHidden(item.id)
-        let menu = AnyView(ownMenu(item, hidden: hidden))
-        let ownHeight = resizingId == item.id ? liveHeight : store.rowHeight(item.id)
-        let effectiveHeight = syncedHeight ?? ownHeight
-        let displayedHeight = effectiveHeight ?? CountdownItemRow.height(for: item)
-        return ScrollSwipeRow(
-            rowId: item.id,
-            activeId: $activeSwipeId,
-            dragDisabled: columns > 1 || countdownReorder.source != nil || resizingId != nil,
-            leading: ScrollSwipeAction(
+        let storedHeight = store.rowHeight(item.id)
+        let gridLiveHeight = syncedHeight ?? (resizingId == item.id ? liveHeight : storedHeight)
+        return CountdownInteractiveRow(
+            item: item,
+            now: now,
+            hidden: hidden,
+            pinned: item.pinned,
+            editing: editing,
+            useLocalResize: columns == 1 && syncedHeight == nil,
+            isPixel: isPixel,
+            groupCount: groupCount,
+            section: section,
+            storedHeight: storedHeight,
+            externalHeight: gridLiveHeight,
+            isExternalResizing: resizingId != nil,
+            activeSwipeId: $activeSwipeId,
+            swipeDragDisabled: columns > 1 || countdownReorder.source != nil || resizingId != nil,
+            shape: shape,
+            topHairline: topHairline,
+            leadingHairline: leadingHairline,
+            hairlineLeadingInset: hairlineLeadingInset,
+            leadingSwipe: ScrollSwipeAction(
                 title: item.pinned ? "Unpin" : "Pin",
                 systemImage: item.pinned ? "pin.slash.fill" : "pin.fill",
                 tint: CountdownPalette.orange
             ) {
                 store.togglePin(id: item.id)
             },
-            trailing: [
+            trailingSwipes: [
                 ScrollSwipeAction(
                     title: hidden ? "Unhide" : "Hide",
                     systemImage: hidden ? "eye" : "eye.slash",
@@ -857,47 +728,57 @@ struct CountdownRootView: View {
                 ) {
                     pendingDelete = item
                 },
-            ]
-        ) {
-            // The drag anchor sits on the row content inside the swipe row, and the row is not a Button
-            // (a Button kept the long press, so the row never lifted).
-            rowContent(item, hidden: hidden, pinned: item.pinned, groupCount: groupCount, section: section,
-                       height: effectiveHeight, displayedHeight: displayedHeight,
-                       open: { navigate(.own(item.id)) },
-                       togglePin: { store.togglePin(id: item.id) },
-                       menu: menu) {
+            ],
+            dragReorder: countdownReorder,
+            enableDrag: true,
+            dragActions: dragActions,
+            isMovingSource: countdownReorder.source == item.id,
+            zoomRoute: CountdownRoute.own(item.id),
+            zoom: zoom,
+            onOpen: { navigate(.own(item.id)) },
+            onEnterEditMode: { enterEditMode() },
+            onTogglePin: { withAnimation(Self.editSpring) { store.togglePin(id: item.id) } },
+            onToggleHidden: { withAnimation(Self.editSpring) { store.toggleHidden(id: item.id) } },
+            onSplitOrMerge: { alone in
+                HomeHaptics.tick()
+                let starts = alone
+                    ? CountdownGroups.merge(item.id, section: section, starts: store.groupStartIds)
+                    : CountdownGroups.detach(item.id, section: section, starts: store.groupStartIds)
+                withAnimation(Self.editSpring) { store.setGroupStarts(starts) }
+            },
+            onCommitLocalHeight: { id, targetHeight in
+                store.setRowHeight(id, targetHeight)
+            },
+            onExternalResizeChanged: { id, natural, displayed, translationHeight in
+                if resizingId != id {
+                    resizeStartHeight = displayed
+                    resizeOwnStartHeight = store.rowHeight(id) ?? natural
+                    resizeNaturalHeight = natural
+                    liveHeight = displayed
+                    resizeMoved = false
+                    resizingId = id
+                    HomeHaptics.tick()
+                }
+                guard let start = resizeStartHeight else { return }
+                if abs(translationHeight) > 2 {
+                    resizeMoved = true
+                }
+                let next = min(max(start + translationHeight, natural), CountdownItemRow.maxHeight)
+                if let old = liveHeight, (old > natural) != (next > natural) || (old < CountdownItemRow.maxHeight) != (next < CountdownItemRow.maxHeight) {
+                    HomeHaptics.tick()
+                }
+                liveHeight = next
+            },
+            onExternalResizeEnded: { finishResizing() },
+            background: {
                 if isPixel && item.imagePath == nil {
                     Color.clear
                 } else {
                     CountdownRowBackground(item: item, ended: ended)
                 }
-            }
-            .listRowDrag(countdownReorder, id: item.id, actions: dragActions)
-        }
-        .overlay(alignment: .top) {
-            if topHairline {
-                Color(uiColor: .separator)
-                    .opacity(0.55)
-                    .frame(height: 0.5)
-                    .padding(.leading, hairlineLeadingInset)
-                    .allowsHitTesting(false)
-            }
-        }
-        .overlay(alignment: .leading) {
-            if leadingHairline {
-                Color(uiColor: .separator)
-                    .opacity(0.55)
-                    .frame(width: 0.5)
-                    .allowsHitTesting(false)
-            }
-        }
-        .pixelAwareClip(shape)
-        .zoomSource(id: CountdownRoute.own(item.id), in: zoom, shape: shape)
-        .opacity(countdownReorder.source == item.id ? 0 : 1)
-        .contentShape(.contextMenuPreview, shape)
-        // Outside edit mode the menu is empty, so a long press lifts the row (entering edit mode) instead.
-        // In edit mode a long press opens the menu, and moving the finger turns it into a drag.
-        .appContextMenu(isEnabled: editing && resizingId == nil) { menu }
+            },
+            menu: { ownMenu(item, hidden: hidden) }
+        )
     }
 
     private func importedRow(_ imp: CountdownImportedItem, shape: UnevenRoundedRectangle, groupCount: Int,
@@ -906,22 +787,35 @@ struct CountdownRootView: View {
                              hairlineLeadingInset: CGFloat = 0) -> some View {
         let item = imp.item
         let hidden = store.isHidden(item.id)
-        let menu = AnyView(importedMenu(imp, hidden: hidden))
-        let ownHeight = resizingId == item.id ? liveHeight : store.rowHeight(item.id)
-        let effectiveHeight = syncedHeight ?? ownHeight
-        let displayedHeight = effectiveHeight ?? CountdownItemRow.height(for: item)
-        return ScrollSwipeRow(
-            rowId: item.id,
-            activeId: $activeSwipeId,
-            dragDisabled: columns > 1 || countdownReorder.source != nil || resizingId != nil,
-            leading: ScrollSwipeAction(
+        let storedHeight = store.rowHeight(item.id)
+        let gridLiveHeight = syncedHeight ?? (resizingId == item.id ? liveHeight : storedHeight)
+        return CountdownInteractiveRow(
+            item: item,
+            now: now,
+            hidden: hidden,
+            pinned: item.pinned,
+            editing: editing,
+            useLocalResize: columns == 1 && syncedHeight == nil,
+            isPixel: isPixel,
+            groupCount: groupCount,
+            section: section,
+            storedHeight: storedHeight,
+            externalHeight: gridLiveHeight,
+            isExternalResizing: resizingId != nil,
+            activeSwipeId: $activeSwipeId,
+            swipeDragDisabled: columns > 1 || countdownReorder.source != nil || resizingId != nil,
+            shape: shape,
+            topHairline: topHairline,
+            leadingHairline: leadingHairline,
+            hairlineLeadingInset: hairlineLeadingInset,
+            leadingSwipe: ScrollSwipeAction(
                 title: item.pinned ? "Unpin" : "Pin",
                 systemImage: item.pinned ? "pin.slash.fill" : "pin.fill",
                 tint: CountdownPalette.orange
             ) {
                 store.toggleImportedPin(id: item.id)
             },
-            trailing: [
+            trailingSwipes: [
                 ScrollSwipeAction(
                     title: hidden ? "Unhide" : "Hide",
                     systemImage: hidden ? "eye" : "eye.slash",
@@ -929,41 +823,57 @@ struct CountdownRootView: View {
                 ) {
                     store.toggleHidden(id: item.id)
                 },
-            ]
-        ) {
-            rowContent(item, hidden: hidden, pinned: item.pinned, groupCount: groupCount, section: section,
-                       height: effectiveHeight, displayedHeight: displayedHeight,
-                       open: { navigate(.imported(item.id)) },
-                       togglePin: { store.toggleImportedPin(id: item.id) },
-                       menu: menu) {
+            ],
+            dragReorder: countdownReorder,
+            enableDrag: false,
+            dragActions: nil,
+            isMovingSource: false,
+            zoomRoute: CountdownRoute.imported(item.id),
+            zoom: zoom,
+            onOpen: { navigate(.imported(item.id)) },
+            onEnterEditMode: { enterEditMode() },
+            onTogglePin: { withAnimation(Self.editSpring) { store.toggleImportedPin(id: item.id) } },
+            onToggleHidden: { withAnimation(Self.editSpring) { store.toggleHidden(id: item.id) } },
+            onSplitOrMerge: { alone in
+                HomeHaptics.tick()
+                let starts = alone
+                    ? CountdownGroups.merge(item.id, section: section, starts: store.groupStartIds)
+                    : CountdownGroups.detach(item.id, section: section, starts: store.groupStartIds)
+                withAnimation(Self.editSpring) { store.setGroupStarts(starts) }
+            },
+            onCommitLocalHeight: { id, targetHeight in
+                store.setRowHeight(id, targetHeight)
+            },
+            onExternalResizeChanged: { id, natural, displayed, translationHeight in
+                if resizingId != id {
+                    resizeStartHeight = displayed
+                    resizeOwnStartHeight = store.rowHeight(id) ?? natural
+                    resizeNaturalHeight = natural
+                    liveHeight = displayed
+                    resizeMoved = false
+                    resizingId = id
+                    HomeHaptics.tick()
+                }
+                guard let start = resizeStartHeight else { return }
+                if abs(translationHeight) > 2 {
+                    resizeMoved = true
+                }
+                let next = min(max(start + translationHeight, natural), CountdownItemRow.maxHeight)
+                if let old = liveHeight, (old > natural) != (next > natural) || (old < CountdownItemRow.maxHeight) != (next < CountdownItemRow.maxHeight) {
+                    HomeHaptics.tick()
+                }
+                liveHeight = next
+            },
+            onExternalResizeEnded: { finishResizing() },
+            background: {
                 if isPixel {
                     Color.clear
                 } else {
                     CountdownPalette.rowBackground
                 }
-            }
-        }
-        .overlay(alignment: .top) {
-            if topHairline {
-                Color(uiColor: .separator)
-                    .opacity(0.55)
-                    .frame(height: 0.5)
-                    .padding(.leading, hairlineLeadingInset)
-                    .allowsHitTesting(false)
-            }
-        }
-        .overlay(alignment: .leading) {
-            if leadingHairline {
-                Color(uiColor: .separator)
-                    .opacity(0.55)
-                    .frame(width: 0.5)
-                    .allowsHitTesting(false)
-            }
-        }
-        .pixelAwareClip(shape)
-        .zoomSource(id: CountdownRoute.imported(item.id), in: zoom, shape: shape)
-        .contentShape(.contextMenuPreview, shape)
-        .appContextMenu(isEnabled: editing && resizingId == nil) { menu }
+            },
+            menu: { importedMenu(imp, hidden: hidden) }
+        )
     }
 
     @ViewBuilder
@@ -1027,11 +937,12 @@ struct CountdownRootView: View {
             if editMode.isEditing {
                 Button("Done") {
                     finishResizing()
-                    withAnimation(Self.editSpring) { editMode = .inactive }
+                    withAnimation(.easeOut(duration: 0.2)) { editMode = .inactive }
                 }
                     .appConfirmationButton()
                     .fontWeight(.semibold)
             } else {
+                let canEditList = !store.items.isEmpty || !sections(now: now).isEmpty
                 if isPixel {
                     AppMenu {
                         optionsMenu
@@ -1043,9 +954,9 @@ struct CountdownRootView: View {
                     // Native UIKit menu so choosing several sources keeps it open (see the type).
                     CountdownOptionsMenuButton(
                         store: store, reminderStore: reminderStore, calendarStore: calendarStore,
-                        canEdit: !sections(now: now).isEmpty,
+                        canEdit: canEditList,
                         importBirthdays: { showingBirthdayImport = true },
-                        editCountdowns: { withAnimation { editMode = .active } },
+                        editCountdowns: { withAnimation(.easeOut(duration: 0.2)) { editMode = .active } },
                         openUtility: openUtility)
                 }
                 Button {
@@ -1071,7 +982,7 @@ struct CountdownRootView: View {
         } label: {
             Label("Edit Countdowns", systemImage: "rectangle.and.pencil.and.ellipsis")
         }
-        .disabled(sections(now: now).isEmpty)
+        .disabled(store.items.isEmpty && sections(now: now).isEmpty)
 
         Button {
             store.showHidden.toggle()
@@ -1251,6 +1162,220 @@ private struct CountdownSectionGridLayout: Layout {
                 proposal: ProposedViewSize(width: width, height: slot.height)
             )
         }
+    }
+}
+
+private struct CountdownInteractiveRow<Background: View, MenuContent: View>: View {
+    let item: CountdownItem
+    let now: Date
+    let hidden: Bool
+    let pinned: Bool
+    let editing: Bool
+    let useLocalResize: Bool
+    let isPixel: Bool
+    let groupCount: Int
+    let section: [String]
+    let storedHeight: CGFloat?
+    let externalHeight: CGFloat?
+    let isExternalResizing: Bool
+    @Binding var activeSwipeId: String?
+    let swipeDragDisabled: Bool
+    let shape: UnevenRoundedRectangle
+    let topHairline: Bool
+    let leadingHairline: Bool
+    let hairlineLeadingInset: CGFloat
+    let leadingSwipe: ScrollSwipeAction
+    let trailingSwipes: [ScrollSwipeAction]
+    let dragReorder: ListRowReorder
+    let enableDrag: Bool
+    let dragActions: ListRowDragActions?
+    let isMovingSource: Bool
+    let zoomRoute: CountdownRoute
+    let zoom: Namespace.ID
+    let onOpen: () -> Void
+    let onEnterEditMode: () -> Void
+    let onTogglePin: () -> Void
+    let onToggleHidden: () -> Void
+    let onSplitOrMerge: (Bool) -> Void
+    let onCommitLocalHeight: (String, CGFloat?) -> Void
+    let onExternalResizeChanged: (String, CGFloat, CGFloat, CGFloat) -> Void
+    let onExternalResizeEnded: () -> Void
+    @ViewBuilder let background: () -> Background
+    @ViewBuilder let menu: () -> MenuContent
+
+    @State private var localLiveHeight: CGFloat?
+    @State private var localResizeStartHeight: CGFloat?
+    @State private var localResizeMoved = false
+
+    private var isResizingLocally: Bool { localLiveHeight != nil }
+    private var effectiveHeight: CGFloat? { useLocalResize ? (localLiveHeight ?? storedHeight) : externalHeight }
+    private var displayedHeight: CGFloat { effectiveHeight ?? CountdownItemRow.height(for: item) }
+
+    var body: some View {
+        ScrollSwipeRow(
+            rowId: item.id,
+            activeId: $activeSwipeId,
+            dragDisabled: swipeDragDisabled || isResizingLocally,
+            leading: leadingSwipe,
+            trailing: trailingSwipes
+        ) {
+            rowContent
+                .listRowDrag(dragReorder, id: item.id, actions: dragActions, enabled: enableDrag)
+        }
+        .overlay(alignment: .top) {
+            if topHairline {
+                Color(uiColor: .separator)
+                    .opacity(0.55)
+                    .frame(height: 0.5)
+                    .padding(.leading, hairlineLeadingInset)
+                    .allowsHitTesting(false)
+            }
+        }
+        .overlay(alignment: .leading) {
+            if leadingHairline {
+                Color(uiColor: .separator)
+                    .opacity(0.55)
+                    .frame(width: 0.5)
+                    .allowsHitTesting(false)
+            }
+        }
+        .pixelAwareClip(shape)
+        .zoomSource(id: zoomRoute, in: zoom, shape: shape)
+        .opacity(isMovingSource ? 0 : 1)
+        .contentShape(.contextMenuPreview, shape)
+        .appContextMenu(isEnabled: editing && !isExternalResizing && !isResizingLocally) { menu() }
+    }
+
+    private var rowContent: some View {
+        CountdownItemRow(item: item, now: now, height: effectiveHeight)
+            // Keeps the number clear of the height handle while editing.
+            .padding(.trailing, editing ? 30 : 0)
+            .opacity(hidden ? 0.5 : 1)
+            .background(background())
+            .contentShape(Rectangle())
+            .onTapGesture {
+                if activeSwipeId != nil {
+                    activeSwipeId = nil
+                } else if !editing {
+                    onOpen()
+                }
+            }
+            // Rows that cannot be dragged (calendar / reminder rows) enter edit mode here; draggable rows
+            // enter it when the drag lifts them.
+            .simultaneousGesture(
+                LongPressGesture(minimumDuration: 0.4).onEnded { _ in onEnterEditMode() },
+                including: editing ? .subviews : .all
+            )
+            .overlay {
+                if editing {
+                    rowEditControls
+                        .transition(.scale(scale: 0.4).combined(with: .opacity))
+                }
+            }
+            .animation(.easeOut(duration: 0.2), value: editing)
+            .accessibilityElement(children: .contain)
+            .accessibilityAction(named: Text("Edit")) { onEnterEditMode() }
+    }
+
+    private var rowEditControls: some View {
+        let alone = groupCount == 1
+        return ZStack {
+            HStack(spacing: 4) {
+                editButton(pinned ? "pin.slash.fill" : "pin.fill", pinned ? "Unpin" : "Pin", action: onTogglePin)
+                editButton(hidden ? "eye" : "eye.slash", hidden ? "Unhide" : "Hide", action: onToggleHidden)
+                if !alone || section.count > 1 {
+                    editButton(alone ? "rectangle.stack" : "square.split.1x2",
+                               alone ? "Merge into List" : "Detach from List") {
+                        onSplitOrMerge(alone)
+                    }
+                }
+                AppMenu {
+                    menu()
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 22, height: 22)
+                        .modifier(HomeCornerGlass())
+                        .contentShape(Circle())
+                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("More"))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+
+            heightHandle
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+        }
+        .padding(4)
+    }
+
+    private func editButton(_ symbol: String, _ label: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.primary)
+                .frame(width: 22, height: 22)
+                .modifier(HomeCornerGlass())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(label))
+    }
+
+    private var heightHandle: some View {
+        HomeResizeCornerGlyph()
+            .stroke(.primary, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+            .frame(width: 10, height: 10)
+            .frame(width: 22, height: 22)
+            .modifier(HomeCornerGlass())
+            .padding([.top, .leading], 14)
+            .contentShape(Rectangle())
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                    .onChanged { value in
+                        let natural = CountdownItemRow.height(for: item)
+                        if useLocalResize {
+                            if localResizeStartHeight == nil {
+                                let start = displayedHeight
+                                localResizeStartHeight = start
+                                localLiveHeight = start
+                                localResizeMoved = false
+                                HomeHaptics.tick()
+                            }
+                            guard let start = localResizeStartHeight else { return }
+                            if abs(value.translation.height) > 2 {
+                                localResizeMoved = true
+                            }
+                            let next = min(max(start + value.translation.height, natural), CountdownItemRow.maxHeight)
+                            if let old = localLiveHeight,
+                               (old > natural) != (next > natural) || (old < CountdownItemRow.maxHeight) != (next < CountdownItemRow.maxHeight) {
+                                HomeHaptics.tick()
+                            }
+                            localLiveHeight = next
+                        } else {
+                            onExternalResizeChanged(item.id, natural, displayedHeight, value.translation.height)
+                        }
+                    }
+                    .onEnded { _ in
+                        if useLocalResize {
+                            if let height = localLiveHeight, let start = localResizeStartHeight, localResizeMoved {
+                                let natural = CountdownItemRow.height(for: item)
+                                let ownStart = storedHeight ?? natural
+                                if ownStart >= start - 1 || height > start + 1 {
+                                    onCommitLocalHeight(item.id, height <= natural + 1 ? nil : height)
+                                }
+                            }
+                            localLiveHeight = nil
+                            localResizeStartHeight = nil
+                            localResizeMoved = false
+                        } else {
+                            onExternalResizeEnded()
+                        }
+                    }
+            )
+            .accessibilityLabel(Text("Resize"))
     }
 }
 

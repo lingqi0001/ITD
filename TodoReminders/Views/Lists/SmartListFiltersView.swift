@@ -338,7 +338,7 @@ struct SmartListFiltersView: View {
     private var relativeSummary: Text {
         let direction = draft.relativeDirection == "InThePast" ? Text("In the Past") : Text("In the Next")
         let amount = draft.relativeAmount ?? 1
-        let unit = Text(LocalizedStringKey(RelativeUnit(rawValue: draft.relativeUnit ?? "Day")?.labelKey ?? "Day"))
+        let unit = Text(LocalizedStringKey(RelativeUnit(rawValue: draft.relativeUnit ?? "Day")?.labelKey ?? "Filters.Day"))
         return amount > 1 ? Text("\(direction) \(amount) \(unit)") : Text("\(direction) \(unit)")
     }
 
@@ -376,7 +376,7 @@ struct SmartListFiltersView: View {
 
     private enum RelativeUnit: String, CaseIterable {
         case Hour, Day, Week, Month, Year
-        var labelKey: String { rawValue }
+        var labelKey: String { self == .Day ? "Filters.Day" : rawValue }
     }
 
     // MARK: Location
@@ -566,7 +566,7 @@ private enum FilterKind: CaseIterable, Identifiable {
                     [Option(raw: "NoPriority", label: "No Priority")]]
         case .lists:
             return [[off],
-                    [Option(raw: "Include", label: "Include"),
+                    [Option(raw: "Include", label: "Filters.Include"),
                      Option(raw: "Exclude", label: "Exclude")]]
         }
     }

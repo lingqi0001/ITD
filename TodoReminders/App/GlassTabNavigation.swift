@@ -38,7 +38,7 @@ struct GlassTabNavigation: View {
     var itemStyle: GlassTabItemStyle? = nil
     /// Up to this many tabs the bar shows them all; past it, four plus "More". Standing in for the
     /// iOS 26 system bar this is 5, its own limit, so both bars show the same items.
-    var maxUnfoldedTabs: Int = 4
+    var maxUnfoldedTabs: Int = 5
 
     @Environment(\.appSkin) private var skin
     @Environment(\.layoutDirection) private var layoutDirection
@@ -91,12 +91,13 @@ struct GlassTabNavigation: View {
         let origin: CGFloat?
     }
 
-    private var overflow: [AppTab] { tabs.count > maxUnfoldedTabs ? Array(tabs.dropFirst(4)) : [] }
+    private var keepCount: Int { max(1, maxUnfoldedTabs - 1) }
+    private var overflow: [AppTab] { tabs.count > maxUnfoldedTabs ? Array(tabs.dropFirst(keepCount)) : [] }
     private var expanded: Bool { moreExpanded && !overflow.isEmpty }
 
     private var bottomRow: [Slot] {
         guard !overflow.isEmpty else { return tabs.map(Slot.tab) }
-        return tabs.prefix(4).map(Slot.tab) + [.more]
+        return tabs.prefix(keepCount).map(Slot.tab) + [.more]
     }
 
     private var slotCount: Int { max(1, bottomRow.count) }

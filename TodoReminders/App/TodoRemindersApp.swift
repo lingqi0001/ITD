@@ -223,6 +223,7 @@ struct RootTabView: View {
     @State private var appliedNavigationOrder: String?
     @State private var utility: AppUtility?
     @State private var showTimerSkin = false
+    @AppStorage("navigation.maxVisibleTabs") private var maxVisibleTabs = 5
     @State private var courseRoute: CourseRoute?
     @State private var moreExpanded = false
     /// System-bar mode only: the custom bar is standing in for the system bar, while "More" is open
@@ -550,13 +551,18 @@ struct RootTabView: View {
         return sizeClass == .compact && skin == .liquid
     }
 
-    /// With six tabs the system bar shows four plus "…"; with five or fewer it shows them all.
+    private var clampedMaxVisibleTabs: Int { min(max(maxVisibleTabs, 2), 5) }
+
+    /// With more tabs than `clampedMaxVisibleTabs` the system bar shows `keepCount` plus "…"; otherwise it shows them all.
     private var systemOverflow: [AppTab] {
-        usesSystemTabBar && tabs.count > 5 ? Array(tabs.dropFirst(4)) : []
+        let limit = clampedMaxVisibleTabs
+        let keepCount = max(1, limit - 1)
+        return usesSystemTabBar && tabs.count > limit ? Array(tabs.dropFirst(keepCount)) : []
     }
 
     private var systemPrimaryTabs: [AppTab] {
-        systemOverflow.isEmpty ? tabs : Array(tabs.prefix(4))
+        let keepCount = max(1, clampedMaxVisibleTabs - 1)
+        return systemOverflow.isEmpty ? tabs : Array(tabs.prefix(keepCount))
     }
 
     private func systemBarHidden(for tab: AppTab) -> Bool {
@@ -647,7 +653,7 @@ struct RootTabView: View {
                                                onSelect: { chrome.select($0) },
                                                onEdit: { utility = .settings },
                                                itemStyle: usesSystemTabBar ? nativeBar?.style : nil,
-                                               maxUnfoldedTabs: usesSystemTabBar ? 5 : 4)
+                                               maxUnfoldedTabs: clampedMaxVisibleTabs)
                                 .padding(glassBarInsets(bottomGap: bottomGap))
                                 // Slide only, never fade: Liquid Glass that went through an opacity
                                 // animation renders stale afterwards. The bar sliding in over a list
