@@ -1,0 +1,10 @@
+"NSCameraUsageDescription" = "Prenez des photos et joignez-les à vos rappels.";
+"NSContactsUsageDescription" = "Importez les anniversaires de vos contacts.";
+"NSLocalNetworkUsageDescription" = "Chrono utilise le réseau local pour se synchroniser avec d'autres appareils à proximité et se connecter à vos abonnements de calendrier et serveurs de synchronisation.";
+"NSLocationWhenInUseUsageDescription" = "Déclenchez des rappels géolocalisés lorsque vous arrivez à un endroit ou que vous le quittez.";
+"NSAlarmKitUsageDescription" = "Faites sonner une alarme lorsqu'un rappel urgent arrive à échéance.";
+"CFBundleDisplayName" = "Chrono";
+"NSRemindersFullAccessUsageDescription" = "Affichez vos listes Rappels Apple dans Chrono et enregistrez-y les modifications que vous apportez.";
+"NSRemindersUsageDescription" = "Affichez vos listes Rappels Apple dans Chrono et enregistrez-y les modifications que vous apportez.";
+"NSCalendarsFullAccessUsageDescription" = "Affichez vos événements Calendrier Apple dans Chrono et enregistrez-y les modifications que vous apportez.";
+"NSCalendarsWriteOnlyAccessUsageDescription" = "Ajoutez des événements de Chrono au Calendrier Apple.";

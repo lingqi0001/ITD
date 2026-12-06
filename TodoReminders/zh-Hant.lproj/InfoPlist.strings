@@ -1,0 +1,10 @@
+"NSCameraUsageDescription" = "拍攝照片並附加至提醒事項。";
+"NSContactsUsageDescription" = "從通訊錄匯入聯絡人的生日。";
+"NSLocalNetworkUsageDescription" = "晨序清單會使用區域網路與附近的其他裝置同步，並連線至你選擇的行事曆訂閱與同步伺服器。";
+"NSLocationWhenInUseUsageDescription" = "在你抵達或離開某個地點時觸發位置提醒。";
+"NSAlarmKitUsageDescription" = "在緊急提醒事項到期時響起鬧鐘。";
+"CFBundleDisplayName" = "晨序清單";
+"NSRemindersFullAccessUsageDescription" = "在晨序清單中顯示你的 Apple 提醒事項列表，並將你的變更儲存回去。";
+"NSRemindersUsageDescription" = "在晨序清單中顯示你的 Apple 提醒事項列表，並將你的變更儲存回去。";
+"NSCalendarsFullAccessUsageDescription" = "在晨序清單中顯示你的 Apple 行事曆行程，並將你的變更儲存回去。";
+"NSCalendarsWriteOnlyAccessUsageDescription" = "將晨序清單中的行程新增至 Apple 行事曆。";

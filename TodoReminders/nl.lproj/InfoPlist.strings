@@ -1,0 +1,10 @@
+"NSCameraUsageDescription" = "Maak foto's en voeg ze toe aan je herinneringen.";
+"NSContactsUsageDescription" = "Importeer de verjaardagen van je contacten.";
+"NSLocalNetworkUsageDescription" = "Chrono gebruikt het lokale netwerk om te synchroniseren met andere apparaten in de buurt en verbinding te maken met je gekozen agenda-abonnementen en synchronisatieservers.";
+"NSLocationWhenInUseUsageDescription" = "Activeer locatiegebonden herinneringen wanneer je op een locatie aankomt of deze verlaat.";
+"NSAlarmKitUsageDescription" = "Laat een wekker afgaan wanneer een urgente herinnering vervalt.";
+"CFBundleDisplayName" = "Chrono";
+"NSRemindersFullAccessUsageDescription" = "Toon je lijsten van Apple Herinneringen in Chrono en sla je wijzigingen erin op.";
+"NSRemindersUsageDescription" = "Toon je lijsten van Apple Herinneringen in Chrono en sla je wijzigingen erin op.";
+"NSCalendarsFullAccessUsageDescription" = "Toon je activiteiten van Apple Agenda in Chrono en sla je wijzigingen erin op.";
+"NSCalendarsWriteOnlyAccessUsageDescription" = "Voeg activiteiten vanuit Chrono toe aan Apple Agenda.";

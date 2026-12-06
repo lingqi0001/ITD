@@ -1,0 +1,10 @@
+"NSCameraUsageDescription" = "사진을 촬영하여 리마인더에 첨부합니다.";
+"NSContactsUsageDescription" = "연락처에서 생일 정보를 가져옵니다.";
+"NSLocalNetworkUsageDescription" = "Chrono는 로컬 네트워크를 사용하여 주변의 다른 기기와 동기화하고 선택한 캘린더 구독 및 동기화 서버에 연결합니다.";
+"NSLocationWhenInUseUsageDescription" = "특정 위치에 도착하거나 떠날 때 위치 기반 리마인더를 실행합니다.";
+"NSAlarmKitUsageDescription" = "긴급 리마인더 기한이 되면 알람을 울립니다.";
+"CFBundleDisplayName" = "Chrono";
+"NSRemindersFullAccessUsageDescription" = "Chrono에 Apple 리마인더 목록을 표시하고 변경한 내용을 다시 저장합니다.";
+"NSRemindersUsageDescription" = "Chrono에 Apple 리마인더 목록을 표시하고 변경한 내용을 다시 저장합니다.";
+"NSCalendarsFullAccessUsageDescription" = "Chrono에 Apple 캘린더 일정을 표시하고 변경한 내용을 다시 저장합니다.";
+"NSCalendarsWriteOnlyAccessUsageDescription" = "Chrono의 일정을 Apple 캘린더에 추가합니다.";

@@ -23,9 +23,7 @@ enum GroceryCategory: String, CaseIterable, Identifiable, Codable, Sendable {
     private static let savedTitles: [String: GroceryCategory] = {
         var titles: [String: GroceryCategory] = [:]
         for category in allCases {
-            for name in [category.rawValue,
-                         AppLanguage.text(category.titleKey, in: "en"),
-                         AppLanguage.text(category.titleKey, in: "zh-Hans")] {
+            for name in [category.rawValue] + AppLanguage.available.map({ AppLanguage.text(category.titleKey, in: $0) }) {
                 let key = name.lowercased()
                 if titles[key] == nil { titles[key] = category }
             }

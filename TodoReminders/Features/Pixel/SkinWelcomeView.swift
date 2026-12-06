@@ -8,6 +8,7 @@ struct SkinWelcomeView: View {
     var onContinue: (AppSkin) -> Void
 
     @State private var selected: AppSkin
+    @AppStorage(AppLanguage.storageKey) private var language = "system"
     @Environment(\.colorScheme) private var scheme
 
     init(initial: AppSkin? = nil, onContinue: @escaping (AppSkin) -> Void) {
@@ -25,9 +26,13 @@ struct SkinWelcomeView: View {
         let accent = Color(argb: 0xFF7463E8)
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("SkinWelcome.Title")
-                    .font(.system(size: 28, weight: .bold))
-                    .foregroundStyle(foreground)
+                HStack(alignment: .firstTextBaseline) {
+                    Text("SkinWelcome.Title")
+                        .font(.system(size: 28, weight: .bold))
+                        .foregroundStyle(foreground)
+                    Spacer(minLength: 12)
+                    languageMenu(foreground: foreground)
+                }
                 Text("SkinWelcome.SettingsHint")
                     .font(.system(size: 15))
                     .foregroundStyle(secondary)
@@ -53,6 +58,31 @@ struct SkinWelcomeView: View {
             .frame(maxWidth: .infinity)
         }
         .background(background.ignoresSafeArea())
+    }
+
+    /// Same options as Settings > Language; the page switches at once.
+    private func languageMenu(foreground: Color) -> some View {
+        Menu {
+            Picker(selection: $language) {
+                Text("System").tag("system")
+                ForEach(AppLanguage.available, id: \.self) { code in
+                    Text(verbatim: AppLanguage.displayName(code)).tag(code)
+                }
+            } label: {
+                EmptyView()
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "translate")
+                if AppLanguage.normalized(language) == "system" {
+                    Text("System")
+                } else {
+                    Text(verbatim: AppLanguage.displayName(AppLanguage.normalized(language)))
+                }
+            }
+            .font(.system(size: 15, weight: .medium))
+            .foregroundStyle(foreground)
+        }
     }
 
     private func description(_ skin: AppSkin) -> LocalizedStringKey {

@@ -156,8 +156,9 @@ struct AppSettingsSheet: View {
                 Section {
                     Picker("Language", selection: $appLanguage) {
                         Text("System").tag("system")
-                        Text("English").tag("en")
-                        Text("Simplified Chinese").tag("zh")
+                        ForEach(AppLanguage.available, id: \.self) { code in
+                            Text(verbatim: AppLanguage.displayName(code)).tag(code)
+                        }
                     }
                     .onChange(of: appLanguage) { _, value in AppLanguage.apply(value) }
                 } header: {

@@ -1,0 +1,10 @@
+"NSCameraUsageDescription" = "写真を撮影してリマインダーに添付します。";
+"NSContactsUsageDescription" = "連絡先から誕生日の情報をインポートします。";
+"NSLocalNetworkUsageDescription" = "Chrono はローカルネットワークを使用して近くの他のデバイスと同期し、選択したカレンダーの購読や同期サーバーに接続します。";
+"NSLocationWhenInUseUsageDescription" = "特定の場所に到着または出発したときに位置情報に基づくリマインダーを通知します。";
+"NSAlarmKitUsageDescription" = "緊急のリマインダーが期限になったときにアラームを鳴らします。";
+"CFBundleDisplayName" = "Chrono";
+"NSRemindersFullAccessUsageDescription" = "Apple リマインダーのリストを Chrono に表示し、変更内容を元のリストに保存します。";
+"NSRemindersUsageDescription" = "Apple リマインダーのリストを Chrono に表示し、変更内容を元のリストに保存します。";
+"NSCalendarsFullAccessUsageDescription" = "Apple カレンダーの予定を Chrono に表示し、変更内容を元のカレンダーに保存します。";
+"NSCalendarsWriteOnlyAccessUsageDescription" = "Chrono の予定を Apple カレンダーに追加します。";

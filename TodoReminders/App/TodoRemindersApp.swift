@@ -18,6 +18,7 @@ struct TodoRemindersApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var notificationScheduler = NotificationScheduler.shared
     @State private var skinController = AppSkinController()
+    @AppStorage(AppLanguage.storageKey) private var appLanguage = "system"
 
     init() {
         DiagLog.shared.registerMainThread()
@@ -69,6 +70,12 @@ struct TodoRemindersApp: App {
                 .environment(\.timerStoreRef, timerStore)
                 .environment(\.countdownStoreRef, countdownStore)
                 .pixelSkinRoot(skinController)
+                // Welcome page or Settings changed the language: rename untouched starter content too.
+                .onChange(of: appLanguage) { _, value in
+                    AppLanguage.apply(value)
+                    StarterContentLocalizer.apply(countdowns: countdownStore, calendars: calendarStore,
+                                                  timer: timerStore, courses: courseStore)
+                }
                 .task { await NotificationScheduler.shared.requestAuthorization() }
                 .task { desktopWidgets.refreshAfterLaunch() }
                 // Android CloudSyncManager: local edits schedule a debounced upload.
@@ -748,13 +755,7 @@ struct RootTabView: View {
         .id(appLanguage)
     }
 
-    private var selectedLocale: Locale {
-        switch appLanguage {
-        case "en": Locale(identifier: "en")
-        case "zh": Locale(identifier: "zh-Hans")
-        default: AppLanguage.systemLocale
-        }
-    }
+    private var selectedLocale: Locale { AppLanguage.locale(for: appLanguage) }
 }
 
 /// TabView tags: a real tab, or the "…" stand-in for the overflow tabs in system-bar mode.

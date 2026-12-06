@@ -152,6 +152,7 @@ private struct PixelSkinRootModifier: ViewModifier {
     @AppStorage("timer.palette") private var paletteId = ""
     @State private var checkedWelcome = false
     @State private var showWelcome = false
+    @AppStorage(AppLanguage.storageKey) private var welcomeLanguage = "system"
 
     func body(content: Content) -> some View {
         if AppSkinController.live !== controller { AppSkinController.live = controller }
@@ -172,7 +173,7 @@ private struct PixelSkinRootModifier: ViewModifier {
                     showWelcome = false
                 }
                 .interactiveDismissDisabled()
-                .environment(\.locale, AppLanguage.currentLocale)
+                .environment(\.locale, AppLanguage.locale(for: welcomeLanguage))
                 .appStores()
             }
     }

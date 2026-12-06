@@ -1,0 +1,10 @@
+"NSCameraUsageDescription" = "التقط صورًا وأرفقها بتذكيراتك.";
+"NSContactsUsageDescription" = "استورد أعياد ميلاد جهات اتصالك.";
+"NSLocalNetworkUsageDescription" = "يستخدم Chrono الشبكة المحلية للمزامنة مع الأجهزة الأخرى القريبة والاتصال باشتراكات التقويم وخوادم المزامنة التي تختارها.";
+"NSLocationWhenInUseUsageDescription" = "تفعيل التذكيرات المعتمدة على الموقع عند وصولك إلى مكان ما أو مغادرته.";
+"NSAlarmKitUsageDescription" = "إطلاق منبّه عند حلول موعد تذكير عاجل.";
+"CFBundleDisplayName" = "Chrono";
+"NSRemindersFullAccessUsageDescription" = "عرض قوائم تذكيرات Apple في Chrono وحفظ التغييرات التي تجريها فيها.";
+"NSRemindersUsageDescription" = "عرض قوائم تذكيرات Apple في Chrono وحفظ التغييرات التي تجريها فيها.";
+"NSCalendarsFullAccessUsageDescription" = "عرض أحداث تقويم Apple في Chrono وحفظ التغييرات التي تجريها فيها.";
+"NSCalendarsWriteOnlyAccessUsageDescription" = "إضافة الأحداث من Chrono إلى تقويم Apple.";

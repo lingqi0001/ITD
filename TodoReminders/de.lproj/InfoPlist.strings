@@ -1,0 +1,10 @@
+"NSCameraUsageDescription" = "Fotos aufnehmen und an Erinnerungen anhängen.";
+"NSContactsUsageDescription" = "Geburtstage aus deinen Kontakten importieren.";
+"NSLocalNetworkUsageDescription" = "Chrono verwendet das lokale Netzwerk, um sich mit anderen Geräten in der Nähe zu synchronisieren und eine Verbindung zu deinen ausgewählten Kalenderabonnements und Synchronisationsservern herzustellen.";
+"NSLocationWhenInUseUsageDescription" = "Ortsbasierte Erinnerungen auslösen, wenn du einen Ort erreichst oder verlässt.";
+"NSAlarmKitUsageDescription" = "Einen Alarm auslösen, wenn eine dringende Erinnerung fällig ist.";
+"CFBundleDisplayName" = "Chrono";
+"NSRemindersFullAccessUsageDescription" = "Zeige deine Apple-Erinnerungslisten in Chrono an und sichere deine Änderungen wieder darin.";
+"NSRemindersUsageDescription" = "Zeige deine Apple-Erinnerungslisten in Chrono an und sichere deine Änderungen wieder darin.";
+"NSCalendarsFullAccessUsageDescription" = "Zeige deine Ereignisse aus Apple Kalender in Chrono an und sichere deine Änderungen wieder darin.";
+"NSCalendarsWriteOnlyAccessUsageDescription" = "Ereignisse aus Chrono zu Apple Kalender hinzufügen.";
