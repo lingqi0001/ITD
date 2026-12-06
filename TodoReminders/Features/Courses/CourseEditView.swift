@@ -11,6 +11,25 @@ func courseMinuteBinding(_ get: @escaping () -> Int, _ set: @escaping (Int) -> V
             set: { set(CourseDay.minuteOfDay($0)) })
 }
 
+/// Keep the app's language and region while making course time controls use 00–23.
+private struct Course24HourTime: ViewModifier {
+    @Environment(\.locale) private var locale
+
+    private var timeLocale: Locale {
+        var components = Locale.Components(identifier: locale.identifier)
+        components.hourCycle = .zeroToTwentyThree
+        return Locale(components: components)
+    }
+
+    func body(content: Content) -> some View {
+        content.environment(\.locale, timeLocale)
+    }
+}
+
+extension View {
+    func course24HourTime() -> some View { modifier(Course24HourTime()) }
+}
+
 struct CourseStepRow: View {
     let title: LocalizedStringKey
     let valueText: String
@@ -136,9 +155,11 @@ struct CourseSlotEditor: View {
                 slot.customStart = m
                 slot.customEnd = min(m + length, 24 * 60 - 1)
             }), displayedComponents: .hourAndMinute)
+            .course24HourTime()
             DatePicker("Ends", selection: courseMinuteBinding({ slot.customEnd }, { m in
                 slot.customEnd = min(max(m, slot.customStart + 5), 24 * 60 - 1)
             }), displayedComponents: .hourAndMinute)
+            .course24HourTime()
         }
         if showWeeks {
             CourseStepRow(title: "From week", valueText: String(localized: "Week \(slot.startWeek)"),

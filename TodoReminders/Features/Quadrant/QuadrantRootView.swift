@@ -66,7 +66,7 @@ private struct QuadrantOverview: View {
                 AppMenu {
                     QuadrantOptionsMenuContent(onSelect: nil, quadrants: nil)
                     AppMenuDivider()
-                    Button { ListPrintTools.printText(controller.printableText(controller.sortedItems(store, calendars: calendarStore), reminders: store, calendars: calendarStore), title: String(localized: "Eisenhower Matrix")) } label: {
+                    Button { QuadrantPrintTools.print(controller.sortedItems(store, calendars: calendarStore), reminders: store, calendars: calendarStore) } label: {
                         Label("Print", systemImage: "printer")
                     }
                     AppMenuDivider()
@@ -115,7 +115,7 @@ private struct QuadrantCard: View {
             } else {
                 let preview = Array(items.prefix(quadrantOverviewItemLimit))
                 if CGFloat(preview.count) * rowHeight > 225 {
-                    ScrollView { rows(preview) }.scrollIndicators(.hidden).frame(height: 225)
+                    scrollingRows(preview).scrollIndicators(.hidden).frame(height: 225)
                 } else { rows(preview) }
                 if items.count > quadrantOverviewItemLimit {
                     ListPixelLabel(text: String(localized: "\(items.count - quadrantOverviewItemLimit) more"),
@@ -152,6 +152,16 @@ private struct QuadrantCard: View {
         )
         .animation(.easeOut(duration: 0.15), value: cardTargeted || targetedRow != nil)
         .accessibilityAction(named: Text("Open")) { onOpen() }
+    }
+
+    @ViewBuilder private func scrollingRows(_ preview: [QuadrantItem]) -> some View {
+        let scrollView = ScrollView { rows(preview) }
+        if #available(iOS 26.0, *) {
+            // These lists have no bars; the automatic edge effect obscures the card's rows.
+            scrollView.scrollEdgeEffectHidden(true, for: .vertical)
+        } else {
+            scrollView
+        }
     }
 
     private var header: some View {
@@ -402,7 +412,7 @@ private struct QuadrantDetailView: View {
             AppToolbarItemGroup(placement: .topBarTrailing) {
                 AppMenu {
                     QuadrantOptionsMenuContent(onSelect: { selection = []; editMode = .active }, quadrants: [quadrant])
-                    Button { ListPrintTools.printText(controller.printableText(rows, reminders: store, calendars: calendarStore), title: quadrant.title) } label: { Label("Print", systemImage: "printer") }
+                    Button { QuadrantPrintTools.print(rows, quadrant: quadrant, reminders: store, calendars: calendarStore) } label: { Label("Print", systemImage: "printer") }
                 } label: { Image(systemName: "ellipsis.circle") }
                 .tint(.primary)
                 .accessibilityLabel(Text("Matrix Options"))
@@ -677,22 +687,6 @@ private struct QuadrantPresentations: ViewModifier {
             .alert("Some Items Not Moved", isPresented: presence(\.notice), presenting: controller.notice) { _ in
                 Button("OK", role: .cancel) {}
             } message: { Text($0) }
-            #if targetEnvironment(macCatalyst)
-            .activityShare(isPresented: Binding(get: { controller.printItems != nil }, set: { if !$0 { controller.printItems = nil } })) {
-                controller.printItems.map { [QuadrantExportFile.text(controller.printableText($0, reminders: store, calendars: calendarStore))] } ?? []
-            }
-            #else
-            .sheet(isPresented: Binding(get: { controller.printItems != nil }, set: { if !$0 { controller.printItems = nil } })) {
-                if let items = controller.printItems {
-                    NavigationStack {
-                        ActivityView(items: [QuadrantExportFile.text(controller.printableText(items, reminders: store, calendars: calendarStore))])
-                            .navigationTitle("Print").navigationBarTitleDisplayMode(.inline)
-                            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { controller.printItems = nil } }
-                            .pixelHidesGlass() }
-                    }
-                }
-            }
-            #endif
     }
     private func presence<T>(_ keyPath: ReferenceWritableKeyPath<QuadrantController, T?>) -> Binding<Bool> {
         Binding(get: { controller[keyPath: keyPath] != nil }, set: { if !$0 { controller[keyPath: keyPath] = nil } })
@@ -731,21 +725,6 @@ private struct QuadrantScheduleSheet: View {
                 .pixelHidesGlass()
             }
         }
-    }
-}
-
-/// Native share/print sheet; the system Print activity uses AirPrint.
-struct ActivityView: UIViewControllerRepresentable {
-    let items: [Any]
-    func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: items, applicationActivities: nil) }
-    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
-}
-
-enum QuadrantExportFile {
-    static func text(_ text: String) -> URL {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Eisenhower Matrix.txt")
-        try? text.write(to: url, atomically: true, encoding: .utf8)
-        return url
     }
 }
 

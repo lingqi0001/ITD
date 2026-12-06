@@ -168,7 +168,8 @@ struct AppSyncSheet: View {
                 ChronoPrimaryButton(isSignUp ? "Create Account" : "Sign In", busy: busy) { submitAuth() }
                     .disabled(!canSubmit)
                     .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
+                    // The list row clips its content; leave room for the glass capsule's rim and shadow.
+                    .listRowInsets(EdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6))
                 if !isSignUp {
                     Button("Forgot Password?") { showForgotPassword = true }
                         .font(.subheadline)
@@ -419,7 +420,8 @@ private struct ChangePasswordView: View {
                 ChronoPrimaryButton("Change Password", busy: busy) { submit() }
                     .disabled(!canSubmit || busy)
                     .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
+                    // The list row clips its content; leave room for the glass capsule's rim and shadow.
+                    .listRowInsets(EdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6))
             }.pixelFormSection()
         }
         .navigationTitle("Change Password")

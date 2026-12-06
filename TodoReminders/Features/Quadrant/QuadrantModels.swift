@@ -218,7 +218,6 @@ final class QuadrantController: ObservableObject {
     @Published var quickAddTarget: Quadrant?
     @Published var quickAddTitle = ""
     @Published var notice: String?
-    @Published var printItems: [QuadrantItem]?
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -373,14 +372,6 @@ final class QuadrantController: ObservableObject {
         quickAddTitle = ""
     }
 
-    func printableText(_ items: [QuadrantItem], reminders: ReminderStore, calendars: CalendarStore) -> String {
-        items.map { item in
-            let source = item.event.flatMap { calendars.calendar(id: $0.calendarId)?.name }
-                ?? item.listId.flatMap { reminders.list(id: $0)?.name } ?? ""
-            let date = item.dueAt.map { $0.formatted(date: .abbreviated, time: item.event?.allDay == false ? .shortened : .omitted) } ?? ""
-            return [item.title, source, date, item.notes].filter { !$0.isEmpty }.joined(separator: "\n")
-        }.joined(separator: "\n\n")
-    }
     private func presentLater(_ body: @escaping @MainActor () -> Void) {
         Task { @MainActor in try? await Task.sleep(for: .milliseconds(450)); body() }
     }

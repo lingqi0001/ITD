@@ -213,7 +213,6 @@ struct RootTabView: View {
     @AppStorage("startup.timerMode") private var startupTimerMode = "countdown"
     /// Tablet sidebar width, dragged on its trailing divider (280–400pt, UIKit's column bounds).
     @AppStorage("app.sidebarWidth") private var sidebarWidth: Double = 360
-    @State private var sidebarDragStart: Double?
     @State private var appliedNavigationOrder: String?
     @State private var utility: AppUtility?
     @State private var showTimerSkin = false
@@ -290,20 +289,11 @@ struct RootTabView: View {
                     .transition(.move(edge: .leading).combined(with: .opacity))
                 Divider()
                     .overlay {
-                        // Invisible 16pt grab strip centred on the hairline.
-                        Color.clear
-                            .frame(width: 16)
-                            .contentShape(Rectangle())
-                            .gesture(
-                                DragGesture(minimumDistance: 2)
-                                    .onChanged { value in
-                                        let start = sidebarDragStart ?? sidebarWidth
-                                        if sidebarDragStart == nil { sidebarDragStart = start }
-                                        sidebarWidth = min(max(start + value.translation.width, 280), 400)
-                                    }
-                                    .onEnded { _ in sidebarDragStart = nil }
-                            )
+                        SidebarResizeHandle(width: CGFloat(min(max(sidebarWidth, 280), 400))) { target in
+                            withAnimation(.snappy(duration: 0.25)) { sidebarWidth = Double(target) }
+                        }
                     }
+                    .zIndex(1)
                     .transition(.opacity)
             }
             tabView
@@ -1169,5 +1159,42 @@ private final class MoreTapInterceptor: UIControl, UIGestureRecognizerDelegate {
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
         false
+    }
+}
+
+/// Grab strip on the tablet sidebar's trailing hairline. Re-laying out the sidebar and the whole
+/// tab content on every drag frame stutters and flickers, so the drag only slides a guide line
+/// (state local to this view, nothing else re-renders); the columns resize once, on release.
+private struct SidebarResizeHandle: View {
+    let width: CGFloat
+    let commit: (CGFloat) -> Void
+    @GestureState private var translation: CGFloat = 0
+    @State private var dragging = false
+
+    private var target: CGFloat { min(max(width + translation, 280), 400) }
+
+    var body: some View {
+        Color.clear
+            .frame(width: 16)
+            .contentShape(Rectangle())
+            .overlay {
+                if dragging {
+                    Capsule()
+                        .fill(Color.accentColor)
+                        .frame(width: 3)
+                        .padding(.vertical, 8)
+                        .offset(x: target - width)
+                        .allowsHitTesting(false)
+                }
+            }
+            .gesture(
+                DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .updating($translation) { value, state, _ in state = value.translation.width }
+                    .onChanged { _ in if !dragging { dragging = true } }
+                    .onEnded { value in
+                        dragging = false
+                        commit(min(max(width + value.translation.width, 280), 400))
+                    }
+            )
     }
 }

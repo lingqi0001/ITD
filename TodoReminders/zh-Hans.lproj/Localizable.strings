@@ -1480,3 +1480,11 @@
 "Delete preview courses?" = "删除预览课程？";
 
 "Only the courses used for preview and their class times will be removed. Your own courses, terms, periods, and linked tasks stay." = "仅移除用于预览的课程和上课时段。你添加的课程、学期、节次设置及关联任务会保留。";
+
+"Delete current term?" = "删除当前学期？";
+
+"Delete holiday?" = "删除假期？";
+
+"This empty term will be deleted. Other terms and courses stay." = "将删除这个空学期。其他学期和课程会保留。";
+
+"Classes on these dates will follow the term's schedule again." = "这些日期的课程将恢复按照学期课表安排。";

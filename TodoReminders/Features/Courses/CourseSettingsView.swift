@@ -4,8 +4,8 @@ struct CourseSettingsView: View {
     @EnvironmentObject private var courseStore: CourseStore
     @EnvironmentObject private var calendarStore: CalendarStore
     @State private var showGenerator = false
-    @State private var confirmClearCourses = false
-    @State private var confirmClearPreview = false
+    @State private var pendingDeletion: CourseSettingsDeletion?
+    @ScaledMetric(relativeTo: .subheadline) private var termControlHeight: CGFloat = 34
 
     private var hasPreviewCourses: Bool {
         courseStore.book.courses.contains { $0.id.hasPrefix("demo-course-") } ||
@@ -20,7 +20,7 @@ struct CourseSettingsView: View {
             if hasPreviewCourses {
                 Section {
                     Button(role: .destructive) {
-                        confirmClearPreview = true
+                        pendingDeletion = .previewCourses
                     } label: {
                         Label("Delete all courses used for preview", systemImage: "trash")
                             .foregroundStyle(.red)
@@ -52,6 +52,22 @@ struct CourseSettingsView: View {
                     Toggle("Weeks start on Sunday", isOn: Binding(get: { term.weekStartDay == 7 }, set: { on in
                         var t = term; t.weekStartDay = on ? 7 : 1; updateTerm(t)
                     }))
+                    if book.terms.count > 1 {
+                        let canDelete = book.canDeleteTerm(term.id)
+                        Button(role: .destructive) {
+                            pendingDeletion = .term(term)
+                        } label: {
+                            Label {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Delete current term")
+                                    if !canDelete {
+                                        Text("Delete or move its courses first").font(.footnote).foregroundStyle(.secondary)
+                                    }
+                                }
+                            } icon: { Image(systemName: "trash").foregroundStyle(.red) }
+                        }
+                        .disabled(!canDelete)
+                    }
                 }.pixelFormSection()
             }
             Section("Class periods") {
@@ -68,18 +84,20 @@ struct CourseSettingsView: View {
                             let length = period.end - period.start
                             setPeriod(index, BellPeriod(start: min(m, 24 * 60 - 2), end: min(m + length, 24 * 60 - 1)))
                         }), displayedComponents: .hourAndMinute)
+                        .course24HourTime()
                         .labelsHidden()
                         Text(verbatim: "–").foregroundStyle(.secondary)
                         DatePicker("Ends", selection: courseMinuteBinding({ period.end }, { m in
                             setPeriod(index, BellPeriod(start: period.start, end: min(max(m, period.start + 5), 24 * 60 - 1)))
                         }), displayedComponents: .hourAndMinute)
+                        .course24HourTime()
                         .labelsHidden()
                     }
                 }
             }.pixelFormSection()
             Section("Other") {
                 if let term {
-                    ForEach(Array(term.breaks.enumerated()), id: \.offset) { index, item in
+                    ForEach(Array(term.breaks.enumerated()), id: \.offset) { _, item in
                         let days = item.endEpochDay - item.startEpochDay + 1
                         VStack(alignment: .leading, spacing: 2) {
                             Text(item.name.isEmpty ? String(localized: "Holiday") : item.name)
@@ -88,11 +106,9 @@ struct CourseSettingsView: View {
                                  + " · " + String(localized: "\(days) days"))
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
-                        .swipeActions {
+                        .swipeActions(allowsFullSwipe: false) {
                             Button("Delete", role: .destructive) {
-                                var t = term
-                                t.breaks.remove(at: index)
-                                updateTerm(t)
+                                pendingDeletion = .holiday(termID: term.id, holiday: item)
                             }
                         }
                     }
@@ -112,23 +128,7 @@ struct CourseSettingsView: View {
                 NavigationLink(value: CourseRoute.icsImport) {
                     Label("Import from ICS", systemImage: "square.and.arrow.down")
                 }
-                if let term, book.terms.count > 1 {
-                    let canDelete = book.canDeleteTerm(term.id)
-                    Button(role: .destructive) {
-                        withAnimation { courseStore.deleteTerm(term.id) }
-                    } label: {
-                        Label {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Delete current term")
-                                if !canDelete {
-                                    Text("Delete or move its courses first").font(.footnote).foregroundStyle(.secondary)
-                                }
-                            }
-                        } icon: { Image(systemName: "trash").foregroundStyle(.red) }
-                    }
-                    .disabled(!canDelete)
-                }
-                Button(role: .destructive) { confirmClearCourses = true } label: {
+                Button(role: .destructive) { pendingDeletion = .allCourses } label: {
                     Label("Delete all courses", systemImage: "trash")
                         .foregroundStyle(.red)
                 }
@@ -139,24 +139,17 @@ struct CourseSettingsView: View {
         .menusPixelPage(title: "Timetable Settings")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showGenerator) {
-            CoursePeriodGeneratorView(initial: courseStore.book.bellGenerator)
+            CoursePeriodGeneratorView(initial: courseStore.book.bellGenerator, onClose: { showGenerator = false })
                 .presentationDetents([.large])
         }
-        .alert("Delete all courses?", isPresented: $confirmClearCourses) {
+        .alert(pendingDeletion?.title ?? "", isPresented: Binding(
+            get: { pendingDeletion != nil },
+            set: { if !$0 { pendingDeletion = nil } }
+        ), presenting: pendingDeletion) { deletion in
             Button("Cancel", role: .cancel) {}
-            Button("Delete", role: .destructive) {
-                courseStore.deleteAllCourses(calendars: calendarStore)
-            }
-        } message: {
-            Text("All courses and their class times are removed from the calendar. Terms, periods, and linked tasks stay.")
-        }
-        .alert("Delete preview courses?", isPresented: $confirmClearPreview) {
-            Button("Cancel", role: .cancel) {}
-            Button("Delete", role: .destructive) {
-                courseStore.deletePreviewCourses(calendars: calendarStore)
-            }
-        } message: {
-            Text("Only the courses used for preview and their class times will be removed. Your own courses, terms, periods, and linked tasks stay.")
+            Button("Delete", role: .destructive) { delete(deletion) }
+        } message: { deletion in
+            Text(deletion.message)
         }
     }
 
@@ -173,8 +166,10 @@ struct CourseSettingsView: View {
                                 Text(term.name.isEmpty ? String(localized: "Term") : term.name)
                                     .font(.subheadline.weight(.medium))
                                     .foregroundStyle(selected ? Color.white : Color.primary)
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
                                     .padding(.horizontal, 12)
-                                    .padding(.vertical, 8)
+                                    .frame(height: termControlHeight)
                                     .modifier(CourseTermGlass(selected: selected))
                             }
                             .buttonStyle(.plain)
@@ -182,8 +177,9 @@ struct CourseSettingsView: View {
                             .id(term.id)
                         }
                     }
-                    .padding(.vertical, 4)
+                    .padding(4)
                 }
+                .frame(height: termControlHeight + 8)
                 .onAppear {
                     if let id = courseStore.book.currentTerm?.id { proxy.scrollTo(id, anchor: .trailing) }
                 }
@@ -191,21 +187,40 @@ struct CourseSettingsView: View {
                     if let id { withAnimation { proxy.scrollTo(id, anchor: .trailing) } }
                 }
             }
+            .frame(maxWidth: .infinity)
             Button(action: courseStore.addTerm) {
-                Label("Add Term", systemImage: "plus")
+                Image(systemName: "plus")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.primary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
+                    .frame(width: termControlHeight, height: termControlHeight)
                     .modifier(HomeTrayGlass())
             }
             .buttonStyle(.plain)
-            .fixedSize()
+            .accessibilityLabel(Text("Add Term"))
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.trailing, 4)
         }
+        .frame(height: termControlHeight + 8)
     }
 
     private func updateTerm(_ term: CourseTerm) {
         courseStore.updateTerm(term, calendars: calendarStore)
+    }
+
+    private func delete(_ deletion: CourseSettingsDeletion) {
+        switch deletion {
+        case .allCourses:
+            courseStore.deleteAllCourses(calendars: calendarStore)
+        case .previewCourses:
+            courseStore.deletePreviewCourses(calendars: calendarStore)
+        case .term(let term):
+            withAnimation { courseStore.deleteTerm(term.id) }
+        case .holiday(let termID, let holiday):
+            guard var term = courseStore.book.term(termID),
+                  let index = term.breaks.firstIndex(of: holiday) else { return }
+            term.breaks.remove(at: index)
+            updateTerm(term)
+        }
     }
 
     private func setPeriod(_ index: Int, _ period: BellPeriod) {
@@ -213,6 +228,35 @@ struct CourseSettingsView: View {
             if b.bell.periods.indices.contains(index) { b.bell.periods[index] = period }
         }
         courseStore.rebuildAll(calendarStore)
+    }
+}
+
+private enum CourseSettingsDeletion {
+    case allCourses
+    case previewCourses
+    case term(CourseTerm)
+    case holiday(termID: String, holiday: TermBreak)
+
+    var title: String {
+        switch self {
+        case .allCourses: return String(localized: "Delete all courses?")
+        case .previewCourses: return String(localized: "Delete preview courses?")
+        case .term: return String(localized: "Delete current term?")
+        case .holiday: return String(localized: "Delete holiday?")
+        }
+    }
+
+    var message: String {
+        switch self {
+        case .allCourses:
+            return String(localized: "All courses and their class times are removed from the calendar. Terms, periods, and linked tasks stay.")
+        case .previewCourses:
+            return String(localized: "Only the courses used for preview and their class times will be removed. Your own courses, terms, periods, and linked tasks stay.")
+        case .term:
+            return String(localized: "This empty term will be deleted. Other terms and courses stay.")
+        case .holiday:
+            return String(localized: "Classes on these dates will follow the term's schedule again.")
+        }
     }
 }
 
@@ -250,13 +294,14 @@ private struct CourseTermGlass: ViewModifier {
 private struct CoursePeriodGeneratorView: View {
     @EnvironmentObject private var courseStore: CourseStore
     @EnvironmentObject private var calendarStore: CalendarStore
-    @Environment(\.dismiss) private var dismiss
+    let onClose: () -> Void
     @State private var generator: BellGenerator
     @State private var confirmDiscard = false
     private let initial: BellGenerator
 
-    init(initial: BellGenerator) {
+    init(initial: BellGenerator, onClose: @escaping () -> Void) {
         self.initial = initial
+        self.onClose = onClose
         _generator = State(initialValue: initial)
     }
 
@@ -276,6 +321,7 @@ private struct CoursePeriodGeneratorView: View {
                     ), range: 1...20)
                     DatePicker("First class", selection: courseMinuteBinding({ generator.firstStart }, { generator.firstStart = $0 }),
                                displayedComponents: .hourAndMinute)
+                    .course24HourTime()
                     CourseStepRow(title: "Class length", valueText: String(localized: "\(generator.classMinutes) min"),
                                   value: Binding(get: { generator.classMinutes / 5 }, set: { generator.classMinutes = $0 * 5 }), range: 2...36)
                     CourseStepRow(title: "Break", valueText: String(localized: "\(generator.breakMinutes) min"),
@@ -286,6 +332,7 @@ private struct CoursePeriodGeneratorView: View {
                     if generator.lunchAfter > 0 {
                         DatePicker("Afternoon starts", selection: courseMinuteBinding({ generator.afternoonStart }, { generator.afternoonStart = $0 }),
                                    displayedComponents: .hourAndMinute)
+                        .course24HourTime()
                     }
                     CourseStepRow(title: "Dinner after",
                                   valueText: generator.dinnerAfter == 0 ? String(localized: "None") : String(localized: "Period \(generator.dinnerAfter)"),
@@ -293,6 +340,7 @@ private struct CoursePeriodGeneratorView: View {
                     if generator.dinnerAfter > 0 {
                         DatePicker("Evening starts", selection: courseMinuteBinding({ generator.eveningStart }, { generator.eveningStart = $0 }),
                                    displayedComponents: .hourAndMinute)
+                        .course24HourTime()
                     }
                 }.pixelFormSection()
             }
@@ -302,10 +350,10 @@ private struct CoursePeriodGeneratorView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") {
-                        if hasChanges { confirmDiscard = true } else { dismiss() }
+                        if hasChanges { confirmDiscard = true } else { onClose() }
                     }
                     .tint(.primary)
-                    .discardChangesPopover(isPresented: $confirmDiscard) { dismiss() }
+                    .discardChangesPopover(isPresented: $confirmDiscard, dismissesSheetImmediately: true) { onClose() }
                 }
                 .pixelHidesGlass()
                 ToolbarItem(placement: .confirmationAction) {
@@ -313,7 +361,7 @@ private struct CoursePeriodGeneratorView: View {
                         let previous = courseStore.book.bell
                         courseStore.update { $0.bellGenerator = generator; $0.bell = BellSchedule(periods: generator.build()) }
                         courseStore.rebuildAll(calendarStore, previousBell: previous)
-                        dismiss()
+                        onClose()
                     }
                     .appConfirmationButton()
                 }

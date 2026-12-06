@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Liquid Glass on iOS 26, with a material fallback for supported older systems.
 /// In the Pixel skin it draws a raised pixel panel instead (Android GlassPixelSkin).
@@ -47,10 +48,18 @@ extension View {
 /// Shared discard prompt: question + one destructive action. Tap outside to keep the draft.
 private struct DiscardChangesPopover: ViewModifier {
     @Binding var isPresented: Bool
+    var dismissesSheetImmediately = false
     let onDiscard: () -> Void
+    @State private var presentationAnchor = DiscardPresentationAnchor()
 
     func body(content: Content) -> some View {
-        content.popover(isPresented: $isPresented, attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
+        content.background {
+            if dismissesSheetImmediately {
+                DiscardPresentationProbe(anchor: presentationAnchor)
+                    .frame(width: 0, height: 0)
+            }
+        }
+        .popover(isPresented: $isPresented, attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
             VStack(spacing: 2) {
                 Text("Are you sure you want to discard changes?")
                     .font(.system(size: 14))
@@ -61,8 +70,13 @@ private struct DiscardChangesPopover: ViewModifier {
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
                 Button(role: .destructive) {
-                    isPresented = false
-                    onDiscard()
+                    let finish = {
+                        isPresented = false
+                        onDiscard()
+                    }
+                    if !dismissesSheetImmediately || !presentationAnchor.dismissSheet(onDismiss: finish) {
+                        finish()
+                    }
                 } label: {
                     Text("Discard Changes")
                         .font(.system(size: 15, weight: .medium))
@@ -77,6 +91,56 @@ private struct DiscardChangesPopover: ViewModifier {
             .frame(width: 248)
             .presentationCompactAdaptation(.popover)
         }
+    }
+}
+
+/// Resolve the sheet from the source button, rather than the popover's own presenter.
+/// The confirmed action removes the popover without animation, then immediately
+/// starts the sheet's normal slide-down. SwiftUI state is reconciled on completion.
+private final class DiscardPresentationAnchor {
+    weak var controller: UIViewController?
+    private var dismissing = false
+
+    @MainActor
+    func dismissSheet(onDismiss: @escaping () -> Void) -> Bool {
+        guard !dismissing else { return true }
+        var candidate = controller
+        while let current = candidate {
+            if let presenter = current.presentingViewController,
+               presenter.presentedViewController === current {
+                dismissing = true
+                let closeSheet = {
+                    current.dismiss(animated: true) {
+                        self.dismissing = false
+                        onDismiss()
+                    }
+                }
+                if let popover = current.presentedViewController {
+                    popover.dismiss(animated: false, completion: closeSheet)
+                } else {
+                    closeSheet()
+                }
+                return true
+            }
+            candidate = current.parent
+        }
+        return false
+    }
+}
+
+private struct DiscardPresentationProbe: UIViewControllerRepresentable {
+    let anchor: DiscardPresentationAnchor
+
+    func makeUIViewController(context: Context) -> UIViewController {
+        let controller = UIViewController()
+        controller.view.isUserInteractionEnabled = false
+        controller.view.backgroundColor = .clear
+        anchor.controller = controller
+        return controller
+    }
+
+    func updateUIViewController(_ controller: UIViewController, context: Context) {
+        anchor.controller = controller
     }
 }
 
@@ -98,8 +162,8 @@ private struct DiscardChangesButtonStyle: PrimitiveButtonStyle {
 }
 
 extension View {
-    func discardChangesPopover(isPresented: Binding<Bool>, onDiscard: @escaping () -> Void) -> some View {
-        modifier(DiscardChangesPopover(isPresented: isPresented, onDiscard: onDiscard))
+    func discardChangesPopover(isPresented: Binding<Bool>, dismissesSheetImmediately: Bool = false, onDiscard: @escaping () -> Void) -> some View {
+        modifier(DiscardChangesPopover(isPresented: isPresented, dismissesSheetImmediately: dismissesSheetImmediately, onDiscard: onDiscard))
     }
 }
 
