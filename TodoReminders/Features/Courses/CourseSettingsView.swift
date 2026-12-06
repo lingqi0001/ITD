@@ -1,33 +1,43 @@
 import SwiftUI
 
-// Port of Android CourseSettingsPage, AddCourseHolidayPage and IcsImportPage.
-
 struct CourseSettingsView: View {
     @EnvironmentObject private var courseStore: CourseStore
     @EnvironmentObject private var calendarStore: CalendarStore
-    @State private var generator: BellGenerator?
-    @State private var termName = ""
-    @State private var termNameId: String?
+    @State private var showGenerator = false
     @State private var confirmClearCourses = false
+    @State private var confirmClearPreview = false
+
+    private var hasPreviewCourses: Bool {
+        courseStore.book.courses.contains { $0.id.hasPrefix("demo-course-") } ||
+        calendarStore.events.contains { $0.courseSlot?.courseId.hasPrefix("demo-course-") == true }
+    }
 
     var body: some View {
         let book = courseStore.book
         let term = book.currentTerm
         let hasCourses = !book.courses.isEmpty || calendarStore.events.contains { $0.courseSlot != nil }
         AppForm {
-            Section {
-                Button(role: .destructive) {
-                    confirmClearCourses = true
-                } label: {
-                    Label("Delete all courses", systemImage: "trash")
-                }
-                .disabled(!hasCourses)
+            if hasPreviewCourses {
+                Section {
+                    Button(role: .destructive) {
+                        confirmClearPreview = true
+                    } label: {
+                        Label("Delete all courses used for preview", systemImage: "trash")
+                            .foregroundStyle(.red)
+                    }
+                }.pixelFormSection()
+            }
+            Section("Term") {
+                termSelector
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
             }.pixelFormSection()
             if let term {
-                Section("Term") {
-                    TextField("Term name", text: Binding(get: { termNameId == term.id ? termName : term.name }, set: { name in
-                        termName = name
-                        termNameId = term.id
+                Section {
+                    TextField("Term name", text: Binding(get: {
+                        courseStore.book.term(term.id)?.name ?? term.name
+                    }, set: { name in
                         courseStore.update { b in
                             if let i = b.terms.firstIndex(where: { $0.id == term.id }) { b.terms[i].name = name }
                         }
@@ -43,7 +53,32 @@ struct CourseSettingsView: View {
                         var t = term; t.weekStartDay = on ? 7 : 1; updateTerm(t)
                     }))
                 }.pixelFormSection()
-                Section {
+            }
+            Section("Class periods") {
+                Button { showGenerator = true } label: {
+                    Label("Generate periods…", systemImage: "wand.and.stars")
+                }
+            }.pixelFormSection()
+            Section {
+                ForEach(Array(book.bell.periods.enumerated()), id: \.offset) { index, period in
+                    HStack {
+                        Text("Period \(index + 1)")
+                        Spacer()
+                        DatePicker("Starts", selection: courseMinuteBinding({ period.start }, { m in
+                            let length = period.end - period.start
+                            setPeriod(index, BellPeriod(start: min(m, 24 * 60 - 2), end: min(m + length, 24 * 60 - 1)))
+                        }), displayedComponents: .hourAndMinute)
+                        .labelsHidden()
+                        Text(verbatim: "–").foregroundStyle(.secondary)
+                        DatePicker("Ends", selection: courseMinuteBinding({ period.end }, { m in
+                            setPeriod(index, BellPeriod(start: period.start, end: min(max(m, period.start + 5), 24 * 60 - 1)))
+                        }), displayedComponents: .hourAndMinute)
+                        .labelsHidden()
+                    }
+                }
+            }.pixelFormSection()
+            Section("Other") {
+                if let term {
                     ForEach(Array(term.breaks.enumerated()), id: \.offset) { index, item in
                         let days = item.endEpochDay - item.startEpochDay + 1
                         VStack(alignment: .leading, spacing: 2) {
@@ -62,99 +97,51 @@ struct CourseSettingsView: View {
                         }
                     }
                     NavigationLink(value: CourseRoute.addHoliday(termId: term.id)) {
-                        Label("Add holiday", systemImage: "plus")
-                    }
-                } header: {
-                    Text("Holidays")
-                } footer: {
-                    Text("No classes are held on holidays.")
-                }.pixelFormSection()
-            }
-            Section("Class periods") {
-                ForEach(Array(book.bell.periods.enumerated()), id: \.offset) { index, period in
-                    HStack {
-                        Text("Period \(index + 1)")
-                        Spacer()
-                        DatePicker("Starts", selection: courseMinuteBinding({ period.start }, { m in
-                            let length = period.end - period.start
-                            setPeriod(index, BellPeriod(start: min(m, 24 * 60 - 2), end: min(m + length, 24 * 60 - 1)))
-                        }), displayedComponents: .hourAndMinute)
-                        .labelsHidden()
-                        Text(verbatim: "–").foregroundStyle(.secondary)
-                        DatePicker("Ends", selection: courseMinuteBinding({ period.end }, { m in
-                            setPeriod(index, BellPeriod(start: period.start, end: min(max(m, period.start + 5), 24 * 60 - 1)))
-                        }), displayedComponents: .hourAndMinute)
-                        .labelsHidden()
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Add holiday")
+                                Text("No classes are held on holidays.")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
+                        } icon: { Image(systemName: "plus") }
                     }
                 }
-                Button {
-                    withAnimation { generator = generator == nil ? book.bellGenerator : nil }
-                } label: {
-                    Label("Generate periods…", systemImage: "wand.and.stars")
-                }
-            }.pixelFormSection()
-            if generator != nil {
-                generatorSection
-            }
-            Section {
                 Toggle("Show other events on timetable", isOn: Binding(get: { book.overlayEvents }, set: { on in
                     courseStore.update { $0.overlayEvents = on }
                 }))
                 NavigationLink(value: CourseRoute.icsImport) {
                     Label("Import from ICS", systemImage: "square.and.arrow.down")
                 }
-            }.pixelFormSection()
-            Section("All terms") {
-                ForEach(book.terms) { t in
-                    Button {
-                        courseStore.update { $0.currentTermId = t.id }
-                    } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(t.name.isEmpty ? String(localized: "Term") : t.name).foregroundStyle(.primary)
-                                Text(CourseDay.label(t.firstWeekStart) + " · " + String(localized: "\(t.weekCount) weeks"))
-                                    .font(.footnote).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            if t.id == term?.id {
-                                Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(Color.accentColor)
-                            }
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .swipeActions(edge: .trailing) {
-                        if book.canDeleteTerm(t.id) {
-                            Button(role: .destructive) {
-                                withAnimation { courseStore.deleteTerm(t.id) }
-                            } label: {
-                                Label("Delete", systemImage: "trash")
-                            }
-                        }
-                    }
-                }
-                Button(action: courseStore.addTerm) {
-                    Label("New term", systemImage: "plus")
-                }
                 if let term, book.terms.count > 1 {
                     let canDelete = book.canDeleteTerm(term.id)
                     Button(role: .destructive) {
                         withAnimation { courseStore.deleteTerm(term.id) }
                     } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Delete current term")
-                            if !canDelete {
-                                Text("Delete or move its courses first").font(.footnote).foregroundStyle(.secondary)
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Delete current term")
+                                if !canDelete {
+                                    Text("Delete or move its courses first").font(.footnote).foregroundStyle(.secondary)
+                                }
                             }
-                        }
+                        } icon: { Image(systemName: "trash").foregroundStyle(.red) }
                     }
                     .disabled(!canDelete)
                 }
+                Button(role: .destructive) { confirmClearCourses = true } label: {
+                    Label("Delete all courses", systemImage: "trash")
+                        .foregroundStyle(.red)
+                }
+                .disabled(!hasCourses)
             }.pixelFormSection()
         }
         .navigationTitle("Timetable Settings")
         .menusPixelPage(title: "Timetable Settings")
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showGenerator) {
+            CoursePeriodGeneratorView(initial: courseStore.book.bellGenerator)
+                .presentationDetents([.large])
+        }
         .alert("Delete all courses?", isPresented: $confirmClearCourses) {
             Button("Cancel", role: .cancel) {}
             Button("Delete", role: .destructive) {
@@ -163,45 +150,58 @@ struct CourseSettingsView: View {
         } message: {
             Text("All courses and their class times are removed from the calendar. Terms, periods, and linked tasks stay.")
         }
+        .alert("Delete preview courses?", isPresented: $confirmClearPreview) {
+            Button("Cancel", role: .cancel) {}
+            Button("Delete", role: .destructive) {
+                courseStore.deletePreviewCourses(calendars: calendarStore)
+            }
+        } message: {
+            Text("Only the courses used for preview and their class times will be removed. Your own courses, terms, periods, and linked tasks stay.")
+        }
     }
 
-    @ViewBuilder
-    private var generatorSection: some View {
-        let gen = Binding<BellGenerator>(get: { generator ?? BellGenerator() }, set: { generator = $0 })
-        let g = gen.wrappedValue
-        Section {
-            CourseStepRow(title: "Periods a day", valueText: "\(g.count)", value: Binding(get: { g.count }, set: { c in
-                gen.wrappedValue.count = c
-                gen.wrappedValue.lunchAfter = min(g.lunchAfter, c)
-                gen.wrappedValue.dinnerAfter = min(g.dinnerAfter, c)
-            }), range: 1...20)
-            DatePicker("First class", selection: courseMinuteBinding({ g.firstStart }, { gen.wrappedValue.firstStart = $0 }),
-                       displayedComponents: .hourAndMinute)
-            CourseStepRow(title: "Class length", valueText: String(localized: "\(g.classMinutes) min"),
-                          value: Binding(get: { g.classMinutes / 5 }, set: { gen.wrappedValue.classMinutes = $0 * 5 }), range: 2...36)
-            CourseStepRow(title: "Break", valueText: String(localized: "\(g.breakMinutes) min"),
-                          value: Binding(get: { g.breakMinutes / 5 }, set: { gen.wrappedValue.breakMinutes = $0 * 5 }), range: 0...12)
-            CourseStepRow(title: "Lunch after",
-                          valueText: g.lunchAfter == 0 ? String(localized: "None") : String(localized: "Period \(g.lunchAfter)"),
-                          value: gen.lunchAfter, range: 0...g.count)
-            if g.lunchAfter > 0 {
-                DatePicker("Afternoon starts", selection: courseMinuteBinding({ g.afternoonStart }, { gen.wrappedValue.afternoonStart = $0 }),
-                           displayedComponents: .hourAndMinute)
+    private var termSelector: some View {
+        HStack(spacing: 8) {
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(courseStore.book.terms) { term in
+                            let selected = term.id == courseStore.book.currentTerm?.id
+                            Button {
+                                courseStore.update { $0.currentTermId = term.id }
+                            } label: {
+                                Text(term.name.isEmpty ? String(localized: "Term") : term.name)
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(selected ? Color.white : Color.primary)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 8)
+                                    .modifier(CourseTermGlass(selected: selected))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(selected ? [.isSelected] : [])
+                            .id(term.id)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+                .onAppear {
+                    if let id = courseStore.book.currentTerm?.id { proxy.scrollTo(id, anchor: .trailing) }
+                }
+                .onChange(of: courseStore.book.currentTerm?.id) { _, id in
+                    if let id { withAnimation { proxy.scrollTo(id, anchor: .trailing) } }
+                }
             }
-            CourseStepRow(title: "Dinner after",
-                          valueText: g.dinnerAfter == 0 ? String(localized: "None") : String(localized: "Period \(g.dinnerAfter)"),
-                          value: gen.dinnerAfter, range: 0...g.count)
-            if g.dinnerAfter > 0 {
-                DatePicker("Evening starts", selection: courseMinuteBinding({ g.eveningStart }, { gen.wrappedValue.eveningStart = $0 }),
-                           displayedComponents: .hourAndMinute)
+            Button(action: courseStore.addTerm) {
+                Label("Add Term", systemImage: "plus")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .modifier(HomeTrayGlass())
             }
-            Button("Replace periods") {
-                let previous = courseStore.book.bell
-                courseStore.update { $0.bellGenerator = g; $0.bell = BellSchedule(periods: g.build()) }
-                courseStore.rebuildAll(calendarStore, previousBell: previous)
-                withAnimation { generator = nil }
-            }
-        }.pixelFormSection()
+            .buttonStyle(.plain)
+            .fixedSize()
+        }
     }
 
     private func updateTerm(_ term: CourseTerm) {
@@ -213,6 +213,114 @@ struct CourseSettingsView: View {
             if b.bell.periods.indices.contains(index) { b.bell.periods[index] = period }
         }
         courseStore.rebuildAll(calendarStore)
+    }
+}
+
+/// Matches the home hidden-card capsules, tinting the selected term's glass.
+private struct CourseTermGlass: ViewModifier {
+    let selected: Bool
+    @Environment(\.isPixel) private var isPixel
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if !selected {
+            content.modifier(HomeTrayGlass())
+        } else if isPixel {
+            content.pixelAwareBackground(Color.accentColor, in: Capsule())
+                .pixelPanel(.raised)
+        } else {
+            #if compiler(>=6.2)
+            if #available(iOS 26.0, *) {
+                content.glassEffect(.regular.tint(.accentColor).interactive(), in: Capsule())
+            } else {
+                fallback(content)
+            }
+            #else
+            fallback(content)
+            #endif
+        }
+    }
+
+    private func fallback(_ content: Content) -> some View {
+        content.modifier(HomeTrayGlass())
+            .background(Color.accentColor, in: Capsule())
+    }
+}
+
+private struct CoursePeriodGeneratorView: View {
+    @EnvironmentObject private var courseStore: CourseStore
+    @EnvironmentObject private var calendarStore: CalendarStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var generator: BellGenerator
+    @State private var confirmDiscard = false
+    private let initial: BellGenerator
+
+    init(initial: BellGenerator) {
+        self.initial = initial
+        _generator = State(initialValue: initial)
+    }
+
+    private var hasChanges: Bool { generator != initial }
+
+    var body: some View {
+        NavigationStack {
+            AppForm {
+                Section {
+                    CourseStepRow(title: "Periods a day", valueText: "\(generator.count)", value: Binding(
+                        get: { generator.count },
+                        set: { count in
+                            generator.count = count
+                            generator.lunchAfter = min(generator.lunchAfter, count)
+                            generator.dinnerAfter = min(generator.dinnerAfter, count)
+                        }
+                    ), range: 1...20)
+                    DatePicker("First class", selection: courseMinuteBinding({ generator.firstStart }, { generator.firstStart = $0 }),
+                               displayedComponents: .hourAndMinute)
+                    CourseStepRow(title: "Class length", valueText: String(localized: "\(generator.classMinutes) min"),
+                                  value: Binding(get: { generator.classMinutes / 5 }, set: { generator.classMinutes = $0 * 5 }), range: 2...36)
+                    CourseStepRow(title: "Break", valueText: String(localized: "\(generator.breakMinutes) min"),
+                                  value: Binding(get: { generator.breakMinutes / 5 }, set: { generator.breakMinutes = $0 * 5 }), range: 0...12)
+                    CourseStepRow(title: "Lunch after",
+                                  valueText: generator.lunchAfter == 0 ? String(localized: "None") : String(localized: "Period \(generator.lunchAfter)"),
+                                  value: $generator.lunchAfter, range: 0...generator.count)
+                    if generator.lunchAfter > 0 {
+                        DatePicker("Afternoon starts", selection: courseMinuteBinding({ generator.afternoonStart }, { generator.afternoonStart = $0 }),
+                                   displayedComponents: .hourAndMinute)
+                    }
+                    CourseStepRow(title: "Dinner after",
+                                  valueText: generator.dinnerAfter == 0 ? String(localized: "None") : String(localized: "Period \(generator.dinnerAfter)"),
+                                  value: $generator.dinnerAfter, range: 0...generator.count)
+                    if generator.dinnerAfter > 0 {
+                        DatePicker("Evening starts", selection: courseMinuteBinding({ generator.eveningStart }, { generator.eveningStart = $0 }),
+                                   displayedComponents: .hourAndMinute)
+                    }
+                }.pixelFormSection()
+            }
+            .navigationTitle("Generate periods")
+            .menusPixelPage(title: "Generate periods")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        if hasChanges { confirmDiscard = true } else { dismiss() }
+                    }
+                    .tint(.primary)
+                    .discardChangesPopover(isPresented: $confirmDiscard) { dismiss() }
+                }
+                .pixelHidesGlass()
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        let previous = courseStore.book.bell
+                        courseStore.update { $0.bellGenerator = generator; $0.bell = BellSchedule(periods: generator.build()) }
+                        courseStore.rebuildAll(calendarStore, previousBell: previous)
+                        dismiss()
+                    }
+                    .appConfirmationButton()
+                }
+                .pixelHidesGlass()
+            }
+        }
+        .interactiveDismissDisabled(hasChanges)
     }
 }
 

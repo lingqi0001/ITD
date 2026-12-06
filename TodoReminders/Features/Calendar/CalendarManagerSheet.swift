@@ -49,6 +49,7 @@ struct CalendarManagerSheet: View {
                     Button(allVisible ? "Hide All" : "Show All") {
                         calendarStore.setAllVisible(!allVisible)
                     }
+                    .tint(.primary)
                 }
                 .pixelHidesGlass()
                 ToolbarItem(placement: .confirmationAction) {
@@ -58,22 +59,26 @@ struct CalendarManagerSheet: View {
                 .pixelHidesGlass()
                 ToolbarItem(placement: .bottomBar) {
                     AppMenu {
-                        Button { importingFile = true } label: { Label("Import .ics File", systemImage: "square.and.arrow.down") }
-                        AppMenuShareLink(item: exportDocumentValue) {
-                            Label("Share Calendar (.ics)", systemImage: "square.and.arrow.up")
+                        Group {
+                            Button { importingFile = true } label: { Label("Import .ics File", systemImage: "square.and.arrow.down") }
+                            AppMenuShareLink(item: exportDocumentValue) {
+                                Label("Share Calendar (.ics)", systemImage: "square.and.arrow.up")
+                            }
+                            Button {
+                                exportingFile = true
+                            } label: {
+                                Label("Export Calendar (.ics)", systemImage: "square.and.arrow.down")
+                            }
+                            AppMenuDivider()
+                            Button { adding = .calendar } label: { Label("Add Calendar", systemImage: "calendar.badge.plus") }
+                            Button { adding = .subscription } label: { Label("Add Subscription Calendar", systemImage: "link") }
+                            Button { adding = .holiday } label: { Label("Add Holiday Calendar", systemImage: "globe") }
                         }
-                        Button {
-                            exportingFile = true
-                        } label: {
-                            Label("Export Calendar (.ics)", systemImage: "square.and.arrow.down")
-                        }
-                        AppMenuDivider()
-                        Button { adding = .calendar } label: { Label("Add Calendar", systemImage: "calendar.badge.plus") }
-                        Button { adding = .subscription } label: { Label("Add Subscription Calendar", systemImage: "link") }
-                        Button { adding = .holiday } label: { Label("Add Holiday Calendar", systemImage: "globe") }
+                        .tint(.primary)
                     } label: {
                         Text("Import, Export & Add")
                     }
+                    .tint(.primary)
                 }
                 .pixelHidesGlass()
             }

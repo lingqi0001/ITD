@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 /// Lists inside a countdown section. A section's rows are split into lists at "start" rows: the first row
 /// of a section always starts a list, and any row in `starts` starts a new one. A list of one row is a
@@ -78,5 +79,193 @@ enum CountdownGroups {
         }
         // Otherwise it lands inside a list and simply joins it.
         return s
+    }
+}
+
+/// Which outer corners of a cell inside a multi-column group card stay rounded.
+/// Any corner touching another cell of the same group is square (right-angle) instead.
+struct CountdownCellCorners: Equatable {
+    let topLeading: Bool
+    let topTrailing: Bool
+    let bottomLeading: Bool
+    let bottomTrailing: Bool
+}
+
+struct CountdownPlacedCell: Identifiable, Equatable {
+    let id: String
+    let groupId: String
+    let groupCol: Int
+    let groupSpan: Int
+    let colInGroup: Int
+    let rowInGroup: Int
+    let y: CGFloat
+    let height: CGFloat
+    let corners: CountdownCellCorners
+    let topNeighborId: String?
+    let leadingNeighborId: String?
+}
+
+struct CountdownPlacedGroup: Identifiable, Equatable {
+    let id: String
+    let col: Int
+    let span: Int
+    let y: CGFloat
+    let height: CGFloat
+    let rowHeights: [CGFloat]
+    let itemIds: [String]
+}
+
+struct CountdownMultiColumnPlan: Equatable {
+    let groups: [CountdownPlacedGroup]
+    let cells: [CountdownPlacedCell]
+    let totalHeight: CGFloat
+}
+
+/// Computes multi-column waterfall placement for countdown groups:
+/// - Within a group, rows are dealt left-to-right; every cell in the same row shares the row's max height
+///   and joins seamlessly with right-angle edges and 0.5 pt hairlines.
+/// - Different groups are independent: they waterfall into the shortest columns, and only occupy a narrower
+///   shelf beside a taller column when the group fits without extending past that column's bottom edge.
+enum CountdownMultiColumnLayout {
+    static func plan<T>(
+        groups: [[T]],
+        id: (T) -> String,
+        itemHeight: (T) -> CGFloat,
+        columns: Int,
+        gap: CGFloat,
+        isPixel: Bool,
+        pixelCell: CGFloat
+    ) -> CountdownMultiColumnPlan {
+        guard columns > 0, !groups.isEmpty else {
+            return CountdownMultiColumnPlan(groups: [], cells: [], totalHeight: 0)
+        }
+
+        var colY = Array(repeating: CGFloat(0), count: columns)
+        var placedGroups: [CountdownPlacedGroup] = []
+        var placedCells: [CountdownPlacedCell] = []
+
+        func rowHeights(for heights: [CGFloat], span: Int) -> [CGFloat] {
+            var rows: [CGFloat] = []
+            var idx = 0
+            while idx < heights.count {
+                let end = min(idx + span, heights.count)
+                rows.append(heights[idx..<end].max() ?? 68)
+                idx = end
+            }
+            return rows
+        }
+
+        func totalGroupHeight(rowHeights: [CGFloat]) -> CGFloat {
+            let rowsSum = rowHeights.reduce(0, +)
+            if isPixel {
+                let rules = CGFloat(max(0, rowHeights.count - 1)) * pixelCell
+                return rowsSum + rules + pixelCell * 5
+            }
+            return rowsSum
+        }
+
+        func bestStart(for span: Int) -> (col: Int, y: CGFloat) {
+            var bestCol = 0
+            var bestY = CGFloat.greatestFiniteMagnitude
+            for c in 0...(columns - span) {
+                let y = colY[c..<(c + span)].max() ?? 0
+                if y < bestY - 0.5 {
+                    bestY = y
+                    bestCol = c
+                }
+            }
+            return (bestCol, bestY)
+        }
+
+        for group in groups where !group.isEmpty {
+            let heights = group.map(itemHeight)
+            let count = group.count
+            let idealSpan = min(count, columns)
+            let ideal = bestStart(for: idealSpan)
+            let idealRows = rowHeights(for: heights, span: idealSpan)
+            let idealHeight = totalGroupHeight(rowHeights: idealRows)
+
+            var chosenCol = ideal.col
+            var chosenSpan = idealSpan
+            var chosenY = ideal.y
+            var chosenRows = idealRows
+            var chosenHeight = idealHeight
+
+            if idealSpan > 1 {
+                for span in stride(from: idealSpan - 1, through: 1, by: -1) {
+                    let narrow = bestStart(for: span)
+                    guard narrow.y < ideal.y - 0.5 else { continue }
+                    let rows = rowHeights(for: heights, span: span)
+                    let height = totalGroupHeight(rowHeights: rows)
+                    let available = ideal.y - gap - narrow.y
+                    if height <= available + 0.5 {
+                        chosenCol = narrow.col
+                        chosenSpan = span
+                        chosenY = narrow.y
+                        chosenRows = rows
+                        chosenHeight = height
+                        break
+                    }
+                }
+            }
+
+            let newBottom = chosenY + chosenHeight + gap
+            for c in chosenCol..<(chosenCol + chosenSpan) {
+                colY[c] = newBottom
+            }
+
+            let groupId = id(group[0])
+            let ids = group.map(id)
+            placedGroups.append(CountdownPlacedGroup(
+                id: groupId,
+                col: chosenCol,
+                span: chosenSpan,
+                y: chosenY,
+                height: chosenHeight,
+                rowHeights: chosenRows,
+                itemIds: ids
+            ))
+
+            let rowCount = chosenRows.count
+            func occupied(_ r: Int, _ c: Int) -> Bool {
+                r >= 0 && r < rowCount && c >= 0 && c < chosenSpan && (r * chosenSpan + c) < count
+            }
+
+            var rowTop = chosenY
+            for r in 0..<rowCount {
+                let rowH = chosenRows[r]
+                for c in 0..<chosenSpan {
+                    let idx = r * chosenSpan + c
+                    guard idx < count else { break }
+                    let corners = CountdownCellCorners(
+                        topLeading: !occupied(r - 1, c) && !occupied(r, c - 1),
+                        topTrailing: !occupied(r - 1, c) && !occupied(r, c + 1),
+                        bottomLeading: !occupied(r + 1, c) && !occupied(r, c - 1),
+                        bottomTrailing: !occupied(r + 1, c) && !occupied(r, c + 1)
+                    )
+                    placedCells.append(CountdownPlacedCell(
+                        id: ids[idx],
+                        groupId: groupId,
+                        groupCol: chosenCol,
+                        groupSpan: chosenSpan,
+                        colInGroup: c,
+                        rowInGroup: r,
+                        y: rowTop,
+                        height: rowH,
+                        corners: corners,
+                        topNeighborId: r > 0 ? ids[(r - 1) * chosenSpan + c] : nil,
+                        leadingNeighborId: c > 0 ? ids[r * chosenSpan + (c - 1)] : nil
+                    ))
+                }
+                rowTop += rowH + (isPixel ? pixelCell : 0)
+            }
+        }
+
+        let maxY = colY.max() ?? 0
+        return CountdownMultiColumnPlan(
+            groups: placedGroups,
+            cells: placedCells,
+            totalHeight: maxY > 0 ? maxY - gap : 0
+        )
     }
 }

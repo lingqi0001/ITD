@@ -234,7 +234,7 @@ struct CourseHomeView: View {
         Button { withAnimation(.snappy) { action() } } label: {
             Image(systemName: icon)
                 .font(.system(size: 14, weight: .semibold))
-                .frame(width: 34, height: 34)
+                .frame(width: isPixel ? 44 : 34, height: isPixel ? 44 : 34)
                 .background { if !isPixel { Circle().fill(Color.secondary.opacity(0.12)) } }
         }
         .buttonStyle(CourseControlButtonStyle())
@@ -255,11 +255,7 @@ struct CourseHomeView: View {
             path.append(.detail(course.id))
         } label: {
             HStack(spacing: 12) {
-                if isPixel {
-                    PixelCountdownBadge(color: course.color, systemName: course.displayIcon)
-                } else {
-                    CourseIconTile(color: course.color, icon: course.displayIcon)
-                }
+                CourseIconTile(color: course.color, icon: course.displayIcon)
                 Text(course.displayName)
                     .foregroundStyle(Color.primary)
                     .lineLimit(1)
@@ -408,11 +404,6 @@ struct TimetableGrid: View {
                                 selection = nil
                             }
                         )
-                        ForEach(Array(periods.indices.dropFirst()), id: \.self) { row in
-                            CourseTimetableRule()
-                                .offset(y: Self.rowHeight * CGFloat(row))
-                                .allowsHitTesting(false)
-                        }
                         if let selection {
                             CourseTimetableSelection()
                                 .frame(width: colWidth - 2, height: Self.rowHeight * CGFloat(selection.to - selection.from + 1) - 2)

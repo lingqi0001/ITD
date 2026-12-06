@@ -31,24 +31,34 @@ struct CourseControlButtonStyle: PrimitiveButtonStyle {
     }
 }
 
-/// Same neutral fill as the week arrows, with a rectangular text-button silhouette.
+/// A neutral capsule in Liquid; a larger square panel in Pixel.
 struct CourseWeekReturnButtonStyle: PrimitiveButtonStyle {
     @Environment(\.isPixel) private var isPixel
     @ViewBuilder func makeBody(configuration: Configuration) -> some View {
         if isPixel {
-            Button(configuration)
-                .foregroundStyle(.primary)
-                .padding(.horizontal, 12)
-                .frame(height: 34)
-                .buttonStyle(PixelButtonStyle(tone: .panel, padded: false))
+            // Size the label itself: PixelButtonStyle draws its surface behind this label.
+            Button(role: configuration.role) { configuration.trigger() } label: {
+                configuration.label
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .padding(.horizontal, 14)
+                    .frame(minWidth: 88, minHeight: 44)
+            }
+            .buttonStyle(PixelButtonStyle(tone: .panel, padded: false))
+            .fixedSize(horizontal: true, vertical: true)
         } else {
-            Button(configuration)
-                .foregroundStyle(.primary)
-                .padding(.horizontal, 12)
-                .frame(height: 34)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.secondary.opacity(0.12)))
-                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .buttonStyle(.plain)
+            Button(role: configuration.role) { configuration.trigger() } label: {
+                configuration.label
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .padding(.horizontal, 12)
+                    .frame(height: 34)
+                    .background(Capsule().fill(Color.secondary.opacity(0.12)))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .fixedSize(horizontal: true, vertical: true)
         }
     }
 }
@@ -165,15 +175,6 @@ struct CourseTimetablePanel: View {
     }
 }
 
-struct CourseTimetableRule: View {
-    @Environment(\.isPixel) private var isPixel
-    @PixelTheme private var px
-    var body: some View {
-        if isPixel { PixelDottedRule(color: px.inkDim.opacity(0.35)) }
-        else { Rectangle().fill(Color.secondary.opacity(0.15)).frame(height: 0.5) }
-    }
-}
-
 struct CourseTimetableSelection: View {
     @Environment(\.isPixel) private var isPixel
     @PixelTheme private var px
@@ -222,15 +223,11 @@ struct CourseIconOption<Icon: View>: View {
         icon()
             .foregroundStyle(selected ? (isPixel ? tint.pixelOn : nativeInk) : (isPixel ? px.inkDim : Color(.secondaryLabel)))
             .frame(width: 40, height: 40)
-            .background {
-                if isPixel { PixelPanelBackground(style: selected ? .accent : .raised, fill: selected ? tint : nil, shadow: false) }
-                else { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(selected ? tint : Color(.secondarySystemFill)) }
-            }
+            .background(Circle().fill(selected ? tint : (isPixel ? px.panel : Color(.secondarySystemFill))))
             .padding(2)
             .overlay {
                 if selected {
-                    if isPixel { PixelBorderOverlay(color: px.accent) }
-                    else { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color(.systemGray3), lineWidth: 2.5) }
+                    Circle().strokeBorder(isPixel ? px.accent : Color(.systemGray3), lineWidth: 2.5)
                 }
             }
             .frame(maxWidth: .infinity)

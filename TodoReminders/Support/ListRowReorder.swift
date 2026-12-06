@@ -46,6 +46,7 @@ final class ListRowReorder: NSObject, ObservableObject, UIDragInteractionDelegat
     @Published private(set) var source: String?
     @Published private(set) var landing: ListRowDrop?
 
+    var isMultiColumn: Bool = false
     private let isGrid: Bool
     private let liveIndentOverlay: Bool
     private let indentOffset: CGFloat
@@ -376,10 +377,13 @@ final class ListRowReorder: NSObject, ObservableObject, UIDragInteractionDelegat
         }
         let targets = visible.filter {
             $0.0.rowID != source && actions.accepts($0.0.rowID) &&
-                center.x >= $0.1.minX - 20 && center.x <= $0.1.maxX + 20
+                (isMultiColumn || (center.x >= $0.1.minX - 20 && center.x <= $0.1.maxX + 20))
         }
         guard let (target, frame) = targets.min(by: {
-            distance(center.y, from: $0.1) < distance(center.y, from: $1.1)
+            if isMultiColumn {
+                return distance2D(center, from: $0.1) < distance2D(center, from: $1.1)
+            }
+            return distance(center.y, from: $0.1) < distance(center.y, from: $1.1)
         }) else { setHoldTarget(nil); setLanding(nil); return }
 
         let id = target.rowID
@@ -389,6 +393,21 @@ final class ListRowReorder: NSObject, ObservableObject, UIDragInteractionDelegat
             return
         }
         setHoldTarget(nil, clearInside: false)
+        if isMultiColumn {
+            let rtl = scroll.effectiveUserInterfaceLayoutDirection == .rightToLeft
+            let width = max(frame.width, 1)
+            let dx = center.x - frame.midX
+            if abs(dx) >= width * 0.15 {
+                let before = rtl ? dx > 0 : dx < 0
+                let band = min(max(width * 0.22, 18), 36)
+                let outer = before
+                    ? (rtl ? center.x > frame.maxX - band : center.x < frame.minX + band)
+                    : (rtl ? center.x < frame.minX + band : center.x > frame.maxX - band)
+                setLanding(ListRowDrop(source: source, target: id, position: before ? .before : .after,
+                                       beyondRow: center.y > frame.maxY, outer: outer))
+                return
+            }
+        }
         let before = center.y < frame.midY
         let band = min(max(frame.height * 0.3, 16), 30)
         setLanding(ListRowDrop(source: source, target: id, position: before ? .before : .after,
@@ -415,6 +434,12 @@ final class ListRowReorder: NSObject, ObservableObject, UIDragInteractionDelegat
 
     private func distance(_ y: CGFloat, from rect: CGRect) -> CGFloat {
         max(rect.minY - y, y - rect.maxY, 0)
+    }
+
+    private func distance2D(_ p: CGPoint, from rect: CGRect) -> CGFloat {
+        let dx = max(rect.minX - p.x, p.x - rect.maxX, 0)
+        let dy = max(rect.minY - p.y, p.y - rect.maxY, 0)
+        return hypot(dx, dy)
     }
 
     private func setHoldTarget(_ target: String?, clearInside: Bool = true) {

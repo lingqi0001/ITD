@@ -34,9 +34,15 @@ struct AppContextMenuModifier<Items: View>: ViewModifier {
                     }
                 }
                 .onChange(of: isPixel) { _, _ in presenter.cancel() }
-        } else if isEnabled {
-            content.contextMenu { items().tint(Color.primary) }
-        } else { content }
+        } else {
+            // Keep `.contextMenu` attached unconditionally so toggling `isEnabled` mid-drag or mid-resize
+            // never swaps `_ConditionalContent` branches and tears down card/row touch & drag interactions.
+            content.contextMenu {
+                if isEnabled {
+                    items().tint(Color.primary)
+                }
+            }
+        }
     }
 }
 
@@ -107,14 +113,15 @@ final class AppPixelMenuInteraction: NSObject, UIInteraction, UIGestureRecognize
         switch recognizer.state {
         case .began:
             start = recognizer.location(in: recognizer.view)
-            moved = false
+            moved = !isEnabled
         case .changed:
+            if !isEnabled { moved = true; return }
             let point = recognizer.location(in: recognizer.view)
             if hypot(point.x - start.x, point.y - start.y) > 12 { moved = true }
         case .ended:
             // Wait for release so a stationary hold can open a menu while movement can
             // still hand off to the app's existing native drag interaction.
-            guard !moved else { return }
+            guard isEnabled, !moved else { return }
             openIfAvailable()
         default: moved = true
         }

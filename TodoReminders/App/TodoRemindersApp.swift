@@ -197,6 +197,8 @@ struct RootTabView: View {
     @Environment(\.timerStoreRef) private var timerStore
     @State private var timerPaletteTint: Color?
     @StateObject private var chrome = AppChrome()
+    @State private var sidebarWidget: HomeWidgetRoute?
+    @Namespace private var sidebarWidgetZoom
     @SceneStorage("rootTab") private var storedTab = "reminders"
     @AppStorage("app.appearance") private var appearance = "system"
     @AppStorage("app.language") private var appLanguage = "system"
@@ -283,7 +285,7 @@ struct RootTabView: View {
         HStack(spacing: 0) {
             if sizeClass == .regular && chrome.sidebarExpanded {
                 // Android/UIKit preferred primary column: 360pt by default, user-resizable 280–400pt.
-                AppSidebar()
+                AppSidebar(widgetZoom: sidebarWidgetZoom, openWidget: { sidebarWidget = $0 })
                     .frame(width: CGFloat(min(max(sidebarWidth, 280), 400)))
                     .transition(.move(edge: .leading).combined(with: .opacity))
                 Divider()
@@ -306,6 +308,10 @@ struct RootTabView: View {
             }
             tabView
                 .tint(timerNavTint)
+        }
+        .fullScreenCover(item: $sidebarWidget) { route in
+            SidebarWidgetPreview(route: route)
+                .zoomDestination(id: route.widgetId, in: sidebarWidgetZoom)
         }
         .environmentObject(chrome)
         .environment(\.appChrome, chrome)

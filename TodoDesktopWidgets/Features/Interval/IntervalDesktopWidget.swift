@@ -7,9 +7,11 @@ struct IntervalDesktopIntent: DesktopSelectionIntent {
     static var desktopKind: DesktopWidgetKind { .interval }
     @Parameter(title: "Item") var item: IntervalDesktopEntity?
     @Parameter(title: "Show Photo", default: true) var showPhoto: Bool
-    @Parameter(title: "Show Title Icon", default: true) var showTitleIcon: Bool
+    @Parameter(title: "Show Title", default: true) var showTitle: Bool
+    @Parameter(title: "Show Title Icon", default: false) var showTitleIcon: Bool
     var selectedCardID: String? { item?.id }
     var showsCover: Bool { showPhoto }
+    var showsTitle: Bool { showTitle }
     var showsTitleIcon: Bool { showTitleIcon }
 }
 
@@ -154,7 +156,7 @@ struct IntervalDesktopContent: View {
                 VStack(alignment: .leading, spacing: 0) {
                     phaseLine(state, font: 15, icon: 14, lines: active ? 1 : 2)
                     detailText(state, font: 12)
-                        .padding(.top, 2)
+                        .padding(.top, (entry.showsTitleIcon || entry.showsTitle) ? 2 : 0)
                     Spacer(minLength: 4)
                     clock(state, size: 40)
                 }
@@ -172,27 +174,34 @@ struct IntervalDesktopContent: View {
         let compact = size.height < 290
         let active = phase(state).isActive
         let note = active ? detail(state) : state.subtitle
+        let showsHeaderText = entry.showsTitle || !note.isEmpty
         return VStack(alignment: .leading, spacing: compact ? 6 : 8) {
-            HStack(alignment: .center, spacing: 10) {
-                if entry.showsTitleIcon {
-                    badge(symbol: phaseSymbol(state), color: phaseColor(state),
-                          size: compact ? 26 : 32, icon: compact ? 13 : 16)
-                }
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(phaseTitle(state))
-                        .font(.system(size: compact ? 16 : 18, weight: .semibold))
-                        .foregroundStyle(ink.primary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    if !note.isEmpty {
-                        Text(note)
-                            .font(.system(size: compact ? 11 : 12, weight: .medium))
-                            .foregroundStyle(ink.secondary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
+            if entry.showsTitleIcon || showsHeaderText {
+                HStack(alignment: .center, spacing: 10) {
+                    if entry.showsTitleIcon {
+                        badge(symbol: phaseSymbol(state), color: phaseColor(state),
+                              size: compact ? 26 : 32, icon: compact ? 13 : 16)
+                    }
+                    if showsHeaderText {
+                        VStack(alignment: .leading, spacing: 1) {
+                            if entry.showsTitle {
+                                Text(phaseTitle(state))
+                                    .font(.system(size: compact ? 16 : 18, weight: .semibold))
+                                    .foregroundStyle(ink.primary)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                            }
+                            if !note.isEmpty {
+                                Text(note)
+                                    .font(.system(size: compact ? 11 : 12, weight: .medium))
+                                    .foregroundStyle(ink.secondary)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
             clock(state, size: compact ? 50 : 60)
             strip(state, height: compact ? 7 : 8)
@@ -215,23 +224,28 @@ struct IntervalDesktopContent: View {
             .accessibilityHidden(true)
     }
 
+    @ViewBuilder
     private func phaseLine(_ state: DesktopWidgetState, font: CGFloat, icon: CGFloat, lines: Int) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            if entry.showsTitleIcon {
-                Image(systemName: phaseSymbol(state))
-                    .font(.system(size: icon, weight: .semibold))
-                    .foregroundStyle(phaseColor(state))
-                    .widgetAccentable()
-                    .accessibilityHidden(true)
+        if entry.showsTitleIcon || entry.showsTitle {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if entry.showsTitleIcon {
+                    Image(systemName: phaseSymbol(state))
+                        .font(.system(size: icon, weight: .semibold))
+                        .foregroundStyle(phaseColor(state))
+                        .widgetAccentable()
+                        .accessibilityHidden(true)
+                }
+                if entry.showsTitle {
+                    Text(phaseTitle(state))
+                        .font(.system(size: font, weight: .semibold))
+                        .foregroundStyle(ink.primary)
+                        .lineLimit(lines)
+                        .minimumScaleFactor(0.8)
+                        .truncationMode(.tail)
+                }
             }
-            Text(phaseTitle(state))
-                .font(.system(size: font, weight: .semibold))
-                .foregroundStyle(ink.primary)
-                .lineLimit(lines)
-                .minimumScaleFactor(0.8)
-                .truncationMode(.tail)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder

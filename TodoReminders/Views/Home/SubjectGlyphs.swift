@@ -224,7 +224,7 @@ struct CourseIconTile: View {
         AppSymbol(icon, size: size * 0.44)
             .foregroundStyle(ink)
             .frame(width: size, height: size)
-            .background(RoundedRectangle(cornerRadius: size * 0.3, style: .continuous).pixelFill(color))
+            .background(Circle().fill(color))
             .accessibilityHidden(true)
     }
 }

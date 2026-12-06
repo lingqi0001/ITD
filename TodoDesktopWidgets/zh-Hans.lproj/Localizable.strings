@@ -5,8 +5,12 @@
 "Timer Shortcut" = "计时器快捷方式";
 "Interval Timer" = "间歇计时器";
 "Item" = "内容";
+"Layout" = "布局";
+"Standard" = "标准";
+"Centered" = "居中布局";
 "Show Photo" = "显示图片";
 "Show Upcoming Classes" = "显示后续课程";
+"Show Title" = "显示标题";
 "Show Title Icon" = "显示标题图标";
 "Show Item Icons" = "显示项目图标";
 "Calendar" = "日历";

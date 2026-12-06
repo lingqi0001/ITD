@@ -28,7 +28,9 @@ struct CountdownRootView: View {
     /// Row whose height handle is being dragged (edit mode), and its height when the press began.
     @State private var resizingId: String?
     @State private var resizeStartHeight: CGFloat?
+    @State private var resizeOwnStartHeight: CGFloat?
     @State private var resizeNaturalHeight: CGFloat?
+    @State private var resizeMoved = false
     /// Height of the row being resized, following the finger; saved when the finger lifts.
     @State private var liveHeight: CGFloat?
     @Environment(\.isPixel) private var isPixel
@@ -107,7 +109,11 @@ struct CountdownRootView: View {
                 now = Date()
             }
         }
-        .onChange(of: columns) { _, _ in
+        .onAppear {
+            countdownReorder.isMultiColumn = columns > 1
+        }
+        .onChange(of: columns) { _, newColumns in
+            countdownReorder.isMultiColumn = newColumns > 1
             activeSwipeId = nil
             finishResizing()
         }
@@ -291,8 +297,20 @@ struct CountdownRootView: View {
 
     private static let editSpring = Animation.spring(response: 0.32, dampingFraction: 0.82)
 
+    private func individualHeight(for item: CountdownItem) -> CGFloat {
+        let natural = CountdownItemRow.height(for: item)
+        if resizingId == item.id, let liveHeight {
+            return min(max(liveHeight, natural), CountdownItemRow.maxHeight)
+        }
+        if let stored = store.rowHeight(item.id) {
+            return min(max(stored, natural), CountdownItemRow.maxHeight)
+        }
+        return natural
+    }
+
     private func listSection(_ title: String.LocalizationValue, entries: [GridCell], starts: Set<String>, s: Sections) -> some View {
         let rows = entries.map(\.id)
+        let groups = CountdownGroups.split(entries, id: \.id, starts: starts)
         return VStack(alignment: .leading, spacing: isPixel ? 0 : 8) {
             if isPixel {
                 PixelSectionHeader(String(localized: title))
@@ -302,22 +320,186 @@ struct CountdownRootView: View {
                     .padding(.leading, 4)
             }
             if columns > 1 {
-                // A whole group occupies one column; its rows keep their individual heights.
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: columns),
-                          alignment: .leading, spacing: isPixel ? 12 : 10) {
-                    listGroups(entries, rows: rows, starts: starts, s: s)
-                }
-                .id(columns)
+                multiColumnGroups(groups, rows: rows, s: s)
+                    .id(columns)
             } else {
                 VStack(spacing: isPixel ? 12 : 10) {
-                    listGroups(entries, rows: rows, starts: starts, s: s)
+                    listGroups(groups, rows: rows, s: s)
                 }
             }
         }
     }
 
-    private func listGroups(_ entries: [GridCell], rows: [String], starts: Set<String>, s: Sections) -> some View {
-        let groups = CountdownGroups.split(entries, id: \.id, starts: starts)
+    @ViewBuilder
+    private func multiColumnGroups(_ groups: [[GridCell]], rows: [String], s: Sections) -> some View {
+        let u = PixelMetrics.cell(2, scale: displayScale)
+        let gap: CGFloat = isPixel ? 12 : 10
+        let plan = CountdownMultiColumnLayout.plan(
+            groups: groups,
+            id: \.id,
+            itemHeight: { individualHeight(for: $0.item) },
+            columns: columns,
+            gap: gap,
+            isPixel: isPixel,
+            pixelCell: u
+        )
+        let entryById = Dictionary(groups.flatMap { $0 }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let groupById = Dictionary(groups.compactMap { g in g.first.map { ($0.id, g) } }, uniquingKeysWith: { first, _ in first })
+
+        CountdownSectionGridLayout(columns: columns, gap: gap, totalHeight: plan.totalHeight) {
+            if isPixel {
+                ForEach(plan.groups) { placedGroup in
+                    let groupEntries = groupById[placedGroup.id] ?? []
+                    pixelMultiColumnGroupCard(placedGroup, entries: groupEntries, section: rows, cell: u, s: s)
+                        .layoutValue(key: CountdownSectionSlotKey.self, value: CountdownSectionSlot(
+                            groupCol: placedGroup.col,
+                            groupSpan: placedGroup.span,
+                            colInGroup: 0,
+                            isFullGroup: true,
+                            y: placedGroup.y,
+                            height: placedGroup.height
+                        ))
+                }
+            } else {
+                ForEach(plan.cells) { cell in
+                    if let entry = entryById[cell.id], let group = groupById[cell.groupId] {
+                        let shape = cellShape(cell.corners)
+                        let topHairline = cell.topNeighborId.map { topId in
+                            entry.item.imagePath == nil && entryById[topId]?.item.imagePath == nil
+                        } ?? false
+                        let leadingHairline = cell.leadingNeighborId.map { leftId in
+                            entry.item.imagePath == nil && entryById[leftId]?.item.imagePath == nil
+                        } ?? false
+                        gridCellRow(
+                            entry,
+                            shape: shape,
+                            groupCount: group.count,
+                            section: rows,
+                            syncedHeight: cell.height,
+                            topHairline: topHairline,
+                            leadingHairline: leadingHairline,
+                            hairlineLeadingInset: cell.groupSpan == 1 ? 60 : 0,
+                            s: s
+                        )
+                        .layoutValue(key: CountdownSectionSlotKey.self, value: CountdownSectionSlot(
+                            groupCol: cell.groupCol,
+                            groupSpan: cell.groupSpan,
+                            colInGroup: cell.colInGroup,
+                            isFullGroup: false,
+                            y: cell.y,
+                            height: cell.height
+                        ))
+                    }
+                }
+            }
+        }
+    }
+
+    private func pixelMultiColumnGroupCard(
+        _ placed: CountdownPlacedGroup,
+        entries: [GridCell],
+        section: [String],
+        cell: CGFloat,
+        s: Sections
+    ) -> some View {
+        let rowCount = placed.rowHeights.count
+        return VStack(spacing: 0) {
+            ForEach(0..<rowCount, id: \.self) { r in
+                let rowHeight = placed.rowHeights[r]
+                if r > 0 {
+                    PixelDottedRule().padding(.horizontal, 12)
+                }
+                if placed.span == 1 {
+                    if r < entries.count {
+                        let entry = entries[r]
+                        gridCellRow(
+                            entry,
+                            shape: groupRowShape(index: r, count: entries.count),
+                            groupCount: entries.count,
+                            section: section,
+                            syncedHeight: rowHeight,
+                            topHairline: false,
+                            leadingHairline: false,
+                            hairlineLeadingInset: 0,
+                            s: s
+                        )
+                    }
+                } else {
+                    HStack(alignment: .top, spacing: 0) {
+                        ForEach(0..<placed.span, id: \.self) { c in
+                            if c > 0 {
+                                PixelDottedColumnRule().padding(.vertical, 8)
+                            }
+                            let idx = r * placed.span + c
+                            if idx < entries.count {
+                                let entry = entries[idx]
+                                gridCellRow(
+                                    entry,
+                                    shape: groupRowShape(index: idx, count: entries.count),
+                                    groupCount: entries.count,
+                                    section: section,
+                                    syncedHeight: rowHeight,
+                                    topHairline: false,
+                                    leadingHairline: false,
+                                    hairlineLeadingInset: 0,
+                                    s: s
+                                )
+                                .frame(maxWidth: .infinity)
+                            } else {
+                                Color.clear
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: rowHeight)
+                            }
+                        }
+                    }
+                    .frame(height: rowHeight)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .modifier(CountdownListCard(isPixel: true, cell: cell, cornerRadius: Self.groupCornerRadius))
+    }
+
+    @ViewBuilder
+    private func gridCellRow(
+        _ entry: GridCell,
+        shape: UnevenRoundedRectangle,
+        groupCount: Int,
+        section: [String],
+        syncedHeight: CGFloat,
+        topHairline: Bool,
+        leadingHairline: Bool,
+        hairlineLeadingInset: CGFloat,
+        s: Sections
+    ) -> some View {
+        switch entry {
+        case .own(let item):
+            ownRow(
+                item,
+                shape: shape,
+                groupCount: groupCount,
+                section: section,
+                dragActions: rowDragActions(item, in: s),
+                syncedHeight: syncedHeight,
+                topHairline: topHairline,
+                leadingHairline: leadingHairline,
+                hairlineLeadingInset: hairlineLeadingInset
+            )
+        case .imported(let imp):
+            importedRow(
+                imp,
+                shape: shape,
+                groupCount: groupCount,
+                section: section,
+                syncedHeight: syncedHeight,
+                topHairline: topHairline,
+                leadingHairline: leadingHairline,
+                hairlineLeadingInset: hairlineLeadingInset
+            )
+        }
+    }
+
+    private func listGroups(_ groups: [[GridCell]], rows: [String], s: Sections) -> some View {
         let u = PixelMetrics.cell(2, scale: displayScale)
         return ForEach(groups, id: \.first!.id) { group in
             VStack(spacing: 0) {
@@ -344,6 +526,17 @@ struct CountdownRootView: View {
             .frame(maxWidth: .infinity, alignment: .topLeading)
             .modifier(CountdownListCard(isPixel: isPixel, cell: u, cornerRadius: Self.groupCornerRadius))
         }
+    }
+
+    private func cellShape(_ corners: CountdownCellCorners) -> UnevenRoundedRectangle {
+        let r = isPixel ? 0 : Self.groupCornerRadius
+        return UnevenRoundedRectangle(
+            topLeadingRadius: corners.topLeading ? r : 0,
+            bottomLeadingRadius: corners.bottomLeading ? r : 0,
+            bottomTrailingRadius: corners.bottomTrailing ? r : 0,
+            topTrailingRadius: corners.topTrailing ? r : 0,
+            style: .continuous
+        )
     }
 
     private static let groupCornerRadius: CGFloat = 18
@@ -379,12 +572,14 @@ struct CountdownRootView: View {
         pinned: Bool,
         groupCount: Int,
         section: [String],
+        height: CGFloat?,
+        displayedHeight: CGFloat,
         open: @escaping () -> Void,
         togglePin: @escaping () -> Void,
         menu: AnyView,
         @ViewBuilder background: () -> Background
     ) -> some View {
-        CountdownItemRow(item: item, now: now, height: resizingId == item.id ? liveHeight : store.rowHeight(item.id))
+        CountdownItemRow(item: item, now: now, height: height)
             // Keeps the number clear of the height handle while editing.
             .padding(.trailing, editing ? 30 : 0)
             .opacity(hidden ? 0.5 : 1)
@@ -406,7 +601,7 @@ struct CountdownRootView: View {
             .overlay {
                 if editing {
                     rowEditControls(item, hidden: hidden, pinned: pinned, groupCount: groupCount, section: section,
-                                    togglePin: togglePin, menu: menu)
+                                    displayedHeight: displayedHeight, togglePin: togglePin, menu: menu)
                         .transition(.scale(scale: 0.4).combined(with: .opacity))
                 }
             }
@@ -415,7 +610,7 @@ struct CountdownRootView: View {
     }
 
     private func rowEditControls(_ item: CountdownItem, hidden: Bool, pinned: Bool, groupCount: Int, section: [String],
-                                 togglePin: @escaping () -> Void, menu: AnyView) -> some View {
+                                 displayedHeight: CGFloat, togglePin: @escaping () -> Void, menu: AnyView) -> some View {
         let alone = groupCount == 1
         return ZStack {
             HStack(spacing: 4) {
@@ -452,7 +647,7 @@ struct CountdownRootView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 
-            heightHandle(item)
+            heightHandle(item, displayedHeight: displayedHeight)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
         }
         .padding(4)
@@ -473,7 +668,7 @@ struct CountdownRootView: View {
 
     /// Hold the corner and slide up / down: the row's height follows the finger smoothly (no steps), from
     /// its natural height up to `CountdownItemRow.maxHeight`. Only the height changes.
-    private func heightHandle(_ item: CountdownItem) -> some View {
+    private func heightHandle(_ item: CountdownItem, displayedHeight: CGFloat) -> some View {
         HomeResizeCornerGlyph()
             .stroke(.primary, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
             .frame(width: 10, height: 10)
@@ -486,14 +681,18 @@ struct CountdownRootView: View {
                     .onChanged { value in
                         let natural = CountdownItemRow.height(for: item)
                         if resizingId != item.id {
-                            let start = store.rowHeight(item.id) ?? natural
-                            resizeStartHeight = start
+                            resizeStartHeight = displayedHeight
+                            resizeOwnStartHeight = store.rowHeight(item.id) ?? natural
                             resizeNaturalHeight = natural
-                            liveHeight = start
+                            liveHeight = displayedHeight
+                            resizeMoved = false
                             resizingId = item.id
                             HomeHaptics.tick()
                         }
                         guard let start = resizeStartHeight else { return }
+                        if abs(value.translation.height) > 2 {
+                            resizeMoved = true
+                        }
                         let next = min(max(start + value.translation.height, natural), CountdownItemRow.maxHeight)
                         if let old = liveHeight, (old > natural) != (next > natural) || (old < CountdownItemRow.maxHeight) != (next < CountdownItemRow.maxHeight) {
                             HomeHaptics.tick()
@@ -506,20 +705,31 @@ struct CountdownRootView: View {
     }
 
     private func finishResizing() {
-        if let id = resizingId, let height = liveHeight, let natural = resizeNaturalHeight {
-            store.setRowHeight(id, height <= natural + 1 ? nil : height)
+        if let id = resizingId, let height = liveHeight, let natural = resizeNaturalHeight, resizeMoved {
+            let ownStart = resizeOwnStartHeight ?? natural
+            let dispStart = resizeStartHeight ?? natural
+            if ownStart >= dispStart - 1 || height > dispStart + 1 {
+                store.setRowHeight(id, height <= natural + 1 ? nil : height)
+            }
         }
         resizingId = nil
         resizeStartHeight = nil
+        resizeOwnStartHeight = nil
         resizeNaturalHeight = nil
+        resizeMoved = false
         liveHeight = nil
     }
 
     private func ownRow(_ item: CountdownItem, shape: UnevenRoundedRectangle, groupCount: Int, section: [String],
-                        dragActions: ListRowDragActions?) -> some View {
+                        dragActions: ListRowDragActions?, syncedHeight: CGFloat? = nil,
+                        topHairline: Bool = false, leadingHairline: Bool = false,
+                        hairlineLeadingInset: CGFloat = 0) -> some View {
         let ended = item.isEnded(now: now)
         let hidden = store.isHidden(item.id)
         let menu = AnyView(ownMenu(item, hidden: hidden))
+        let ownHeight = resizingId == item.id ? liveHeight : store.rowHeight(item.id)
+        let effectiveHeight = syncedHeight ?? ownHeight
+        let displayedHeight = effectiveHeight ?? CountdownItemRow.height(for: item)
         return ScrollSwipeRow(
             rowId: item.id,
             activeId: $activeSwipeId,
@@ -558,6 +768,7 @@ struct CountdownRootView: View {
             // The drag anchor sits on the row content inside the swipe row, and the row is not a Button
             // (a Button kept the long press, so the row never lifted).
             rowContent(item, hidden: hidden, pinned: item.pinned, groupCount: groupCount, section: section,
+                       height: effectiveHeight, displayedHeight: displayedHeight,
                        open: { navigate(.own(item.id)) },
                        togglePin: { store.togglePin(id: item.id) },
                        menu: menu) {
@@ -569,6 +780,24 @@ struct CountdownRootView: View {
             }
             .listRowDrag(countdownReorder, id: item.id, actions: dragActions)
         }
+        .overlay(alignment: .top) {
+            if topHairline {
+                Color(uiColor: .separator)
+                    .opacity(0.55)
+                    .frame(height: 0.5)
+                    .padding(.leading, hairlineLeadingInset)
+                    .allowsHitTesting(false)
+            }
+        }
+        .overlay(alignment: .leading) {
+            if leadingHairline {
+                Color(uiColor: .separator)
+                    .opacity(0.55)
+                    .frame(width: 0.5)
+                    .allowsHitTesting(false)
+            }
+        }
+        .pixelAwareClip(shape)
         .zoomSource(id: CountdownRoute.own(item.id), in: zoom, shape: shape)
         .opacity(countdownReorder.source == item.id ? 0 : 1)
         .contentShape(.contextMenuPreview, shape)
@@ -578,10 +807,15 @@ struct CountdownRootView: View {
     }
 
     private func importedRow(_ imp: CountdownImportedItem, shape: UnevenRoundedRectangle, groupCount: Int,
-                             section: [String]) -> some View {
+                             section: [String], syncedHeight: CGFloat? = nil,
+                             topHairline: Bool = false, leadingHairline: Bool = false,
+                             hairlineLeadingInset: CGFloat = 0) -> some View {
         let item = imp.item
         let hidden = store.isHidden(item.id)
         let menu = AnyView(importedMenu(imp, hidden: hidden))
+        let ownHeight = resizingId == item.id ? liveHeight : store.rowHeight(item.id)
+        let effectiveHeight = syncedHeight ?? ownHeight
+        let displayedHeight = effectiveHeight ?? CountdownItemRow.height(for: item)
         return ScrollSwipeRow(
             rowId: item.id,
             activeId: $activeSwipeId,
@@ -604,6 +838,7 @@ struct CountdownRootView: View {
             ]
         ) {
             rowContent(item, hidden: hidden, pinned: item.pinned, groupCount: groupCount, section: section,
+                       height: effectiveHeight, displayedHeight: displayedHeight,
                        open: { navigate(.imported(item.id)) },
                        togglePin: { store.toggleImportedPin(id: item.id) },
                        menu: menu) {
@@ -614,6 +849,24 @@ struct CountdownRootView: View {
                 }
             }
         }
+        .overlay(alignment: .top) {
+            if topHairline {
+                Color(uiColor: .separator)
+                    .opacity(0.55)
+                    .frame(height: 0.5)
+                    .padding(.leading, hairlineLeadingInset)
+                    .allowsHitTesting(false)
+            }
+        }
+        .overlay(alignment: .leading) {
+            if leadingHairline {
+                Color(uiColor: .separator)
+                    .opacity(0.55)
+                    .frame(width: 0.5)
+                    .allowsHitTesting(false)
+            }
+        }
+        .pixelAwareClip(shape)
         .zoomSource(id: CountdownRoute.imported(item.id), in: zoom, shape: shape)
         .contentShape(.contextMenuPreview, shape)
         .appContextMenu(isEnabled: editing && resizingId == nil) { menu }
@@ -802,6 +1055,61 @@ private struct CountdownListCard: ViewModifier {
             content
                 .background(CountdownPalette.rowBackground)
                 .pixelAwareClip(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        }
+    }
+}
+
+private struct CountdownSectionSlot: Equatable {
+    let groupCol: Int
+    let groupSpan: Int
+    let colInGroup: Int
+    let isFullGroup: Bool
+    let y: CGFloat
+    let height: CGFloat
+
+    static let zero = CountdownSectionSlot(
+        groupCol: 0, groupSpan: 1, colInGroup: 0, isFullGroup: false, y: 0, height: 0
+    )
+}
+
+private struct CountdownSectionSlotKey: LayoutValueKey {
+    static let defaultValue = CountdownSectionSlot.zero
+}
+
+private struct CountdownSectionGridLayout: Layout {
+    let columns: Int
+    let gap: CGFloat
+    let totalHeight: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: proposal.width ?? 0, height: totalHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard columns > 0 else { return }
+        let colWidth = max(0, (bounds.width - gap * CGFloat(max(0, columns - 1))) / CGFloat(columns))
+        for subview in subviews {
+            let slot = subview[CountdownSectionSlotKey.self]
+            let span = max(1, min(slot.groupSpan, columns))
+            let groupLeft = bounds.minX + CGFloat(slot.groupCol) * (colWidth + gap)
+            let groupWidth = colWidth * CGFloat(span) + gap * CGFloat(max(0, span - 1))
+            let x: CGFloat
+            let width: CGFloat
+            if slot.isFullGroup || span == 1 {
+                x = groupLeft
+                width = groupWidth
+            } else {
+                let cellWidth = groupWidth / CGFloat(span)
+                let x0 = groupLeft + CGFloat(slot.colInGroup) * cellWidth
+                let x1 = groupLeft + CGFloat(slot.colInGroup + 1) * cellWidth
+                x = x0
+                width = max(0, x1 - x0)
+            }
+            subview.place(
+                at: CGPoint(x: x, y: bounds.minY + slot.y),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: width, height: slot.height)
+            )
         }
     }
 }

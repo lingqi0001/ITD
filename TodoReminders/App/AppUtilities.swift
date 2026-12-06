@@ -193,14 +193,6 @@ struct AppSettingsSheet: View {
                         }
                     }
                 }.pixelFormSection()
-                Section {
-                    NavigationLink("Add Widget Log") { DiagLogView() }
-                    NavigationLink("Service Availability") { CloudServiceRegionDiagnosticsView() }
-                } header: {
-                    Text("Diagnostics")
-                } footer: {
-                    Text("Records what the app does while the add-widget sheet opens, even if the app freezes or quits.")
-                }.pixelFormSection()
                 Section("Application") {
                     LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—")
                     LabeledContent("Build", value: Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "—")
@@ -223,6 +215,14 @@ struct AppSettingsSheet: View {
                 }.pixelFormSection()
                 Section("Legal") {
                     NavigationLink("Open Source Licenses") { OpenSourceLicensesView() }
+                }.pixelFormSection()
+                Section {
+                    NavigationLink("Add Widget Log") { DiagLogView() }
+                    NavigationLink("Service Availability") { CloudServiceRegionDiagnosticsView() }
+                } header: {
+                    Text("Diagnostics")
+                } footer: {
+                    Text("Records what the app does while the add-widget sheet opens, even if the app freezes or quits.")
                 }.pixelFormSection()
             }
             .navigationTitle("Settings")

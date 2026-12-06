@@ -113,10 +113,12 @@ enum HomeWidgetBridge {
     }
 }
 
-/// The detail page a widget zooms into (HomeView pushes these; zoom source id = the route).
-enum HomeWidgetRoute: Hashable {
+/// The detail page a widget zooms into, pushed from HomeView or presented over the tablet sidebar.
+enum HomeWidgetRoute: Hashable, Identifiable {
     case countdown(CountdownRoute)
     case interval(String)
+
+    var id: String { widgetId }
 
     static func of(_ id: String) -> HomeWidgetRoute? {
         guard let arg = homeWidgetArg(id) else { return nil }

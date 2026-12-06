@@ -76,14 +76,18 @@ struct HomeView: View {
     var sidebarOpen: ((HomeRoute) -> Void)? = nil
     /// False when an enclosing NavigationSplitView column already supplies the navigation bar.
     var ownsNavigationStack = true
+    /// Shared with the window-level presenter; timer shortcut previews keep their local namespace.
+    private let sidebarWidgetZoom: Namespace.ID?
     private var inSidebar: Bool { sidebarOpen != nil }
 
     init(
         sidebarOpen: ((HomeRoute) -> Void)? = nil,
-        ownsNavigationStack: Bool = true
+        ownsNavigationStack: Bool = true,
+        sidebarWidgetZoom: Namespace.ID? = nil
     ) {
         self.sidebarOpen = sidebarOpen
         self.ownsNavigationStack = ownsNavigationStack
+        self.sidebarWidgetZoom = sidebarWidgetZoom
     }
 
     private enum HomeSheet: Identifiable {
@@ -321,12 +325,6 @@ struct HomeView: View {
         .onReceive(NotificationCenter.default.publisher(for: .openHomeRoute)) { note in
             if let route = note.object as? HomeRoute { path = [route] }
         }
-        .onChange(of: path.isEmpty) { _, empty in
-            // Back from a widget detail that hid the iPad sidebar (AppSidebar.open): bring the sidebar back.
-            guard empty, let chrome, chrome.sidebarHiddenForWidget else { return }
-            chrome.sidebarHiddenForWidget = false
-            withAnimation(.snappy) { chrome.sidebarExpanded = true }
-        }
         .chromeDepth(.reminders, path.count)
         .chromeSuppressed(.reminders, "home-search", searchPresented || isSearching)
         .chromeSuppressed(.reminders, "edit-lists", isEditingLists)
@@ -507,7 +505,7 @@ struct HomeView: View {
             .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
             .modifier(HomeCardAnimatedFrame(width: frame.width, height: frame.height))
             .clipShape(shape)
-            .modifier(HomeWidgetZoomSource(key: homeWidgetZoomKey(id), namespace: widgetZoom, cornerRadius: isPixel ? 0 : 16))
+            .modifier(HomeWidgetZoomSource(key: homeWidgetZoomKey(id), namespace: widgetZoomNamespace(for: id), cornerRadius: isPixel ? 0 : 16))
             .contentShape(shape)
             .overlay {
                 HomeCardTouchSurface(
@@ -769,6 +767,11 @@ struct HomeView: View {
     }
 
     // MARK: Widgets
+
+    private func widgetZoomNamespace(for id: String) -> Namespace.ID {
+        if HomeWidgetRoute.of(id) != nil, let sidebarWidgetZoom { return sidebarWidgetZoom }
+        return widgetZoom
+    }
 
     private var addWidgetButton: some View {
         Button {

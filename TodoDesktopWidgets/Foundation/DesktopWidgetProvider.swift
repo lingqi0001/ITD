@@ -7,8 +7,10 @@ protocol DesktopSelectionIntent: WidgetConfigurationIntent {
     var selectedCardID: String? { get }
     var showsCover: Bool { get }
     var showsUpcoming: Bool { get }
+    var showsTitle: Bool { get }
     var showsTitleIcon: Bool { get }
     var showsItemIcons: Bool { get }
+    var usesCenteredLayout: Bool { get }
 }
 
 extension DesktopSelectionIntent {
@@ -16,10 +18,14 @@ extension DesktopSelectionIntent {
     var showsCover: Bool { true }
     /// Only the course widget lets its small size opt into a list of later classes.
     var showsUpcoming: Bool { false }
+    /// The top-left title; widgets that draw one expose a switch for it.
+    var showsTitle: Bool { true }
     /// The icon beside the top-left title; widgets that draw one expose a switch for it.
-    var showsTitleIcon: Bool { true }
+    var showsTitleIcon: Bool { false }
     /// Per-row icons in list widgets (countdown list); separate from the title icon.
     var showsItemIcons: Bool { true }
+    /// Only the countdown widget lets the user switch between standard and centered layouts.
+    var usesCenteredLayout: Bool { false }
 }
 
 enum DesktopEntryStatus: Equatable { case ready, selectItem, deleted, openApp, expired, unavailable }
@@ -32,8 +38,10 @@ struct DesktopWidgetEntry: TimelineEntry {
     var route: DesktopWidgetRoute
     var showsCover = true
     var showsUpcoming = false
-    var showsTitleIcon = true
+    var showsTitle = true
+    var showsTitleIcon = false
     var showsItemIcons = true
+    var usesCenteredLayout = false
     var state: DesktopWidgetState? { card?.state(at: date) }
 }
 
@@ -71,8 +79,10 @@ struct DesktopWidgetProvider<Intent: DesktopSelectionIntent>: AppIntentTimelineP
                                         route: DesktopWidgetRoute(kind: kind, cardID: selected))
         result.showsCover = configuration.showsCover
         result.showsUpcoming = configuration.showsUpcoming
+        result.showsTitle = configuration.showsTitle
         result.showsTitleIcon = configuration.showsTitleIcon
         result.showsItemIcons = configuration.showsItemIcons
+        result.usesCenteredLayout = configuration.usesCenteredLayout
         let storage = DesktopWidgetStorage.shared
         switch storage.loadIndex() {
         case .ready(let index):

@@ -1445,7 +1445,9 @@
 "Could not connect to the server. Check your connection and try again." = "无法连接服务器，请检查网络后重试。";
 "At least 8 characters" = "密码至少 8 位";
 "Custom Server" = "自定义服务器";
-"Use Default Server" = "使用默认服务器";
+"Restore Default Server" = "恢复默认服务器";
+"Default server: %@" = "默认服务器：%@";
+"Using custom server: %@" = "正在使用自定义服务器：%@";
 "Enter the HTTPS address of your PocketBase server." = "请输入 PocketBase 服务器的 HTTPS 地址。";
 
 /* Account deletion */
@@ -1468,3 +1470,13 @@
 "Decrease" = "减少";
 
 "Increase" = "增加";
+
+"Add Term" = "添加学期";
+
+"Generate periods" = "自动生成节次";
+
+"Delete all courses used for preview" = "删除用于预览的全部课程";
+
+"Delete preview courses?" = "删除预览课程？";
+
+"Only the courses used for preview and their class times will be removed. Your own courses, terms, periods, and linked tasks stay." = "仅移除用于预览的课程和上课时段。你添加的课程、学期、节次设置及关联任务会保留。";

@@ -92,8 +92,6 @@ final class AppChrome: ObservableObject {
     @Published var sidebarExpanded: Bool = UserDefaults.standard.bool(forKey: "app.sidebarExpanded") {
         didSet { UserDefaults.standard.set(sidebarExpanded, forKey: "app.sidebarExpanded") }
     }
-    /// Set when opening a home widget's detail (countdown / activity) hid the sidebar; going back restores it.
-    var sidebarHiddenForWidget = false
     @Published private(set) var depth: [AppTab: Int] = [:]
     @Published private(set) var actions: [AppTab: [AddAction]] = [:]
     @Published private(set) var suppressed: [AppTab: Set<String>] = [:]
@@ -640,24 +638,21 @@ extension View {
 /// My Lists, tags). Picking a list opens it on the Reminders tab; the tab bar stays the system one.
 struct AppSidebar: View {
     @EnvironmentObject private var chrome: AppChrome
+    let widgetZoom: Namespace.ID
+    let openWidget: (HomeWidgetRoute) -> Void
 
     var body: some View {
         let _ = DiagLog.shared.count("AppSidebar.body")
-        HomeView(sidebarOpen: open)
+        HomeView(sidebarOpen: open, sidebarWidgetZoom: widgetZoom)
     }
 
     private func open(_ route: HomeRoute) {
-        if chrome.tab != .reminders { chrome.select(.reminders) }
-        // A countdown / activity opening from its card takes the content column; hide the sidebar so it
-        // gets the full width (Android opens these full screen). Every tap, not only the first.
-        if case .widget = route {
-            if chrome.sidebarExpanded {
-                chrome.sidebarHiddenForWidget = true
-                withAnimation(.snappy) { chrome.sidebarExpanded = false }
-            }
-        } else {
-            chrome.sidebarHiddenForWidget = false
+        // Present over the whole window without resizing or removing the zoom source's sidebar.
+        if case .widget(let widgetRoute) = route {
+            openWidget(widgetRoute)
+            return
         }
+        if chrome.tab != .reminders { chrome.select(.reminders) }
         // Let the Reminders tab come on screen before it receives the route.
         DispatchQueue.main.async { NotificationCenter.default.post(name: .openHomeRoute, object: route) }
     }

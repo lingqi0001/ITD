@@ -2,15 +2,29 @@ import AppIntents
 import SwiftUI
 import WidgetKit
 
+enum CountdownDesktopLayout: String, AppEnum {
+    case standard, centered
+
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Layout"
+    static var caseDisplayRepresentations: [CountdownDesktopLayout: DisplayRepresentation] = [
+        .standard: "Standard",
+        .centered: "Centered"
+    ]
+}
+
 struct CountdownDesktopIntent: DesktopSelectionIntent {
     static var title: LocalizedStringResource = "Countdown"
     static var desktopKind: DesktopWidgetKind { .countdown }
     @Parameter(title: "Item") var item: CountdownDesktopEntity?
+    @Parameter(title: "Layout", default: .standard) var layout: CountdownDesktopLayout
     @Parameter(title: "Show Photo", default: true) var showPhoto: Bool
-    @Parameter(title: "Show Title Icon", default: true) var showTitleIcon: Bool
+    @Parameter(title: "Show Title", default: true) var showTitle: Bool
+    @Parameter(title: "Show Title Icon", default: false) var showTitleIcon: Bool
     var selectedCardID: String? { item?.id }
     var showsCover: Bool { showPhoto }
+    var showsTitle: Bool { showTitle }
     var showsTitleIcon: Bool { showTitleIcon }
+    var usesCenteredLayout: Bool { layout == .centered }
 }
 
 struct CountdownDesktopWidget: Widget {
@@ -35,16 +49,20 @@ struct CountdownDesktopContent: View {
         if let state = entry.state {
             GeometryReader { geometry in
                 Group {
-                    switch family {
-                    case .systemMedium:
-                        medium(state, width: geometry.size.width)
-                    case .systemLarge:
-                        large(state, height: geometry.size.height)
-                    default:
-                        small(state)
+                    if entry.usesCenteredLayout {
+                        centered(state, height: geometry.size.height)
+                    } else {
+                        switch family {
+                        case .systemMedium:
+                            medium(state, width: geometry.size.width)
+                        case .systemLarge:
+                            large(state, height: geometry.size.height)
+                        default:
+                            small(state)
+                        }
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: entry.usesCenteredLayout ? .top : .topLeading)
             }
             .accessibilityElement(children: .combine)
         } else {
@@ -63,38 +81,35 @@ struct CountdownDesktopContent: View {
 
     private func small(_ state: DesktopWidgetState) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .top, spacing: 7) {
-                badge(size: 24, icon: 12)
-                titleView(state, font: 14, lines: 2)
+            VStack(alignment: .leading, spacing: 3) {
+                header(state, badgeSize: 24, iconSize: 12, font: 14, spacing: 7)
+                dateView(state, font: 11)
             }
             Spacer(minLength: 2)
             CountdownDesktopValue(value: state.value, unit: state.unit, size: 44, unitSize: 12)
-            dateView(state, font: 11)
         }
     }
 
     private func medium(_ state: DesktopWidgetState, width: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(alignment: .center, spacing: 14) {
-                VStack(alignment: .leading, spacing: 7) {
-                    HStack(alignment: .top, spacing: 8) {
-                        badge(size: 26, icon: 13)
-                        titleView(state, font: 16, lines: 2)
-                    }
-                    if !state.subtitle.isEmpty {
-                        Text(state.subtitle)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(ink.secondary)
-                            .lineLimit(2)
-                    }
-                    Spacer(minLength: 0)
+        HStack(alignment: .bottom, spacing: 14) {
+            VStack(alignment: .leading, spacing: 7) {
+                VStack(alignment: .leading, spacing: 4) {
+                    header(state, badgeSize: 26, iconSize: 13, font: 16, spacing: 8)
                     dateView(state, font: 12)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-
-                CountdownDesktopValue(value: state.value, unit: state.unit, size: 54, unitSize: 14)
-                    .frame(width: max(width * 0.42, 90), alignment: .leading)
+                if !state.subtitle.isEmpty {
+                    Text(state.subtitle)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(ink.secondary)
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 0)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+
+            CountdownDesktopValue(value: state.value, unit: state.unit, size: 54, unitSize: 14,
+                                  alignment: .trailing)
+                .frame(width: max(width * 0.42, 90), alignment: .bottomTrailing)
         }
     }
 
@@ -104,9 +119,10 @@ struct CountdownDesktopContent: View {
         let spacing: CGFloat = compact ? 6 : (spacious ? 10 : 8)
         let numberSize: CGFloat = compact ? 56 : (spacious ? 76 : 64)
         return VStack(alignment: .leading, spacing: spacing) {
-            HStack(alignment: .top, spacing: 10) {
-                badge(size: compact ? 26 : 32, icon: compact ? 13 : 16)
-                titleView(state, font: compact ? 16 : (spacious ? 20 : 18), lines: 2)
+            VStack(alignment: .leading, spacing: compact ? 3 : 4) {
+                header(state, badgeSize: compact ? 26 : 32, iconSize: compact ? 13 : 16,
+                       font: compact ? 16 : (spacious ? 20 : 18), spacing: 10)
+                dateView(state, font: compact ? 12 : (spacious ? 14 : 13), lines: spacious ? 2 : 1)
             }
             if !state.subtitle.isEmpty && height >= 230 {
                 Text(state.subtitle)
@@ -117,7 +133,52 @@ struct CountdownDesktopContent: View {
             Spacer(minLength: compact ? 2 : (spacious ? 6 : 4))
             CountdownDesktopValue(value: state.value, unit: state.unit, size: numberSize,
                                   unitSize: compact ? 14 : (spacious ? 18 : 16))
-            dateView(state, font: compact ? 12 : (spacious ? 14 : 13), lines: spacious ? 2 : 1)
+        }
+    }
+
+    private func centered(_ state: DesktopWidgetState, height: CGFloat) -> some View {
+        let isMedium = family == .systemMedium
+        let isLarge = family == .systemLarge
+        let compact = isLarge && height < 280
+        let spacious = isLarge && height >= 340
+        let badgeSize: CGFloat = isLarge ? (compact ? 26 : 32) : (isMedium ? 26 : 24)
+        let iconSize: CGFloat = isLarge ? (compact ? 13 : 16) : (isMedium ? 13 : 12)
+        let titleFont: CGFloat = isLarge ? (compact ? 16 : (spacious ? 20 : 18)) : (isMedium ? 16 : 14)
+        let titleSpacing: CGFloat = isLarge ? 10 : (isMedium ? 8 : 7)
+        let dateFont: CGFloat = isLarge ? (compact ? 12 : (spacious ? 14 : 13)) : (isMedium ? 12 : 11)
+        let numberSize: CGFloat = isLarge ? (compact ? 56 : (spacious ? 76 : 64)) : (isMedium ? 54 : 44)
+        let unitSize: CGFloat = isLarge ? (compact ? 14 : (spacious ? 18 : 16)) : (isMedium ? 14 : 12)
+
+        return VStack(alignment: .center, spacing: isLarge ? (compact ? 6 : 8) : 6) {
+            VStack(alignment: .center, spacing: 3) {
+                header(state, badgeSize: badgeSize, iconSize: iconSize, font: titleFont,
+                       spacing: titleSpacing, centered: true)
+                dateView(state, font: dateFont, lines: spacious ? 2 : 1, centered: true)
+                if !state.subtitle.isEmpty && (!isLarge || height >= 230) && family != .systemSmall {
+                    Text(state.subtitle)
+                        .font(.system(size: dateFont, weight: .medium))
+                        .foregroundStyle(ink.secondary)
+                        .lineLimit(spacious ? 2 : 1)
+                        .multilineTextAlignment(.center)
+                }
+            }
+            Spacer(minLength: 2)
+            CountdownDesktopValue(value: state.value, unit: state.unit, size: numberSize,
+                                  unitSize: unitSize, alignment: .center, boldUnit: true)
+            Spacer(minLength: 2)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder
+    private func header(_ state: DesktopWidgetState, badgeSize: CGFloat, iconSize: CGFloat,
+                        font: CGFloat, spacing: CGFloat, centered: Bool = false) -> some View {
+        if entry.showsTitleIcon || entry.showsTitle {
+            HStack(alignment: centered ? .center : .top, spacing: spacing) {
+                badge(size: badgeSize, icon: iconSize)
+                titleView(state, font: font, lines: 2, centered: centered)
+            }
+            .frame(maxWidth: .infinity, alignment: centered ? .center : .leading)
         }
     }
 
@@ -133,17 +194,21 @@ struct CountdownDesktopContent: View {
         }
     }
 
-    private func titleView(_ state: DesktopWidgetState, font: CGFloat, lines: Int) -> some View {
-        Text(title(state))
-            .font(.system(size: font, weight: .semibold))
-            .foregroundStyle(ink.primary)
-            .lineLimit(lines)
-            .truncationMode(.tail)
-            .frame(maxWidth: .infinity, alignment: .leading)
+    @ViewBuilder
+    private func titleView(_ state: DesktopWidgetState, font: CGFloat, lines: Int, centered: Bool = false) -> some View {
+        if entry.showsTitle {
+            Text(title(state))
+                .font(.system(size: font, weight: .semibold))
+                .foregroundStyle(ink.primary)
+                .lineLimit(lines)
+                .truncationMode(.tail)
+                .multilineTextAlignment(centered ? .center : .leading)
+                .frame(maxWidth: centered ? nil : .infinity, alignment: centered ? .center : .leading)
+        }
     }
 
     @ViewBuilder
-    private func dateView(_ state: DesktopWidgetState, font: CGFloat, lines: Int = 1) -> some View {
+    private func dateView(_ state: DesktopWidgetState, font: CGFloat, lines: Int = 1, centered: Bool = false) -> some View {
         let text = state.dateText ?? ""
         if !text.isEmpty || state.isRepeating == true {
             HStack(spacing: 5) {
@@ -158,6 +223,7 @@ struct CountdownDesktopContent: View {
             }
             .font(.system(size: font, weight: .medium))
             .foregroundStyle(ink.secondary)
+            .multilineTextAlignment(centered ? .center : .leading)
         }
     }
 }
@@ -168,6 +234,8 @@ private struct CountdownDesktopValue: View {
     let unit: String
     let size: CGFloat
     let unitSize: CGFloat
+    var alignment: HorizontalAlignment = .leading
+    var boldUnit: Bool = false
     @Environment(\.desktopWidgetInk) private var ink
 
     private var numberSize: CGFloat {
@@ -192,7 +260,7 @@ private struct CountdownDesktopValue: View {
                         .fixedSize(horizontal: true, vertical: false)
                 }
             }
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: alignment, spacing: 2) {
                 number
                     .minimumScaleFactor(0.55)
                 if !unit.isEmpty {
@@ -202,7 +270,7 @@ private struct CountdownDesktopValue: View {
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment, vertical: .center))
         .accessibilityElement(children: .combine)
     }
 
@@ -218,7 +286,7 @@ private struct CountdownDesktopValue: View {
 
     private var unitText: some View {
         Text(unit)
-            .font(.system(size: unitSize, weight: .semibold))
+            .font(.system(size: unitSize, weight: boldUnit ? .bold : .semibold))
             .foregroundStyle(ink.secondary)
     }
 }

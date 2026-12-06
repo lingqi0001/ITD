@@ -5,9 +5,11 @@ import WidgetKit
 struct CountdownListDesktopIntent: DesktopSelectionIntent {
     static var title: LocalizedStringResource = "Countdowns"
     static var desktopKind: DesktopWidgetKind { .countdownList }
-    @Parameter(title: "Show Title Icon", default: true) var showTitleIcon: Bool
+    @Parameter(title: "Show Title", default: true) var showTitle: Bool
+    @Parameter(title: "Show Title Icon", default: false) var showTitleIcon: Bool
     @Parameter(title: "Show Item Icons", default: true) var showItemIcons: Bool
     var selectedCardID: String? { nil }
+    var showsTitle: Bool { showTitle }
     var showsTitleIcon: Bool { showTitleIcon }
     var showsItemIcons: Bool { showItemIcons }
 }
@@ -37,13 +39,16 @@ struct CountdownListDesktopContent: View {
                                                       scale: min(max(textScale, 1), 1.55))
             let rows = entry.state?.rows ?? []
             let count = max(Int(entry.state?.value ?? "") ?? rows.count, rows.count)
-            let shown = Array(rows.prefix(metrics.visibleRowCount(available: rows.count, total: count)))
+            let showsHeader = entry.showsTitleIcon || entry.showsTitle
+            let shown = Array(rows.prefix(metrics.visibleRowCount(available: rows.count, total: count, showsHeader: showsHeader)))
             let remaining = max(count - shown.count, 0)
 
             VStack(alignment: .leading, spacing: 0) {
-                header(metrics: metrics, count: count)
-                    .frame(height: metrics.headerHeight)
-                Spacer().frame(height: metrics.headerGap)
+                if showsHeader {
+                    header(metrics: metrics, count: count)
+                        .frame(height: metrics.headerHeight)
+                    Spacer().frame(height: metrics.headerGap)
+                }
 
                 if rows.isEmpty {
                     emptyState(metrics: metrics)
@@ -80,12 +85,16 @@ struct CountdownListDesktopContent: View {
                     .font(.system(size: metrics.headerFontSize, weight: .semibold))
                     .accessibilityHidden(true)
             }
-            Text(entry.card?.title ?? entry.kind.displayTitle)
-                .font(.system(size: metrics.headerFontSize, weight: .semibold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .layoutPriority(1)
+            if entry.showsTitle {
+                Text(entry.card?.title ?? entry.kind.displayTitle)
+                    .font(.system(size: metrics.headerFontSize, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .layoutPriority(1)
+            } else {
+                Spacer(minLength: 0)
+            }
             if count > 0 {
                 Text(entry.state?.value ?? String(count))
                     .font(.system(size: metrics.footerFontSize, weight: .medium))
@@ -213,9 +222,10 @@ private struct CountdownListDesktopMetrics {
     var valueWidth: CGFloat { (isSmall ? 54 : (showsDate ? 94 : 78)) * min(scale, 1.2) }
     var unitWidth: CGFloat { (isSmall ? 18 : (showsDate ? 40 : 30)) * min(scale, 1.2) }
 
-    func visibleRowCount(available: Int, total: Int) -> Int {
+    func visibleRowCount(available: Int, total: Int, showsHeader: Bool) -> Int {
         guard available > 0 else { return 0 }
-        let contentHeight = max(height - headerHeight - headerGap, 0)
+        let headerSpace = showsHeader ? headerHeight + headerGap : 0
+        let contentHeight = max(height - headerSpace, 0)
         let initial = min(available, layout.rowLimit, max(Int(contentHeight / rowHeight), 1))
         let reserved = total > initial ? footerHeight + footerGap : 0
         return min(available, layout.rowLimit, max(Int(max(contentHeight - reserved, 0) / rowHeight), 1))

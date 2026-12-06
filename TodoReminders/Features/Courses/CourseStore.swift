@@ -139,6 +139,14 @@ final class CourseStore: ObservableObject {
         update { $0.courses.removeAll() }
     }
 
+    /// Removes seeded examples without touching courses added by the user.
+    func deletePreviewCourses(calendars: CalendarStore) {
+        for event in calendars.events where event.courseSlot?.courseId.hasPrefix("demo-course-") == true {
+            calendars.deleteEvent(id: event.id)
+        }
+        update { $0.courses.removeAll { $0.id.hasPrefix("demo-course-") } }
+    }
+
     func setCourse(_ course: Course) {
         update { b in
             if let i = b.courses.firstIndex(where: { $0.id == course.id }) {

@@ -6,8 +6,10 @@ struct TimerShortcutDesktopIntent: DesktopSelectionIntent {
     static var title: LocalizedStringResource = "Timer Shortcut"
     static var desktopKind: DesktopWidgetKind { .timerShortcut }
     @Parameter(title: "Item") var item: TimerShortcutDesktopEntity?
-    @Parameter(title: "Show Title Icon", default: true) var showTitleIcon: Bool
+    @Parameter(title: "Show Title", default: true) var showTitle: Bool
+    @Parameter(title: "Show Title Icon", default: false) var showTitleIcon: Bool
     var selectedCardID: String? { item?.id }
+    var showsTitle: Bool { showTitle }
     var showsTitleIcon: Bool { showTitleIcon }
 }
 
@@ -62,10 +64,7 @@ struct TimerShortcutDesktopContent: View {
 
     private func small(_ state: DesktopWidgetState, _ timer: TimerShortcutDesktopModel) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            HStack(alignment: .top, spacing: 7) {
-                badge(size: 24, icon: 12)
-                titleView(state, font: 14, lines: 2)
-            }
+            header(state, badgeSize: 24, iconSize: 12, font: 14, spacing: 7)
             Spacer(minLength: 2)
             statusView(timer, font: 11)
             TimerShortcutDesktopClock(timer: timer, size: 38)
@@ -77,10 +76,7 @@ struct TimerShortcutDesktopContent: View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(alignment: .center, spacing: 14) {
                 VStack(alignment: .leading, spacing: 7) {
-                    HStack(alignment: .top, spacing: 8) {
-                        badge(size: 26, icon: 13)
-                        titleView(state, font: 16, lines: 2)
-                    }
+                    header(state, badgeSize: 26, iconSize: 13, font: 16, spacing: 8)
                     Spacer(minLength: 0)
                     statusView(timer, font: 12)
                 }
@@ -99,16 +95,25 @@ struct TimerShortcutDesktopContent: View {
         let spacing: CGFloat = compact ? 6 : (spacious ? 10 : 8)
         let numberSize: CGFloat = compact ? 60 : (spacious ? 84 : 72)
         return VStack(alignment: .leading, spacing: spacing) {
-            HStack(alignment: .top, spacing: 10) {
-                badge(size: compact ? 26 : 32, icon: compact ? 13 : 16)
-                titleView(state, font: compact ? 16 : (spacious ? 20 : 18), lines: 2)
-            }
+            header(state, badgeSize: compact ? 26 : 32, iconSize: compact ? 13 : 16,
+                   font: compact ? 16 : (spacious ? 20 : 18), spacing: 10)
             Spacer(minLength: compact ? 2 : (spacious ? 6 : 4))
             statusView(timer, font: compact ? 12 : (spacious ? 14 : 13))
             TimerShortcutDesktopClock(timer: timer, size: numberSize)
             TimerShortcutDesktopProgress(timer: timer, height: compact ? 4 : 5)
                 .padding(.vertical, compact ? 0 : 2)
             footer(timer, font: compact ? 12 : (spacious ? 14 : 13))
+        }
+    }
+
+    @ViewBuilder
+    private func header(_ state: DesktopWidgetState, badgeSize: CGFloat, iconSize: CGFloat,
+                        font: CGFloat, spacing: CGFloat) -> some View {
+        if entry.showsTitleIcon || entry.showsTitle {
+            HStack(alignment: .top, spacing: spacing) {
+                badge(size: badgeSize, icon: iconSize)
+                titleView(state, font: font, lines: 2)
+            }
         }
     }
 
@@ -163,13 +168,16 @@ struct TimerShortcutDesktopContent: View {
         }
     }
 
+    @ViewBuilder
     private func titleView(_ state: DesktopWidgetState, font: CGFloat, lines: Int) -> some View {
-        Text(title(state))
-            .font(.system(size: font, weight: .semibold))
-            .foregroundStyle(ink.primary)
-            .lineLimit(lines)
-            .truncationMode(.tail)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        if entry.showsTitle {
+            Text(title(state))
+                .font(.system(size: font, weight: .semibold))
+                .foregroundStyle(ink.primary)
+                .lineLimit(lines)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     /// An idle timer shows no status line; only running, paused and done are labelled.

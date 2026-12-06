@@ -180,14 +180,30 @@ struct AppSyncSheet: View {
                 DisclosureGroup("Custom Server", isExpanded: $showCustomServer) {
                     TextField("Server", text: $server)
                         .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    if server != CloudAccountDefaults.server {
-                        Button("Use Default Server") { server = CloudAccountDefaults.server }
+                    // Always offer a way back so a changed address never goes unnoticed.
+                    Button("Restore Default Server") {
+                        server = CloudAccountDefaults.server
+                        withAnimation { showCustomServer = false }
                     }
+                    .disabled(busy)
                 }
             } footer: {
-                if showCustomServer { Text("Enter the HTTPS address of your PocketBase server.") }
+                if showCustomServer {
+                    Text("Enter the HTTPS address of your PocketBase server.") + Text(verbatim: "\n")
+                        + Text(String(format: String(localized: "Default server: %@"),
+                                      URL(string: CloudAccountDefaults.server)?.host ?? CloudAccountDefaults.server))
+                } else if usingCustomServer {
+                    Text(String(format: String(localized: "Using custom server: %@"),
+                                URL(string: server)?.host ?? server))
+                        .foregroundStyle(.orange)
+                }
             }.pixelFormSection()
         }
+    }
+
+    private var usingCustomServer: Bool {
+        let trimmed = server.trimmingCharacters(in: .whitespaces)
+        return !trimmed.isEmpty && trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "/")) != CloudAccountDefaults.server
     }
 
     private var canSubmit: Bool {

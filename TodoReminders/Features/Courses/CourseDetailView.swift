@@ -80,7 +80,7 @@ struct CourseDetailView: View {
                         .font(.system(size: 20, weight: .semibold))
                         .foregroundStyle(badgeInk)
                         .frame(width: 46, height: 46)
-                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).pixelFill(course.color))
+                        .background(Circle().fill(course.color))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(course.displayName).font(.title3.weight(.semibold)).lineLimit(2)
                         let sub = [course.teacher, book.terms.count > 1 ? (term?.name ?? "") : ""]
