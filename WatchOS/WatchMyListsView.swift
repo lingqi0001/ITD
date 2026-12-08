@@ -113,9 +113,10 @@ struct WatchListDetailView: View {
         }
 
         return VStack(spacing: 0) {
-            WatchListHeader(title: Text(list.name), count: list.displayedCount, tint: tint)
-
-            WatchCardStack { layout in
+            // The title scrolls up with the reminders rather than staying pinned.
+            WatchCardStack(headerHeight: 30,
+                           header: AnyView(WatchListHeader(title: Text(list.name), count: list.displayedCount, tint: tint)
+                               .frame(maxHeight: .infinity, alignment: .bottom))) { layout in
                 ForEach(visibleRows) { row in
                     Button {
                         toggle(row)

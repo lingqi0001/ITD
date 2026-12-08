@@ -179,7 +179,7 @@ private struct WatchCountdownCard: View {
                             .opacity(0.9)
                     }
                     Text(display.valueText)
-                        .font(.system(size: display.isToday ? 24 : 34, weight: .bold))
+                        .font(.system(size: display.isToday ? 24 : 30, weight: .bold))
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
@@ -191,8 +191,12 @@ private struct WatchCountdownCard: View {
             }
             .foregroundStyle(display.foregroundColor)
             .padding(.horizontal, 12)
-            .padding(.vertical, 10)
+            .padding(.vertical, 8)
+            // Take exactly the slot the card stack gives (not the content's own height), so the picture,
+            // the clip and the text all stay inside the card instead of spilling onto the next one.
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipShape(shape)
         .contentShape(shape)
         .accessibilityElement(children: .combine)
@@ -302,7 +306,9 @@ struct WatchCountdownPreviewView: View {
             .foregroundStyle(display.foregroundColor)
             .multilineTextAlignment(.center)
             .padding(.horizontal, 12)
-            .padding(.bottom, 14)
+            // Sit lower, nearer the bottom edge of the screen, rather than above the bottom safe area.
+            .padding(.bottom, 16)
+            .ignoresSafeArea(edges: .bottom)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .combine)

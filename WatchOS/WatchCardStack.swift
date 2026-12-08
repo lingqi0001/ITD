@@ -8,19 +8,27 @@ struct WatchCardStack<Content: View>: View {
     var peekFraction: CGFloat = 0.38
     var allowsTopAlignmentForLastCard: Bool = false
     var scrollPosition: Binding<String?>? = nil
+    /// A title that scrolls away with the cards instead of staying pinned. The cards are sized as if it
+    /// took `headerHeight` off the screen, so the resting layout matches a page with a fixed title.
+    var headerHeight: CGFloat = 0
+    var header: AnyView? = nil
     @ViewBuilder var content: (WatchCardLayout) -> Content
 
     var body: some View {
         GeometryReader { viewport in
             // The root navigation screen can extend under the system clock.
             let topInset = max(0, minimumTop - viewport.frame(in: .global).minY)
-            let layout = WatchCardLayout(viewportHeight: viewport.size.height - topInset,
+            let layout = WatchCardLayout(viewportHeight: viewport.size.height - topInset - headerHeight,
+                                         headerHeight: headerHeight,
                                          largeText: dynamicTypeSize.isAccessibilitySize, reduceMotion: reduceMotion,
                                          fullCards: fullCards, peekFraction: peekFraction,
                                          allowsTopAlignmentForLastCard: allowsTopAlignmentForLastCard)
             Group {
                 if let scrollPosition {
                     ScrollView {
+                        if let header {
+                            header.frame(height: headerHeight)
+                        }
                         VStack(spacing: layout.spacing) {
                             content(layout)
                         }
@@ -32,6 +40,9 @@ struct WatchCardStack<Content: View>: View {
                     .scrollPosition(id: scrollPosition, anchor: .top)
                 } else {
                     ScrollView {
+                        if let header {
+                            header.frame(height: headerHeight)
+                        }
                         LazyVStack(spacing: layout.spacing) {
                             content(layout)
                         }
@@ -58,12 +69,14 @@ struct WatchCardLayout: Sendable {
     let largeText: Bool
     let reduceMotion: Bool
     let fullCards: CGFloat
+    let headerHeight: CGFloat
 
     private var rowStride: CGFloat { cardHeight + spacing }
-    private var thirdCardTop: CGFloat { topPadding + (fullCards - 1) * rowStride }
+    private var thirdCardTop: CGFloat { headerHeight + topPadding + (fullCards - 1) * rowStride }
 
-    init(viewportHeight: CGFloat, largeText: Bool, reduceMotion: Bool, fullCards: CGFloat = 3,
+    init(viewportHeight: CGFloat, headerHeight: CGFloat = 0, largeText: Bool, reduceMotion: Bool, fullCards: CGFloat = 3,
          peekFraction: CGFloat = 0.38, allowsTopAlignmentForLastCard: Bool = false) {
+        self.headerHeight = headerHeight
         self.largeText = largeText
         self.reduceMotion = reduceMotion
         self.fullCards = fullCards

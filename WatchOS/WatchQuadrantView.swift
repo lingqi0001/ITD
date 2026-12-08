@@ -55,21 +55,24 @@ struct WatchQuadrantView: View {
     }
 
     var body: some View {
-        Grid(horizontalSpacing: 0, verticalSpacing: 0) {
-            GridRow {
+        // Both rows share the whole screen below the back button, down to the bottom edge.
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
                 cell(.importantUrgent)
                     .overlay(alignment: .trailing) { divider.frame(width: 0.5) }
-                    .overlay(alignment: .bottom) { divider.frame(height: 0.5) }
                 cell(.importantNotUrgent)
-                    .overlay(alignment: .bottom) { divider.frame(height: 0.5) }
             }
-            GridRow {
+            .frame(maxHeight: .infinity)
+            .overlay(alignment: .bottom) { divider.frame(height: 0.5) }
+            HStack(spacing: 0) {
                 cell(.urgentNotImportant)
                     .overlay(alignment: .trailing) { divider.frame(width: 0.5) }
                 cell(.neither)
             }
+            .frame(maxHeight: .infinity)
         }
-        .padding(.top, 4)
+        .padding(.top, 2)
+        .ignoresSafeArea(edges: .bottom)
         .background(Color.black.ignoresSafeArea())
         .navigationDestination(for: WatchQuadrant.self) { WatchQuadrantDetailView(quadrant: $0) }
         .task { if store.snapshot == nil || store.lanConnected { store.refresh() } }
@@ -84,27 +87,40 @@ struct WatchQuadrantView: View {
                         .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(quadrant.accent)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                         .truncationMode(.tail)
                     Spacer(minLength: 2)
                     Text("\(open.count)")
                         .font(.system(size: 17, weight: .bold))
                         .monospacedDigit()
                 }
-                ForEach(open.prefix(2)) { item in
-                    Text(item.row.title)
-                        .font(.system(size: 13))
-                        .foregroundStyle(Color(argb: 0xFFD1D1D6))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                // As many whole lines as the cell has room for (never a half-cut line).
+                ViewThatFits(in: .vertical) {
+                    ForEach([5, 4, 3, 2, 1], id: \.self) { limit in
+                        itemLines(Array(open.prefix(limit)))
+                    }
                 }
             }
             .padding(.horizontal, 8)
-            .padding(.bottom, 6)
+            .padding(.top, 6)
+            .padding(.bottom, 4)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
+    }
+
+    private func itemLines(_ items: [WatchQuadrantItem]) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(items) { item in
+                Text(item.row.title)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color(argb: 0xFFD1D1D6))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+        }
     }
 }
 
@@ -124,21 +140,22 @@ struct WatchQuadrantDetailView: View {
 
     var body: some View {
         let openCount = items.filter { !$0.completed }.count
-        VStack(spacing: 0) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(quadrant.title)
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(quadrant.accent)
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                Text("\(openCount)")
-                    .font(.system(size: 20, weight: .bold))
-                    .monospacedDigit()
-            }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 4)
+        let header = HStack(alignment: .firstTextBaseline) {
+            Text(quadrant.title)
+                .font(.system(size: 17, weight: .bold))
+                .foregroundStyle(quadrant.accent)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            Text("\(openCount)")
+                .font(.system(size: 20, weight: .bold))
+                .monospacedDigit()
+        }
+        .padding(.horizontal, 12)
+        .frame(maxHeight: .infinity, alignment: .bottom)
 
-            WatchCardStack { layout in
+        VStack(spacing: 0) {
+            // The title scrolls up with the cards rather than staying pinned, like the list pages.
+            WatchCardStack(headerHeight: 30, header: AnyView(header)) { layout in
                 ForEach(items) { item in
                     Button { toggle(item) } label: { card(item, layout: layout) }
                         .buttonStyle(.plain)

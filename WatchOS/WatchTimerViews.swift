@@ -13,100 +13,85 @@ struct WatchTimerHomeView: View {
     @State private var showDirectRun = false
 
     var body: some View {
-        GeometryReader { viewport in
-            // Hide the system navigation bar so the three mode buttons sit inline
-            // with the back button instead of below the nav bar, while reserving
-            // at least 32pt from the screen top to stay clear of the system clock.
-            let topInset = max(0, 32 - viewport.frame(in: .global).minY)
-            let compact = viewport.size.width < 190
-            let buttonSize: CGFloat = compact ? 32 : 36
-            let buttonSpacing: CGFloat = compact ? 5 : 6
-            let headerHeight = topInset + buttonSize + 6
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Interval timer")
+                    .font(.system(size: 18, weight: .bold))
+                    .padding(.horizontal, 4)
+                    .accessibilityAddTraits(.isHeader)
 
-            ZStack(alignment: .top) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Interval timer")
-                            .font(.system(size: 18, weight: .bold))
-                            .padding(.horizontal, 4)
-                            .accessibilityAddTraits(.isHeader)
+                if let plan = store.intervalPresets.first {
+                    Button {
+                        store.startInterval(plan)
+                        directRunMode = .interval
+                        showDirectRun = true
+                    } label: {
+                        WatchIntervalSummaryCard(plan: plan)
+                    }
+                    .buttonStyle(.plain)
+                }
 
-                        if let plan = store.intervalPresets.first {
-                            Button {
-                                store.startInterval(plan)
-                                directRunMode = .interval
-                                showDirectRun = true
-                            } label: {
-                                WatchIntervalSummaryCard(plan: plan)
+                Text("Timer hub")
+                    .font(.system(size: 18, weight: .bold))
+                    .padding(.horizontal, 4)
+                    .padding(.top, 4)
+                    .accessibilityAddTraits(.isHeader)
+
+                VStack(spacing: 8) {
+                    ForEach(store.countdownPresets) { preset in
+                        Button {
+                            store.choose(preset)
+                            store.startCountdown()
+                            directRunMode = .countdown
+                            showDirectRun = true
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: preset.icon)
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundStyle(store.palette.accent)
+                                    .frame(width: 24)
+                                Text(preset.title)
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .lineLimit(1)
+                                Spacer(minLength: 0)
+                                Text(TimerFormat.clock(preset.seconds))
+                                    .font(.system(size: 16, weight: .bold, design: .rounded))
+                                    .monospacedDigit()
+                                    .foregroundStyle(store.palette.accent)
                             }
-                            .buttonStyle(.plain)
+                            .padding(.horizontal, 13)
+                            .frame(minHeight: 52)
+                            .background(watchTimerSurface, in: RoundedRectangle(cornerRadius: 19))
                         }
-
-                        Text("Timer hub")
-                            .font(.system(size: 18, weight: .bold))
-                            .padding(.horizontal, 4)
-                            .padding(.top, 4)
-                            .accessibilityAddTraits(.isHeader)
-
-                        VStack(spacing: 8) {
-                            ForEach(store.countdownPresets) { preset in
-                                Button {
-                                    store.choose(preset)
-                                    store.startCountdown()
-                                    directRunMode = .countdown
-                                    showDirectRun = true
-                                } label: {
-                                    HStack(spacing: 10) {
-                                        Image(systemName: preset.icon)
-                                            .font(.system(size: 16, weight: .semibold))
-                                            .foregroundStyle(store.palette.accent)
-                                            .frame(width: 24)
-                                        Text(preset.title)
-                                            .font(.system(size: 15, weight: .semibold))
-                                            .lineLimit(1)
-                                        Spacer(minLength: 0)
-                                        Text(TimerFormat.clock(preset.seconds))
-                                            .font(.system(size: 16, weight: .bold, design: .rounded))
-                                            .monospacedDigit()
-                                            .foregroundStyle(store.palette.accent)
-                                    }
-                                .padding(.horizontal, 13)
-                                .frame(minHeight: 52)
-                                .background(watchTimerSurface, in: RoundedRectangle(cornerRadius: 19))
-                            }
-                            .buttonStyle(.plain)
-                            .contextMenu {
-                                if !WatchCountdownPreset.defaults.contains(where: { $0.id == preset.id }) {
-                                    Button("Delete preset", role: .destructive) {
-                                        store.deleteCountdownPreset(preset)
-                                    }
+                        .buttonStyle(.plain)
+                        .contextMenu {
+                            if !WatchCountdownPreset.defaults.contains(where: { $0.id == preset.id }) {
+                                Button("Delete preset", role: .destructive) {
+                                    store.deleteCountdownPreset(preset)
                                 }
                             }
                         }
                     }
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.top, headerHeight + 2)
-                    .padding(.bottom, 18)
                 }
-                .scrollIndicators(.hidden)
-
-                topHeader(topInset: topInset, buttonSize: buttonSize, spacing: buttonSpacing)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(Color.black.ignoresSafeArea())
+            .padding(.horizontal, 8)
+            .padding(.bottom, 18)
         }
-        .toolbar(.hidden, for: .navigationBar)
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 20)
-                .onEnded { value in
-                    if value.startLocation.x < 32,
-                       value.translation.width > 55,
-                       abs(value.translation.width) > abs(value.translation.height) * 1.5 {
-                        dismiss()
+        .scrollIndicators(.hidden)
+        .background(Color.black.ignoresSafeArea())
+        // System navigation bar: native back button and clock; the three modes sit in the toolbar.
+        .navigationTitle("Timers")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                ForEach(WatchTimerMode.allCases) { mode in
+                    Button { open(mode) } label: {
+                        Image(systemName: mode.symbol)
                     }
+                    .accessibilityLabel(Text(mode.title))
                 }
-        )
+            }
+        }
         .tint(store.palette.accent)
         .navigationDestination(isPresented: $showDirectRun) {
             if let directRunMode {
@@ -141,70 +126,20 @@ struct WatchTimerHomeView: View {
         )
     }
 
-    private func topHeader(topInset: CGFloat, buttonSize: CGFloat, spacing: CGFloat) -> some View {
-        HStack(spacing: 0) {
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: buttonSize * 0.44, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: buttonSize, height: buttonSize)
-                    .background(Color.white.opacity(0.16), in: Circle())
-                    .overlay {
-                        Circle().stroke(Color.white.opacity(0.18), lineWidth: 0.5)
-                    }
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text("Back"))
-
-            Spacer(minLength: 8)
-
-            HStack(spacing: spacing) {
-                ForEach(WatchTimerMode.allCases) { mode in
-                    Button {
-                        if mode == .stopwatch {
-                            directRunMode = .stopwatch
-                            showDirectRun = true
-                            return
-                        }
-                        if mode == .countdown {
-                            // Straight to the face in setup: drag the knob / scroll digits to set the time.
-                            store.selectedCountdownTitle = String(localized: "Custom timer")
-                            store.resetCountdown()
-                            directRunMode = .countdown
-                            showDirectRun = true
-                            return
-                        }
-                        setupIntervalDraft = mode == .interval ? newIntervalDraft() : nil
-                        selectedMode = mode
-                    } label: {
-                        Image(systemName: mode.symbol)
-                            .font(.system(size: buttonSize * 0.48, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: buttonSize, height: buttonSize)
-                            .background(Color.white.opacity(0.16), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text(mode.title))
-                }
-            }
-        }
-        .padding(.horizontal, 8)
-        .padding(.top, topInset)
-        .padding(.bottom, 8)
-        .background {
-            LinearGradient(
-                stops: [
-                    .init(color: .black, location: 0),
-                    .init(color: .black, location: 0.72),
-                    .init(color: .black.opacity(0), location: 1)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea(edges: .top)
-            .allowsHitTesting(false)
+    private func open(_ mode: WatchTimerMode) {
+        switch mode {
+        case .stopwatch:
+            directRunMode = .stopwatch
+            showDirectRun = true
+        case .countdown:
+            // Straight to the face in setup: drag the knob / turn the crown to set the time.
+            store.selectedCountdownTitle = String(localized: "Custom timer")
+            store.resetCountdown()
+            directRunMode = .countdown
+            showDirectRun = true
+        case .interval:
+            setupIntervalDraft = newIntervalDraft()
+            selectedMode = mode
         }
     }
 }
@@ -282,10 +217,6 @@ struct WatchTimerSetupView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text(mode.title)
-                    .font(.system(size: 23, weight: .bold))
-                    .accessibilityAddTraits(.isHeader)
-
                 switch mode {
                 case .stopwatch:
                     stopwatchSetup
@@ -833,23 +764,15 @@ struct WatchTimerRunView: View {
 
     var body: some View {
         GeometryReader { viewport in
-            let topInset = max(0, 30 - viewport.frame(in: .global).minY)
-            let compact = viewport.size.width < 190 || viewport.size.height < 215
-            let backSize: CGFloat = compact ? 30 : 34
+            let compact = viewport.size.width < 190 || viewport.size.height < 200
             let controlSize: CGFloat = mode == .interval ? (compact ? 34 : 38) : (compact ? 40 : 44)
-            let subInfoHeight: CGFloat = (mode == .stopwatch && !store.stopwatchLaps.isEmpty)
-                ? 32
-                : (mode == .stopwatch ? 0 : 16)
-            let reservedHeight = topInset + backSize + subInfoHeight + controlSize + 18
-            let dialSize = min(viewport.size.width - 20, max(92, viewport.size.height - reservedHeight))
+            let statusHeight: CGFloat = mode == .stopwatch ? 0 : 16
+            let dialSize = min(viewport.size.width - 20,
+                               max(92, viewport.size.height - statusHeight - controlSize - (compact ? 14 : 18)))
 
             TimelineView(.periodic(from: .now, by: 0.25)) { timeline in
-                VStack(spacing: 4) {
-                    runTopBar(at: timeline.date, backSize: backSize)
-                        .padding(.top, topInset)
-
+                let page = VStack(spacing: 4) {
                     Spacer(minLength: 0)
-
                     switch mode {
                     case .countdown:
                         countdownRun(at: timeline.date, dialSize: dialSize, availableWidth: viewport.size.width - 16, controlSize: controlSize)
@@ -858,29 +781,45 @@ struct WatchTimerRunView: View {
                     case .interval:
                         intervalRun(at: timeline.date, dialSize: dialSize, availableWidth: viewport.size.width - 16, controlSize: controlSize, compact: compact)
                     }
-
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 8)
-                .padding(.bottom, compact ? 6 : 8)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.bottom, compact ? 4 : 6)
+                .frame(width: viewport.size.width, height: viewport.size.height)
+
+                if mode == .stopwatch && !store.stopwatchLaps.isEmpty {
+                    // Dial and buttons fill the screen; laps sit below the buttons, reached by scrolling.
+                    ScrollView {
+                        VStack(spacing: 6) {
+                            page
+                            lapList
+                                .padding(.horizontal, 8)
+                                .padding(.bottom, 12)
+                        }
+                    }
+                    .scrollIndicators(.hidden)
+                } else {
+                    page
+                }
             }
             .background(Color.black.ignoresSafeArea())
         }
-        .toolbar(.hidden, for: .navigationBar)
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 20)
-                .onEnded { value in
-                    if value.startLocation.x < 32,
-                       value.translation.width > 55,
-                       abs(value.translation.width) > abs(value.translation.height) * 1.5 {
-                        dismiss()
+        // System navigation bar: native back button, clock and title.
+        .navigationTitle(runTitle)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if mode == .countdown {
+                // Timer face (skin) and colours, on the same row as the back button.
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink {
+                        WatchTimerFacePickerView()
+                    } label: {
+                        Image(systemName: "paintpalette")
                     }
-                },
-            // While the face is being set, a drag belongs to the dial (its knob can sit at the left edge);
-            // the back button still leaves the page.
-            including: isSettingCountdown ? .subviews : .all
-        )
+                    .accessibilityLabel(Text("Timer face"))
+                }
+            }
+        }
         .focusable(isSettingCountdown)
         .digitalCrownRotation(
             $crownSeconds,
@@ -909,69 +848,44 @@ struct WatchTimerRunView: View {
         }
     }
 
-    @ViewBuilder
-    private func runTopBar(at date: Date, backSize: CGFloat) -> some View {
-        HStack(spacing: 6) {
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: backSize * 0.44, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: backSize, height: backSize)
-                    .background(Color.white.opacity(0.16), in: Circle())
-                    .overlay {
-                        Circle().stroke(Color.white.opacity(0.18), lineWidth: 0.5)
-                    }
+    private var runTitle: String {
+        switch mode {
+        case .countdown:
+            return store.selectedCountdownTitle
+        case .stopwatch:
+            return String(localized: "Stopwatch")
+        case .interval:
+            if store.intervalStatus != .finished, let segment = store.currentIntervalSegment {
+                return segment.title
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text("Back"))
-
-            Spacer(minLength: 4)
-
-            switch mode {
-            case .countdown:
-                Text(store.selectedCountdownTitle)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(watchTimerMuted)
-                    .lineLimit(1)
-            case .stopwatch:
-                HStack(spacing: 4) {
-                    Text("Stopwatch")
-                    if !store.stopwatchLaps.isEmpty {
-                        Text("· \(store.stopwatchLaps.count)")
-                            .monospacedDigit()
-                    }
-                }
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(watchTimerMuted)
-                .lineLimit(1)
-            case .interval:
-                if store.intervalStatus == .finished {
-                    Text("Interval")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(watchTimerMuted)
-                } else if let segment = store.currentIntervalSegment {
-                    HStack(spacing: 4) {
-                        Circle().fill(segment.kind.color).frame(width: 6, height: 6)
-                        Text(segment.title)
-                            .font(.system(size: 13, weight: .bold))
-                            .lineLimit(1)
-                        if let step = intervalStepBadge(segment) {
-                            Text("· \(step)")
-                                .font(.system(size: 12, weight: .semibold, design: .rounded))
-                                .monospacedDigit()
-                                .foregroundStyle(watchTimerMuted)
-                        }
-                    }
-                }
-            }
-
-            Spacer(minLength: 4)
-
-            // Reserve symmetric trailing width so the status stays centered.
-            Color.clear.frame(width: backSize * 0.6, height: 1)
+            return String(localized: "Interval")
         }
+    }
+
+    /// Every lap, newest first and in the accent colour, below the stopwatch buttons.
+    private var lapList: some View {
+        VStack(spacing: 0) {
+            ForEach(store.stopwatchLaps.indices.reversed(), id: \.self) { index in
+                let prev = index > 0 ? store.stopwatchLaps[index - 1] : 0
+                let split = max(store.stopwatchLaps[index] - prev, 0)
+                let isLatest = index == store.stopwatchLaps.count - 1
+                HStack {
+                    Text("\(String(localized: "Lap")) \(index + 1)")
+                        .foregroundStyle(isLatest ? store.palette.accent : watchTimerMuted)
+                    Spacer(minLength: 6)
+                    Text(TimerFormat.stopwatchMain(split) + TimerFormat.stopwatchFraction(split))
+                        .monospacedDigit()
+                        .foregroundStyle(isLatest ? .white : watchTimerMuted)
+                }
+                .font(.system(size: 14, weight: isLatest ? .semibold : .regular, design: .rounded))
+                .padding(.horizontal, 12)
+                .frame(minHeight: 32)
+                .overlay(alignment: .bottom) {
+                    if index > 0 { Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.5) }
+                }
+            }
+        }
+        .background(watchTimerSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     @ViewBuilder
@@ -1070,32 +984,6 @@ struct WatchTimerRunView: View {
                       pageColor: .black, dark: true)
             .frame(maxWidth: .infinity)
             .frame(height: dialSize)
-
-        if !store.stopwatchLaps.isEmpty {
-            ScrollView {
-                LazyVStack(spacing: 2) {
-                    ForEach(store.stopwatchLaps.indices.reversed(), id: \.self) { index in
-                        let prev = index > 0 ? store.stopwatchLaps[index - 1] : 0
-                        let split = max(store.stopwatchLaps[index] - prev, 0)
-                        let isLatest = index == store.stopwatchLaps.count - 1
-                        HStack {
-                            Text("\(String(localized: "Lap")) \(index + 1)")
-                                .foregroundStyle(isLatest ? store.palette.accent : watchTimerMuted)
-                            Spacer(minLength: 6)
-                            Text(TimerFormat.stopwatchMain(split) + TimerFormat.stopwatchFraction(split))
-                                .monospacedDigit()
-                                .foregroundStyle(isLatest ? .white : watchTimerMuted)
-                        }
-                        .font(.system(size: 11, weight: isLatest ? .semibold : .regular, design: .rounded))
-                        .padding(.horizontal, 10)
-                    }
-                }
-                .padding(.vertical, 3)
-            }
-            .scrollIndicators(.hidden)
-            .frame(height: 32)
-            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        }
 
         HStack(spacing: 18) {
             circleControlButton(

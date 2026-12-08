@@ -238,7 +238,9 @@ private struct WatchCourseCard: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background(backgroundColor, in: shape)
+        .clipShape(shape)
         .contentShape(shape)
         .accessibilityElement(children: .combine)
     }

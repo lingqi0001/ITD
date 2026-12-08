@@ -244,9 +244,9 @@ private struct WatchCalendarCountdownCard: View {
     }
 
     var body: some View {
-        ZStack {
-            background
-            VStack(alignment: .leading, spacing: 0) {
+        // The text sets the card's size and the picture fills behind it. With the picture inside a ZStack,
+        // scaledToFill made the stack as large as the image and pushed the text out of the clipped card.
+        VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(entry.title)
                         .font(.system(size: 15, weight: .semibold))
@@ -274,9 +274,10 @@ private struct WatchCalendarCountdownCard: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-        }
+        .foregroundStyle(.white)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .frame(height: 92)
-        .frame(maxWidth: .infinity)
+        .background { background }
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .accessibilityElement(children: .combine)
     }
