@@ -7,6 +7,20 @@ struct WatchListsSnapshot: Codable, Sendable {
     var countdowns: [WatchCountdown]? = nil
     var calendarEntries: [WatchCalendarEntry]? = nil
     var calendarWindow: WatchCalendarWindow? = nil
+    var courses: [WatchCourseOccurrence]? = nil
+}
+
+struct WatchCourseOccurrence: Codable, Identifiable, Equatable, Sendable {
+    var id: String
+    var courseId: String
+    var name: String
+    var teacher: String
+    var room: String
+    var colorArgb: UInt32
+    var startAt: Date
+    var endAt: Date
+    var day: Date
+    var isPastelColor: Bool? = nil
 }
 
 struct WatchCalendarWindow: Codable, Equatable, Sendable {
@@ -65,6 +79,11 @@ struct WatchReminderList: Codable, Identifiable, Equatable, Sendable {
         return rows.first { $0.parentID == nil && !$0.completed }?.title
     }
 
+    var latestItemTitle: String? {
+        if isCompletedSmartList { return rows.last(where: { $0.completed })?.title }
+        return rows.last { $0.parentID == nil && !$0.completed }?.title
+    }
+
     func visibleRows(showingCompleted: Bool) -> [WatchReminderRow] {
         guard !showingCompleted else { return rows }
         let completedParents = Set(rows.filter { $0.parentID == nil && $0.completed }.map(\.id))
@@ -82,6 +101,9 @@ struct WatchReminderRow: Codable, Identifiable, Equatable, Sendable {
     var title: String
     var completed: Bool
     var dueAt: Date? = nil
+    /// `Quadrant.rawValue` on the iPhone (importantUrgent, importantNotUrgent, urgentNotImportant, neither).
+    /// Optional so snapshots cached by earlier Watch builds remain readable.
+    var quadrant: String? = nil
 }
 
 struct WatchListRequest: Codable, Sendable {

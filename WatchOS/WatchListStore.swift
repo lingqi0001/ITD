@@ -17,9 +17,61 @@ final class WatchListStore: NSObject, ObservableObject, WCSessionDelegate {
         return URLSession(configuration: config)
     }()
 
-    var lists: [WatchReminderList] { snapshot?.lists ?? Self.defaultSmartLists }
-    var countdowns: [WatchCountdown] { snapshot?.countdowns ?? [] }
-    var calendarEntries: [WatchCalendarEntry] { snapshot?.calendarEntries ?? [] }
+    /// Settings › Demo Data. On by default so every page has something to test with; real data still shows alongside.
+    @Published var demoDataEnabled: Bool {
+        didSet { UserDefaults.standard.set(demoDataEnabled, forKey: WatchDemoData.enabledKey) }
+    }
+    /// Demo rows ticked on the Watch; kept in memory only.
+    @Published private var demoToggled: Set<String> = []
+    /// Reminders added to demo lists on the Watch; kept in memory only.
+    @Published private var demoAdded: [String: [WatchReminderRow]] = [:]
+
+    /// Real reminders ticked on the Watch whose change the iPhone hasn't confirmed yet. Shown flipped right away
+    /// so a tap answers instantly; dropped when the iPhone replies (its snapshot then carries the real state).
+    @Published private var pendingToggles: Set<String> = []
+
+    var lists: [WatchReminderList] {
+        var real = snapshot?.lists ?? Self.defaultSmartLists
+        if !pendingToggles.isEmpty {
+            real = real.map { list in
+                var list = list
+                list.rows = list.rows.map { row in
+                    var row = row
+                    if pendingToggles.contains(row.id) { row.completed.toggle() }
+                    return row
+                }
+                return list
+            }
+        }
+        guard demoDataEnabled else { return real }
+        return real + WatchDemoData.lists().map { list in
+            var list = list
+            list.rows = (list.rows + demoAdded[list.id, default: []]).map { row in
+                var row = row
+                row.completed = demoToggled.contains(row.id)
+                return row
+            }
+            return list
+        }
+    }
+    var countdowns: [WatchCountdown] {
+        (snapshot?.countdowns ?? []) + (demoDataEnabled ? WatchDemoData.countdowns() : [])
+    }
+    var calendarEntries: [WatchCalendarEntry] {
+        (snapshot?.calendarEntries ?? []) + (demoDataEnabled ? WatchDemoData.calendarEntries() : [])
+    }
+    var courses: [WatchCourseOccurrence] {
+        ((snapshot?.courses ?? []) + (demoDataEnabled ? WatchDemoData.courses() : []))
+            .sorted { $0.startAt < $1.startAt }
+    }
+    func courses(on day: Date, now: Date = Date()) -> [WatchCourseOccurrence] {
+        let calendar = Calendar.current
+        let real = (snapshot?.courses ?? []).filter { calendar.isDate($0.day, inSameDayAs: day) }
+        let demo = demoDataEnabled
+            ? WatchDemoData.courses(now: now).filter { calendar.isDate($0.day, inSameDayAs: day) }
+            : []
+        return (real + demo).sorted { $0.startAt < $1.startAt }
+    }
     var calendarWindow: WatchCalendarWindow? { snapshot?.calendarWindow }
     var lanConnected: Bool { lan != nil }
 
@@ -67,6 +119,7 @@ final class WatchListStore: NSObject, ObservableObject, WCSessionDelegate {
     init(preview: WatchListsSnapshot? = nil) {
         let cache = URL.cachesDirectory.appendingPathComponent("chrono-reminder-lists.json")
         cacheURL = cache
+        demoDataEnabled = UserDefaults.standard.object(forKey: WatchDemoData.enabledKey) as? Bool ?? true
         snapshot = preview ?? (try? Data(contentsOf: cache)).flatMap(Self.decodeSnapshot)
         session = preview == nil && WCSession.isSupported() ? .default : nil
         super.init()
@@ -87,6 +140,19 @@ final class WatchListStore: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     func submit(_ request: WatchListRequest) async -> Bool {
+        if WatchDemoData.isDemo(request.listID) || WatchDemoData.isDemo(request.row?.sourceListID) {
+            // Demo lists live on the Watch only: tick locally, never send to the iPhone.
+            if request.action == .toggle, let id = request.row?.id {
+                if demoToggled.contains(id) { demoToggled.remove(id) } else { demoToggled.insert(id) }
+            } else if request.action == .add, let listID = request.listID, var row = request.row {
+                row.sourceListID = listID
+                demoAdded[listID, default: []].append(row)
+            }
+            return true
+        }
+        let pendingID = request.action == .toggle ? request.row?.id : nil
+        if let pendingID { pendingToggles.insert(pendingID) }
+        defer { if let pendingID { pendingToggles.remove(pendingID) } }
         if let lan {
             do {
                 let reply = try await exchange(request, using: lan)

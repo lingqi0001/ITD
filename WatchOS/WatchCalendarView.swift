@@ -5,21 +5,8 @@ struct WatchCalendarView: View {
     @EnvironmentObject private var store: WatchListStore
     @Environment(\.locale) private var locale
 
-    let showsPreviewData: Bool
-    @State private var selectedDay: Date
+    @State private var selectedDay = Calendar.current.startOfDay(for: Date())
     @State private var now = Date()
-
-    init(showsPreviewData: Bool = false) {
-        self.showsPreviewData = showsPreviewData
-        let calendar = Calendar.current
-        let initialDay: Date
-        if showsPreviewData {
-            initialDay = calendar.date(from: DateComponents(year: 2026, month: 11, day: 7)) ?? Date()
-        } else {
-            initialDay = calendar.startOfDay(for: Date())
-        }
-        _selectedDay = State(initialValue: initialDay)
-    }
 
     private var isChinese: Bool { locale.identifier.lowercased().hasPrefix("zh") }
 
@@ -53,7 +40,7 @@ struct WatchCalendarView: View {
     }
 
     private var entries: [WatchCalendarEntry] {
-        showsPreviewData ? Self.previewEntries : store.calendarEntries
+        store.calendarEntries
     }
 
     private var selectedEntries: [WatchCalendarEntry] {
@@ -66,11 +53,7 @@ struct WatchCalendarView: View {
     }
 
     private var countdownsByID: [String: WatchCountdown] {
-        var result = Dictionary(uniqueKeysWithValues: store.countdowns.map { ($0.id, $0) })
-        if showsPreviewData {
-            result["demo-countdown-2027"] = Self.previewCountdown
-        }
-        return result
+        Dictionary(store.countdowns.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
     var body: some View {
@@ -130,8 +113,7 @@ struct WatchCalendarView: View {
                                 entry: entry,
                                 countdown: entry.countdownID.flatMap { countdownsByID[$0] },
                                 now: now,
-                                isChinese: isChinese,
-                                showsPreviewData: showsPreviewData
+                                isChinese: isChinese
                             )
                         } else {
                             WatchCalendarEntryRow(entry: entry)
@@ -140,7 +122,7 @@ struct WatchCalendarView: View {
                 }
             }
             .padding(.horizontal, 8)
-            .padding(.top, 50)
+            .padding(.top, 4)
             .padding(.bottom, 16)
         }
         .scrollIndicators(.hidden)
@@ -157,12 +139,11 @@ struct WatchCalendarView: View {
             }
         )
         .onChange(of: monthStart) { _, month in
-            guard !showsPreviewData,
-                  !store.containsCalendarMonth(month) || store.lanConnected else { return }
+            guard !store.containsCalendarMonth(month) || store.lanConnected else { return }
             store.refresh(calendarMonth: month)
         }
         .task {
-            if !showsPreviewData && (!store.containsCalendarMonth(monthStart) || store.lanConnected) {
+            if !store.containsCalendarMonth(monthStart) || store.lanConnected {
                 store.refresh(calendarMonth: monthStart)
             }
             while !Task.isCancelled {
@@ -203,34 +184,6 @@ struct WatchCalendarView: View {
         .accessibilityLabel(Text(date.formatted(date: .complete, time: .omitted)))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
-
-    private static var previewEntries: [WatchCalendarEntry] {
-        let calendar = Calendar.current
-        func day(_ number: Int) -> Date {
-            calendar.date(from: DateComponents(year: 2026, month: 11, day: number)) ?? Date()
-        }
-        return [
-            WatchCalendarEntry(id: "preview-weekly-report", day: day(7), kind: .reminder,
-                               title: "提交周报", meta: "12:00"),
-            WatchCalendarEntry(id: "preview-physics", day: day(7), kind: .reminder,
-                               title: "交物理作业", meta: "18:00"),
-            WatchCalendarEntry(id: "preview-new-year", day: day(7), kind: .countdown,
-                               title: "2027", meta: "", calendarColorArgb: 0xFFFFA000,
-                               countdownID: "demo-countdown-2027"),
-            WatchCalendarEntry(id: "preview-room", day: day(8), kind: .reminder,
-                               title: "预订会议室", meta: ""),
-            WatchCalendarEntry(id: "preview-call", day: day(10), kind: .reminder,
-                               title: "客户电话", meta: "14:30")
-        ]
-    }
-
-    private static var previewCountdown: WatchCountdown {
-        let date = Calendar.current.date(from: DateComponents(year: 2027, month: 1, day: 1)) ?? Date()
-        return WatchCountdown(id: "demo-countdown-2027", title: "2027", targetDate: date,
-                              ended: false, timeEnabled: false, timeZoneIdentifier: TimeZone.current.identifier,
-                              colorArgb: 0xFFFFA000, icon: "timer", dateLabel: "2027.1.1",
-                              yearWeekdayLabel: "2027年1月1日 · 周五", coverData: nil)
-    }
 }
 
 private struct WatchCalendarEntryRow: View {
@@ -262,7 +215,6 @@ private struct WatchCalendarCountdownCard: View {
     let countdown: WatchCountdown?
     let now: Date
     let isChinese: Bool
-    let showsPreviewData: Bool
 
     private var dayDelta: Int {
         let target = entry.day
@@ -279,17 +231,14 @@ private struct WatchCalendarCountdownCard: View {
     }
 
     private var daysText: String {
-        if showsPreviewData && entry.countdownID == "demo-countdown-2027" { return "25" }
         return countdown?.targetDate == nil ? "—" : "\(abs(dayDelta))"
     }
 
     private var dateText: String {
-        if showsPreviewData && entry.countdownID == "demo-countdown-2027" { return "2027.1.1" }
         return countdown?.dateLabel ?? ""
     }
 
     private var leadText: String {
-        if showsPreviewData && entry.countdownID == "demo-countdown-2027" { return "还有" }
         if dayDelta == 0 { return isChinese ? "今天" : "Today" }
         return dayDelta < 0 || countdown?.ended == true ? (isChinese ? "已经" : "Since") : (isChinese ? "还有" : "In")
     }
@@ -340,8 +289,8 @@ private struct WatchCalendarCountdownCard: View {
                 .scaledToFill()
                 .overlay { Color.black.opacity(0.38) }
                 .clipped()
-        } else if entry.countdownID == "demo-countdown-2027" {
-            Image("demo_firework")
+        } else if let name = entry.countdownID.flatMap(WatchDemoData.coverImageName) {
+            Image(name)
                 .resizable()
                 .scaledToFill()
                 .overlay { Color.black.opacity(0.38) }
@@ -356,8 +305,8 @@ private struct WatchCalendarCountdownCard: View {
 
 #if DEBUG
 #Preview("Calendar · 46 mm") {
-    NavigationStack { WatchCalendarView(showsPreviewData: true) }
-        .environmentObject(WatchListStore(preview: .designPreview))
+    NavigationStack { WatchCalendarView() }
+        .environmentObject(WatchListStore(preview: .init(version: 0, lists: [])))
         .environment(\.locale, Locale(identifier: "zh-Hans"))
         .preferredColorScheme(.dark)
 }

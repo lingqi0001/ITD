@@ -45,7 +45,7 @@ struct TodoRemindersApp: App {
         AppleCalendarExport.shared.configure(calendar: calendars, countdowns: countdowns, timer: timer)
         _store = StateObject(wrappedValue: reminders)
         #if os(iOS) && !targetEnvironment(macCatalyst)
-        watchReminders = WatchReminderPublisher(store: reminders, countdowns: countdowns, calendar: calendars)
+        watchReminders = WatchReminderPublisher(store: reminders, countdowns: countdowns, calendar: calendars, courses: courses)
         #endif
         _countdownStore = StateObject(wrappedValue: countdowns)
         _calendarStore = StateObject(wrappedValue: calendars)

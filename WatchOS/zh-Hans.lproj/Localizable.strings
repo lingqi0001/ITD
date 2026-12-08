@@ -146,3 +146,13 @@
 "Paste the full connection link from Chrono on your iPhone." = "请粘贴 iPhone 上 Chrono 显示的完整连接链接。";
 "Connection link expired or was rejected. Start sharing again on the iPhone." = "连接链接已失效或被拒绝。请在 iPhone 上重新开始共享。";
 "Couldn’t reach Chrono on your iPhone. Keep its sharing screen open and check Wi-Fi." = "连不上 iPhone 上的 Chrono。请保持共享页面打开，并检查 Wi-Fi。";
+"Back" = "返回";
+"Ends %@" = "结束 %@";
+"Next: %@ %lldm" = "下一段 %1$@ %2$lld 分";
+"Last phase" = "最后一段";
+"Paused" = "已暂停";
+"Ready" = "准备就绪";
+"Previous" = "上一段";
+"No reminders" = "暂无提醒";
+"In class · %@" = "进行中 · %@";
+"Next · %@" = "下一节 · %@";

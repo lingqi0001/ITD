@@ -1,32 +1,24 @@
 import ImageIO
 import SwiftUI
 
+private struct WatchCountdownPreviewRoute: Hashable {
+    let id: String
+}
+
 struct WatchCountdownView: View {
     @EnvironmentObject private var store: WatchListStore
     @Environment(\.locale) private var locale
-    var showsPreviewData = false
 
     @State private var now = Date()
 
     private var items: [WatchCountdown] {
-        showsPreviewData ? Self.designCountdowns(now: now) : store.countdowns
+        store.countdowns
     }
+
     private var isChinese: Bool { locale.identifier.lowercased().hasPrefix("zh") }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text(isChinese ? "倒数日" : "Countdown")
-                    .font(.headline)
-                Spacer(minLength: 4)
-                Text("\(items.count)")
-                    .font(.caption2.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 12)
-            .padding(.top, 3)
-            .padding(.bottom, 5)
-
+        Group {
             if items.isEmpty {
                 VStack(spacing: 6) {
                     Text(store.snapshot == nil
@@ -43,18 +35,222 @@ struct WatchCountdownView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(12)
             } else {
-                WatchCardStack(minimumTop: 32, fullCards: 2) { layout in
+                WatchCardStack(fullCards: 2, peekFraction: 0.08) { layout in
                     ForEach(items) { item in
-                        WatchCountdownCard(item: item, now: now, layout: layout)
-                            .watchCardScrollEffect(layout)
+                        NavigationLink(value: WatchCountdownPreviewRoute(id: item.id)) {
+                            WatchCountdownCard(item: item, now: now, isChinese: isChinese)
+                                .frame(maxWidth: .infinity)
+                                .frame(minHeight: layout.cardHeight, maxHeight: layout.largeText ? nil : layout.cardHeight)
+                        }
+                        .buttonStyle(.plain)
+                        .watchCardScrollEffect(layout)
                     }
                 }
             }
         }
-        .frame(maxHeight: .infinity, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Color.black.ignoresSafeArea())
+        .navigationDestination(for: WatchCountdownPreviewRoute.self) { route in
+            WatchCountdownPreviewView(countdownID: route.id)
+        }
         .task {
-            if !showsPreviewData && (store.snapshot == nil || store.lanConnected) { store.refresh() }
+            if store.snapshot == nil || store.lanConnected { store.refresh() }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30))
+                now = Date()
+            }
+        }
+    }
+}
+
+private struct WatchCountdownDisplay {
+    let item: WatchCountdown
+    let now: Date
+    let isChinese: Bool
+
+    var calendar: Calendar {
+        var value = Calendar.current
+        value.timeZone = TimeZone(identifier: item.timeZoneIdentifier) ?? .current
+        return value
+    }
+
+    var dayDelta: Int {
+        guard let target = item.targetDate else { return 0 }
+        return calendar.dateComponents([.day], from: calendar.startOfDay(for: now),
+                                       to: calendar.startOfDay(for: target)).day ?? 0
+    }
+
+    var isPast: Bool {
+        item.targetDate != nil && (dayDelta < 0 || item.ended)
+    }
+
+    var isTodayTimed: Bool {
+        item.targetDate != nil && dayDelta == 0 && item.timeEnabled && !item.ended
+    }
+
+    var isToday: Bool {
+        item.targetDate != nil && dayDelta == 0 && !isTodayTimed
+    }
+
+    var photo: CGImage? {
+        guard let coverData = item.coverData,
+              let source = CGImageSourceCreateWithData(coverData as CFData, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)
+    }
+
+    var coverImageName: String? {
+        WatchDemoData.coverImageName(for: item.id)
+    }
+
+    var hasCover: Bool {
+        photo != nil || coverImageName != nil
+    }
+
+    var palette: HomeCardPalette {
+        HomeCardPalette.forList(item.colorArgb)
+    }
+
+    var foregroundColor: Color {
+        hasCover ? .white : (palette.isLight ? HomeCardPalette.darkInk : .white)
+    }
+
+    func leadText(includeFuture: Bool) -> String? {
+        guard item.targetDate != nil, !isToday else { return nil }
+        if isPast { return isChinese ? "已经" : "Since" }
+        return includeFuture ? (isChinese ? "还有" : "In") : nil
+    }
+
+    var valueText: String {
+        guard let target = item.targetDate else { return "—" }
+        if isTodayTimed {
+            let minutes = max(0, Int(target.timeIntervalSince(now) / 60))
+            return minutes >= 60 ? "\(minutes / 60)" : "\(minutes)"
+        }
+        if isToday { return isChinese ? "今天" : "Today" }
+        return "\(abs(dayDelta))"
+    }
+
+    var unitText: String? {
+        guard let target = item.targetDate, !isToday else { return nil }
+        if isTodayTimed {
+            let minutes = max(0, Int(target.timeIntervalSince(now) / 60))
+            return minutes >= 60 ? (isChinese ? "小时" : "hr") : (isChinese ? "分钟" : "min")
+        }
+        return isChinese ? "天" : (abs(dayDelta) == 1 ? "day" : "days")
+    }
+
+    var dateText: String {
+        item.dateLabel.isEmpty ? (isChinese ? "无日期" : "No date") : item.dateLabel
+    }
+}
+
+private struct WatchCountdownCard: View {
+    let item: WatchCountdown
+    let now: Date
+    let isChinese: Bool
+
+    var body: some View {
+        let display = WatchCountdownDisplay(item: item, now: now, isChinese: isChinese)
+        let shape = RoundedRectangle(cornerRadius: WatchCardLayout.cornerRadius, style: .continuous)
+
+        ZStack {
+            cardBackground(display)
+
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(item.title)
+                        .font(.system(size: 15, weight: .semibold))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Spacer(minLength: 4)
+                    Text(display.dateText)
+                        .font(.system(size: 11))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .opacity(0.85)
+                }
+
+                Spacer(minLength: 2)
+
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    if let lead = display.leadText(includeFuture: true) {
+                        Text(lead)
+                            .font(.system(size: 12, weight: .semibold))
+                            .opacity(0.9)
+                    }
+                    Text(display.valueText)
+                        .font(.system(size: display.isToday ? 24 : 34, weight: .bold))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    if let unit = display.unitText {
+                        Text(unit)
+                            .font(.system(size: 13, weight: .semibold))
+                    }
+                }
+            }
+            .foregroundStyle(display.foregroundColor)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+        }
+        .clipShape(shape)
+        .contentShape(shape)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func cardBackground(_ display: WatchCountdownDisplay) -> some View {
+        if let photo = display.photo {
+            Color.clear
+                .overlay {
+                    Image(decorative: photo, scale: 1, orientation: .up)
+                        .resizable()
+                        .scaledToFill()
+                }
+                .overlay { Color.black.opacity(0.38) }
+                .clipped()
+        } else if let name = display.coverImageName {
+            Color.clear
+                .overlay {
+                    Image(name)
+                        .resizable()
+                        .scaledToFill()
+                }
+                .overlay { Color.black.opacity(0.38) }
+                .clipped()
+        } else {
+            let palette = display.palette
+            HomeCardGradient(colors: palette.colors, centerX: palette.centerX,
+                             cornerRadius: WatchCardLayout.cornerRadius)
+        }
+    }
+}
+
+struct WatchCountdownPreviewView: View {
+    let countdownID: String
+
+    @EnvironmentObject private var store: WatchListStore
+    @Environment(\.locale) private var locale
+
+    @State private var now = Date()
+
+    private var isChinese: Bool { locale.identifier.lowercased().hasPrefix("zh") }
+
+    var body: some View {
+        Group {
+            if let item = store.countdowns.first(where: { $0.id == countdownID }) {
+                previewContent(item)
+            } else {
+                Text(isChinese ? "倒数日不可用" : "Countdown unavailable")
+                    .font(.headline)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.black.ignoresSafeArea())
+            }
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(30))
                 now = Date()
@@ -62,184 +258,124 @@ struct WatchCountdownView: View {
         }
     }
 
-    private static func designCountdowns(now: Date) -> [WatchCountdown] {
-        let calendar = Calendar.current
-        let newYear = calendar.date(from: DateComponents(year: 2027, month: 1, day: 1)) ?? now
-        let firstMeet = calendar.date(byAdding: .day, value: -12, to: now) ?? now
-        let gaokao = calendar.date(from: DateComponents(year: 2026, month: 6, day: 8)) ?? now
-        return [
-            previewItem("demo-countdown-2027", "2027", target: newYear, ended: false,
-                        color: 0xFFFF_A000, icon: "timer"),
-            previewItem("demo-countdown-first-meet", "初次见面", target: firstMeet, ended: true,
-                        color: 0xFF8B_A446, icon: "timer"),
-            previewItem("demo-countdown-gaokao", "高考结束", target: gaokao, ended: true,
-                        color: 0xFF34_C759, icon: "timer")
-        ]
-    }
+    @ViewBuilder
+    private func previewContent(_ item: WatchCountdown) -> some View {
+        let display = WatchCountdownDisplay(item: item, now: now, isChinese: isChinese)
 
-    private static func previewItem(_ id: String, _ title: String, target: Date, ended: Bool,
-                                    color: UInt32, icon: String) -> WatchCountdown {
-        let zone = TimeZone.current
-        let previewLocale = Locale(identifier: "zh-Hans")
-        let firstLine = target.formatted(Date.FormatStyle(date: .numeric, time: .omitted,
-                                                           locale: previewLocale, timeZone: zone)
-            .year().month(.defaultDigits).day())
-        let secondLine = target.formatted(Date.FormatStyle(date: .numeric, time: .omitted,
-                                                            locale: previewLocale, timeZone: zone)
-            .year().weekday(.wide))
-        return WatchCountdown(id: id, title: title, targetDate: target, ended: ended, timeEnabled: false,
-                              timeZoneIdentifier: zone.identifier, colorArgb: color, icon: icon,
-                              dateLabel: firstLine, yearWeekdayLabel: secondLine, coverData: nil)
-    }
-}
+        ZStack(alignment: .bottom) {
+            previewBackground(display)
+                .ignoresSafeArea()
 
-private struct WatchCountdownCard: View {
-    @Environment(\.locale) private var locale
-    let item: WatchCountdown
-    let now: Date
-    let layout: WatchCardLayout
+            VStack(spacing: 0) {
+                Text(item.title)
+                    .font(.system(size: 15, weight: .medium))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
 
-    private var calendar: Calendar {
-        var value = Calendar.current
-        value.timeZone = TimeZone(identifier: item.timeZoneIdentifier) ?? .current
-        return value
-    }
-
-    private var dayDelta: Int {
-        guard let target = item.targetDate else { return 0 }
-        return calendar.dateComponents([.day], from: calendar.startOfDay(for: now),
-                                       to: calendar.startOfDay(for: target)).day ?? 0
-    }
-
-    private var timedValue: (value: String, unit: String) {
-        let minutes = max(0, Int((item.targetDate?.timeIntervalSince(now) ?? 0) / 60))
-        if minutes >= 60 {
-            return ("\(minutes / 60)", isChinese ? "小时" : "hr")
-        }
-        return ("\(minutes)", isChinese ? "分钟" : "min")
-    }
-
-    private var isChinese: Bool {
-        locale.identifier.lowercased().hasPrefix("zh")
-    }
-
-    private var photo: CGImage? {
-        guard let coverData = item.coverData,
-              let source = CGImageSourceCreateWithData(coverData as CFData, nil) else { return nil }
-        return CGImageSourceCreateImageAtIndex(source, 0, nil)
-    }
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: WatchCardLayout.cornerRadius, style: .continuous)
-        ZStack(alignment: .bottomLeading) {
-            background
-
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .top, spacing: 5) {
-                    Text(item.title)
-                        .font(.system(size: 15, weight: .bold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                    Spacer(minLength: 2)
-                    Text(item.dateLabel.isEmpty ? (isChinese ? "无日期" : "No date") : item.dateLabel)
-                        .font(.system(size: 10, weight: .medium))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.72)
-                        .foregroundStyle(.white.opacity(0.82))
-                }
-
-                Spacer(minLength: 2)
-
-                HStack(alignment: .lastTextBaseline, spacing: 4) {
-                    if item.targetDate != nil && dayDelta != 0 {
-                        Text(dayDelta < 0 || item.ended ? (isChinese ? "已经" : "Since") : (isChinese ? "还有" : "In"))
-                            .font(.system(size: 12, weight: .semibold))
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    if let lead = display.leadText(includeFuture: false) {
+                        Text(lead)
+                            .font(.system(size: 13, weight: .semibold))
+                            .opacity(0.9)
                     }
-                    if item.targetDate == nil {
-                        Text("—")
-                            .font(.system(size: 34, weight: .heavy, design: .rounded))
-                    } else if dayDelta == 0 && item.timeEnabled && !item.ended {
-                        Text(timedValue.value)
-                            .font(.system(size: 34, weight: .heavy, design: .rounded))
-                            .monospacedDigit()
-                        Text(timedValue.unit)
-                            .font(.system(size: 12, weight: .bold))
-                    } else if dayDelta == 0 {
-                        Text(isChinese ? "今天" : "Today")
-                            .font(.system(size: 25, weight: .heavy, design: .rounded))
-                    } else {
-                        Text("\(abs(dayDelta))")
-                            .font(.system(size: 41, weight: .heavy, design: .rounded))
-                            .monospacedDigit()
-                        Text(isChinese ? "天" : (abs(dayDelta) == 1 ? "day" : "days"))
-                            .font(.system(size: 13, weight: .bold))
+                    Text(display.valueText)
+                        .font(.system(size: display.isToday ? 36 : 48, weight: .heavy))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.65)
+                    if let unit = display.unitText {
+                        Text(unit)
+                            .font(.system(size: 14, weight: .semibold))
+                            .opacity(0.9)
                     }
                 }
-                .lineLimit(1)
-                .minimumScaleFactor(0.72)
-                .foregroundStyle(.white)
 
                 if !item.yearWeekdayLabel.isEmpty {
                     Text(item.yearWeekdayLabel)
-                        .font(.system(size: 9, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.77))
+                        .font(.system(size: 12, weight: .medium))
+                        .opacity(0.78)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .padding(.top, 2)
                 }
             }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 9)
+            .foregroundStyle(display.foregroundColor)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 14)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .watchCardSize(layout)
-        .clipShape(shape)
-        .overlay { shape.strokeBorder(Color.white.opacity(0.12), lineWidth: 1) }
-        .contentShape(shape)
         .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder
-    private var background: some View {
-        if let photo {
-            Image(decorative: photo, scale: 1, orientation: .up)
-                .resizable()
-                .scaledToFill()
-                .overlay {
-                    LinearGradient(colors: [.black.opacity(0.16), .black.opacity(0.38)],
-                                   startPoint: .top, endPoint: .bottom)
-                }
-                .clipped()
-        } else if item.id == "demo-countdown-2027" {
-            Image("demo_firework")
-                .resizable()
-                .scaledToFill()
-                .overlay { Color.black.opacity(0.36) }
-                .clipped()
-        } else if item.id == "demo-countdown-first-meet" {
-            Image("demo_mask")
-                .resizable()
-                .scaledToFill()
-                .overlay { Color.black.opacity(0.40) }
-                .clipped()
+    private func previewBackground(_ display: WatchCountdownDisplay) -> some View {
+        if let photo = display.photo {
+            photoBackdrop(Image(decorative: photo, scale: 1, orientation: .up))
+        } else if let name = display.coverImageName {
+            photoBackdrop(Image(name))
         } else {
-            ZStack {
-                LinearGradient(colors: [Color(argb: item.colorArgb).opacity(0.78),
-                                        Color(argb: item.colorArgb).opacity(0.92),
-                                        Color.black.opacity(0.7)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-                Image(systemName: item.icon)
-                    .font(.system(size: 54, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.16))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                    .padding(14)
+            let colors = display.palette.colors
+            GeometryReader { geo in
+                let compact = geo.size.height < 220
+                let glowSize: CGFloat = compact ? 104 : 130
+                let iconSize: CGFloat = compact ? 58 : 76
+                let topOffset: CGFloat = compact ? 12 : 20
+
+                ZStack(alignment: .top) {
+                    LinearGradient(
+                        stops: [
+                            .init(color: colors[0], location: 0),
+                            .init(color: colors[1], location: 0.55),
+                            .init(color: colors[2], location: 1)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+
+                    ZStack {
+                        Circle()
+                            .fill(RadialGradient(colors: [Color.white.opacity(0.28), .clear],
+                                                 center: .center, startRadius: 0, endRadius: glowSize / 2))
+                            .frame(width: glowSize, height: glowSize)
+                        AppSymbol(display.item.icon)
+                            .frame(width: iconSize, height: iconSize)
+                            .foregroundStyle(.white)
+                            .shadow(color: .black.opacity(0.22), radius: 3, x: 0, y: 6)
+                    }
+                    .padding(.top, topOffset)
+                    .accessibilityHidden(true)
+                }
             }
         }
+    }
+
+    private func photoBackdrop(_ image: Image) -> some View {
+        Color.clear
+            .overlay {
+                image
+                    .resizable()
+                    .scaledToFill()
+            }
+            .overlay {
+                LinearGradient(
+                    stops: [
+                        .init(color: .black.opacity(0.15), location: 0),
+                        .init(color: .black.opacity(0.05), location: 0.40),
+                        .init(color: .black.opacity(0.60), location: 1)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
+            .clipped()
     }
 }
 
 #if DEBUG
 #Preview("Countdown · 46 mm") {
-    NavigationStack { WatchCountdownView(showsPreviewData: true) }
-        .environmentObject(WatchListStore(preview: .designPreview))
+    NavigationStack { WatchCountdownView() }
+        .environmentObject(WatchListStore(preview: .init(version: 0, lists: [])))
         .environment(\.locale, Locale(identifier: "zh-Hans"))
         .preferredColorScheme(.dark)
 }

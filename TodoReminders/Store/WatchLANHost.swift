@@ -18,7 +18,7 @@ private final class WatchLANHost: ObservableObject {
     private var generation = UUID()
     private let headerLimit = 2_048
 
-    func start(store: ReminderStore, countdowns: CountdownStore, calendar: CalendarStore) {
+    func start(store: ReminderStore, countdowns: CountdownStore, calendar: CalendarStore, courses: CourseStore) {
         guard !running else { return }
         failed = false
         guard let address = LanSyncService.localIPv4(), WatchLANWire.isLocalIPv4(address) else {
@@ -53,14 +53,15 @@ private final class WatchLANHost: ObservableObject {
                     }
                 }
             }
-            listener.newConnectionHandler = { [weak self, weak store, weak countdowns, weak calendar] connection in
+            listener.newConnectionHandler = { [weak self, weak store, weak countdowns, weak calendar, weak courses] connection in
                 Task { @MainActor in
-                    guard let self, let store, let countdowns, let calendar,
+                    guard let self, let store, let countdowns, let calendar, let courses,
                           self.generation == startID else {
                         connection.cancel()
                         return
                     }
-                    self.accept(connection, key: key, store: store, countdowns: countdowns, calendar: calendar)
+                    self.accept(connection, key: key, store: store, countdowns: countdowns,
+                                calendar: calendar, courses: courses)
                 }
             }
             listener.start(queue: .main)
@@ -84,7 +85,7 @@ private final class WatchLANHost: ObservableObject {
     }
 
     private func accept(_ connection: NWConnection, key: SymmetricKey, store: ReminderStore,
-                        countdowns: CountdownStore, calendar: CalendarStore) {
+                        countdowns: CountdownStore, calendar: CalendarStore, courses: CourseStore) {
         guard connections.count < 8 else { connection.cancel(); return }
         let id = UUID()
         connections[id] = connection
@@ -93,11 +94,12 @@ private final class WatchLANHost: ObservableObject {
             try? await Task.sleep(for: .seconds(10))
             if !Task.isCancelled { self?.close(id) }
         }
-        receive(id, buffer: Data(), key: key, store: store, countdowns: countdowns, calendar: calendar)
+        receive(id, buffer: Data(), key: key, store: store, countdowns: countdowns,
+                calendar: calendar, courses: courses)
     }
 
     private func receive(_ id: UUID, buffer: Data, key: SymmetricKey, store: ReminderStore,
-                         countdowns: CountdownStore, calendar: CalendarStore) {
+                         countdowns: CountdownStore, calendar: CalendarStore, courses: CourseStore) {
         connections[id]?.receive(minimumIncompleteLength: 1, maximumLength: 4_096) { [weak self] data, _, complete, error in
             Task { @MainActor in
                 guard let self, self.connections[id] != nil else { return }
@@ -111,7 +113,7 @@ private final class WatchLANHost: ObservableObject {
                     let body = packet[separator.upperBound...]
                     if body.count >= length {
                         self.respond(id, body: Data(body.prefix(length)), key: key, store: store,
-                                     countdowns: countdowns, calendar: calendar)
+                                     countdowns: countdowns, calendar: calendar, courses: courses)
                         return
                     }
                 } else if packet.count > self.headerLimit {
@@ -122,7 +124,7 @@ private final class WatchLANHost: ObservableObject {
                     self.close(id)
                 } else {
                     self.receive(id, buffer: packet, key: key, store: store, countdowns: countdowns,
-                                 calendar: calendar)
+                                 calendar: calendar, courses: courses)
                 }
             }
         }
@@ -141,7 +143,7 @@ private final class WatchLANHost: ObservableObject {
     }
 
     private func respond(_ id: UUID, body: Data, key: SymmetricKey, store: ReminderStore,
-                         countdowns: CountdownStore, calendar: CalendarStore) {
+                         countdowns: CountdownStore, calendar: CalendarStore, courses: CourseStore) {
         let now = Date()
         seenRequests = seenRequests.filter { $0.value > now }
         guard let request = try? WatchLANWire.open(WatchLANWire.Request.self, data: body, key: key, direction: .request),
@@ -152,7 +154,7 @@ private final class WatchLANHost: ObservableObject {
         }
         seenRequests[request.id] = request.sentAt.addingTimeInterval(WatchLANWire.maximumAge)
         let reply = WatchReminderPublisher.respondToLAN(request, store: store, countdowns: countdowns,
-                                                        calendar: calendar)
+                                                        calendar: calendar, courses: courses)
         guard let data = try? WatchLANWire.seal(reply, key: key, direction: .reply) else {
             send(id, status: "500 Internal Server Error", body: Data())
             return
@@ -178,6 +180,7 @@ struct WatchLANHostView: View {
     @EnvironmentObject private var store: ReminderStore
     @EnvironmentObject private var countdownStore: CountdownStore
     @EnvironmentObject private var calendarStore: CalendarStore
+    @EnvironmentObject private var courseStore: CourseStore
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var host = WatchLANHost()
 
@@ -194,7 +197,8 @@ struct WatchLANHostView: View {
                     if host.running {
                         host.stop()
                     } else {
-                        host.start(store: store, countdowns: countdownStore, calendar: calendarStore)
+                        host.start(store: store, countdowns: countdownStore, calendar: calendarStore,
+                                   courses: courseStore)
                     }
                 }
                 if host.failed { Text("Connect this iPhone to Wi-Fi and allow Local Network access for Chrono.") }

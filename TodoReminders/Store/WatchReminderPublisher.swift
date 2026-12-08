@@ -12,18 +12,21 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
     private let store: ReminderStore
     private let countdownStore: CountdownStore
     private let calendarStore: CalendarStore
+    private let courseStore: CourseStore
     private let session: WCSession?
     private var changes: AnyCancellable?
     private var foreground: AnyCancellable?
     private var lastLists: [WatchReminderList]?
     private var lastCountdowns: [WatchCountdown]?
     private var lastCalendarEntries: [WatchCalendarEntry]?
+    private var lastCourses: [WatchCourseOccurrence]?
     private var inlineSnapshot: Data?
 
-    init(store: ReminderStore, countdowns: CountdownStore, calendar: CalendarStore) {
+    init(store: ReminderStore, countdowns: CountdownStore, calendar: CalendarStore, courses: CourseStore) {
         self.store = store
         self.countdownStore = countdowns
         calendarStore = calendar
+        courseStore = courses
         session = WCSession.isSupported() ? .default : nil
         super.init()
         guard let session else { return }
@@ -36,6 +39,7 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
             countdowns.$showHidden.dropFirst().map { _ in () }.eraseToAnyPublisher(),
             calendar.$events.dropFirst().map { _ in () }.eraseToAnyPublisher(),
             calendar.$calendars.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            courses.$book.dropFirst().map { _ in () }.eraseToAnyPublisher(),
         ]
         changes = Publishers.MergeMany(publishers)
             .debounce(for: .milliseconds(250), scheduler: RunLoop.main)
@@ -65,7 +69,8 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
         let regularLists = store.reminderLists.filter { !$0.isExternal }.map { list in
             let rows = list.sortedReminders.flatMap { reminder in
                 [WatchReminderRow(id: reminder.id, sourceListID: list.id, title: reminder.title,
-                                  completed: reminder.completed, dueAt: reminder.dueAt)]
+                                  completed: reminder.completed, dueAt: reminder.dueAt,
+                                  quadrant: Quadrant.of(reminder).rawValue)]
                 + reminder.subtasks.map { subtask in
                     WatchReminderRow(id: subtask.id, parentID: reminder.id, sourceListID: list.id,
                                      title: subtask.title, completed: subtask.completed)
@@ -80,7 +85,8 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
                 let rows = store.reminders(for: kind).map { ref in
                     WatchReminderRow(id: ref.reminder.id, sourceListID: ref.listId,
                                      title: ref.reminder.title, completed: ref.reminder.completed,
-                                     dueAt: ref.reminder.dueAt)
+                                     dueAt: ref.reminder.dueAt,
+                                     quadrant: Quadrant.of(ref.reminder).rawValue)
                 }
                 return WatchReminderList(id: "smart:\(kind.rawValue)", name: kind.title,
                                          colorArgb: kind.cardArgb, icon: kind.systemImage,
@@ -199,6 +205,37 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
         }
     }
 
+    private static func watchCourses(courses: CourseStore, calendar: CalendarStore,
+                                     now: Date = Date()) -> [WatchCourseOccurrence] {
+        let today = CourseDay.epochDay(now)
+        let book = courses.book
+        let events = calendar.events
+        var out: [WatchCourseOccurrence] = []
+        for offset in Int64(-14)...Int64(30) {
+            let epochDay = today + offset
+            let dayDate = CourseDay.date(epochDay)
+            for occ in courseOccurrences(on: epochDay, events: events, book: book) {
+                let course = book.course(occ.slot.courseId)
+                let rawName = course?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let name = rawName.isEmpty ? occ.event.title : rawName
+                let teacher = course?.teacher.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let room = occ.room.trimmingCharacters(in: .whitespacesAndNewlines)
+                out.append(WatchCourseOccurrence(
+                    id: occ.id,
+                    courseId: occ.slot.courseId,
+                    name: name,
+                    teacher: teacher,
+                    room: room,
+                    colorArgb: course?.colorArgb ?? 0xFF34C759,
+                    startAt: occ.start,
+                    endAt: occ.end,
+                    day: dayDate
+                ))
+            }
+        }
+        return out
+    }
+
     private func publish(force: Bool = false) {
         // No isPaired / isWatchAppInstalled gate: those flags can lag behind the real state (notably in the
         // simulator), and a stale `false` used to drop every snapshot. updateApplicationContext reports a real
@@ -212,9 +249,11 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
         let window = Self.calendarWindow(around: Date())
         let calendarEntries = Self.watchCalendarEntries(calendar: calendarStore, reminders: store,
                                                         countdowns: countdownStore, window: window)
-        guard force || lists != lastLists || countdowns != lastCountdowns || calendarEntries != lastCalendarEntries else { return }
+        let courses = Self.watchCourses(courses: courseStore, calendar: calendarStore)
+        guard force || lists != lastLists || countdowns != lastCountdowns
+                || calendarEntries != lastCalendarEntries || courses != lastCourses else { return }
         let snapshot = Self.snapshot(lists, countdowns: countdowns, calendarEntries: calendarEntries,
-                                     calendarWindow: window)
+                                     calendarWindow: window, courses: courses)
 
         do {
             let data = try JSONEncoder().encode(snapshot)
@@ -234,6 +273,7 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
             lastLists = lists
             lastCountdowns = countdowns
             lastCalendarEntries = calendarEntries
+            lastCourses = courses
         } catch {
             Self.lastPublishStatus = "failed: \(error.localizedDescription)"
             NSLog("Could not transfer Chrono lists to Apple Watch: %@", error.localizedDescription)
@@ -249,17 +289,20 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
 
     private static func snapshot(_ lists: [WatchReminderList], countdowns: [WatchCountdown],
                                  calendarEntries: [WatchCalendarEntry],
-                                 calendarWindow: WatchCalendarWindow? = nil) -> WatchListsSnapshot {
+                                 calendarWindow: WatchCalendarWindow? = nil,
+                                 courses: [WatchCourseOccurrence]? = nil) -> WatchListsSnapshot {
         let defaults = UserDefaults.standard
         let timestamp = Int(Date().timeIntervalSince1970 * 1_000)
         let version = max(timestamp, defaults.integer(forKey: versionKey) + 1)
         defaults.set(version, forKey: versionKey)
         return WatchListsSnapshot(version: UInt64(version), lists: lists, countdowns: countdowns,
-                                  calendarEntries: calendarEntries, calendarWindow: calendarWindow)
+                                  calendarEntries: calendarEntries, calendarWindow: calendarWindow,
+                                  courses: courses)
     }
 
     static func respondToLAN(_ request: WatchLANWire.Request, store: ReminderStore,
-                             countdowns: CountdownStore, calendar: CalendarStore) -> WatchLANWire.Reply {
+                             countdowns: CountdownStore, calendar: CalendarStore,
+                             courses: CourseStore? = nil) -> WatchLANWire.Reply {
         let accepted = apply(request.action, to: store)
         let window = calendarWindow(around: request.action.calendarMonth ?? Date())
         return WatchLANWire.Reply(
@@ -268,7 +311,8 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
             snapshot: snapshot(watchLists(in: store), countdowns: watchCountdowns(in: countdowns),
                               calendarEntries: watchCalendarEntries(calendar: calendar, reminders: store,
                                                                     countdowns: countdowns, window: window),
-                              calendarWindow: window)
+                              calendarWindow: window,
+                              courses: courses.map { watchCourses(courses: $0, calendar: calendar) })
         )
     }
 
@@ -378,7 +422,8 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
                         calendar: self.calendarStore, reminders: self.store,
                         countdowns: self.countdownStore, window: window
                     ),
-                    calendarWindow: window
+                    calendarWindow: window,
+                    courses: Self.watchCourses(courses: self.courseStore, calendar: self.calendarStore)
                 )
                 if let data = try? JSONEncoder().encode(payload) {
                     if data.count > 45_000 {

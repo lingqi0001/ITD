@@ -1,12 +1,11 @@
 import SwiftUI
+import WatchKit
 
 struct WatchMyListsView: View {
     @EnvironmentObject private var store: WatchListStore
 
     var body: some View {
-        VStack(spacing: 0) {
-            WatchListHeader(title: Text("My Lists"))
-
+        Group {
             if store.lists.isEmpty {
                 WatchListEmptyState(
                     title: store.snapshot == nil ? "Waiting for iPhone" : "No lists yet",
@@ -14,7 +13,7 @@ struct WatchMyListsView: View {
                     showsLANLink: store.snapshot == nil
                 )
             } else {
-                WatchCardStack { layout in
+                WatchCardStack(minimumTop: 32) { layout in
                     ForEach(store.lists) { list in
                         NavigationLink(value: list.id) {
                             WatchListCard(list: list, layout: layout)
@@ -25,8 +24,10 @@ struct WatchMyListsView: View {
                 }
             }
         }
-        .frame(maxHeight: .infinity, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Color.black.ignoresSafeArea())
+        .navigationTitle("My Lists")
+        .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(for: String.self) { listID in
             WatchListDetailView(listID: listID)
         }
@@ -38,35 +39,38 @@ private struct WatchListCard: View {
     let list: WatchReminderList
     let layout: WatchCardLayout
 
+    private let subtitleColor = Color(red: 161 / 255, green: 161 / 255, blue: 166 / 255)
+
     var body: some View {
-        let palette = HomeCardPalette.forList(list.colorArgb)
-        let shape = RoundedRectangle(cornerRadius: WatchCardLayout.cornerRadius, style: .continuous)
+        let iconTint = HomeCardPalette.forList(list.colorArgb).colors[0]
+        let shape = RoundedRectangle(cornerRadius: WatchCardLayout.cornerRadius)
 
         HStack(spacing: 10) {
-            ListGlyph(systemName: list.icon, size: 24, fontSize: 21)
+            ListGlyph(systemName: list.icon, size: 22, fontSize: 20)
+                .foregroundStyle(iconTint)
                 .frame(width: 26)
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 1) {
-                Text(list.name).font(.headline)
-                if let title = list.firstIncompleteTitle {
-                    Text(title).font(.caption2).opacity(0.82)
-                }
+                Text(list.name)
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                Text(list.latestItemTitle ?? String(localized: "No reminders"))
+                    .font(.caption2)
+                    .foregroundStyle(subtitleColor)
             }
             .lineLimit(layout.largeText ? nil : 1)
             .minimumScaleFactor(0.8)
             .frame(maxWidth: .infinity, alignment: .leading)
 
             Text(list.displayedCount, format: .number)
-                .font(.title3.weight(.bold))
+                .font(.callout.weight(.bold))
                 .monospacedDigit()
+                .foregroundStyle(.white.opacity(0.85))
         }
-        .foregroundStyle(palette.isLight ? HomeCardPalette.darkInk : .white)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .watchCardSize(layout)
-        .background {
-            HomeCardGradient(colors: palette.colors, centerX: palette.centerX,
-                             cornerRadius: WatchCardLayout.cornerRadius)
-        }
+        .background(WatchCardLayout.surface, in: shape)
         .contentShape(shape)
         .accessibilityElement(children: .combine)
     }
@@ -80,6 +84,8 @@ struct WatchListDetailView: View {
     @State private var showsError = false
     @State private var isSaving = false
     @State private var showsCompleted: Bool?
+    /// Rows just ticked while completed ones are hidden: they stay put briefly so a mis-tap can be undone.
+    @State private var lingering: Set<String> = []
 
     var body: some View {
         Group {
@@ -101,7 +107,10 @@ struct WatchListDetailView: View {
         let colors = HomeCardPalette.forList(list.colorArgb).colors
         let tint = colors[1]
         let showingCompleted = showsCompleted ?? list.showCompleted
-        let visibleRows = list.visibleRows(showingCompleted: showingCompleted)
+        let visibleIDs = Set(list.visibleRows(showingCompleted: showingCompleted).map(\.id))
+        let visibleRows = list.rows.filter { row in
+            visibleIDs.contains(row.id) || lingering.contains(row.id) || lingering.contains(row.parentID ?? "")
+        }
 
         return VStack(spacing: 0) {
             WatchListHeader(title: Text(list.name), count: list.displayedCount, tint: tint)
@@ -114,8 +123,9 @@ struct WatchListDetailView: View {
                         reminderCard(row, tint: tint, layout: layout)
                     }
                     .buttonStyle(.plain)
-                    .disabled(isSaving)
                     .watchCardScrollEffect(layout)
+                    .transition(.asymmetric(insertion: .opacity,
+                                            removal: .opacity.combined(with: .scale(scale: 0.88))))
                 }
                 if visibleRows.isEmpty {
                     Text(store.snapshot == nil && !store.lanConnected ? "Waiting for iPhone" : "No reminders to show")
@@ -136,17 +146,22 @@ struct WatchListDetailView: View {
                             .background(colors[2], in: Capsule())
                     }
                     .buttonStyle(.plain)
-                    .disabled(isSaving || (store.snapshot == nil && !store.lanConnected))
+                    .disabled(isSaving || (!WatchDemoData.isDemo(listID) && store.snapshot == nil && !store.lanConnected))
                     .watchCardScrollEffect(layout)
                 }
 
                 if list.rows.contains(where: \.completed) {
-                    Button(LocalizedStringKey(showingCompleted ? "Hide Completed" : "Show Completed")) {
-                        showsCompleted = !showingCompleted
+                    Button {
+                        withAnimation(.snappy) { showsCompleted = !showingCompleted }
+                    } label: {
+                        completedToggleCard(showing: showingCompleted, count: list.rows.filter(\.completed).count,
+                                            layout: layout)
                     }
-                    .font(.caption)
+                    .buttonStyle(.plain)
+                    .watchCardScrollEffect(layout)
                 }
             }
+            .animation(.snappy, value: visibleRows.map(\.id))
         }
         .sheet(isPresented: $showsAddReminder) {
             WatchNewReminderView(listID: listID, tint: tint)
@@ -174,7 +189,6 @@ struct WatchListDetailView: View {
             Text(row.title)
                 .font(child ? .subheadline : .body)
                 .foregroundStyle(row.completed ? .secondary : .primary)
-                .strikethrough(row.completed)
                 .lineLimit(layout.largeText ? nil : (layout.cardHeight < 44 ? 1 : 2))
                 .minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -183,15 +197,47 @@ struct WatchListDetailView: View {
         .background(WatchCardLayout.surface, in: shape)
         .contentShape(shape)
         .padding(.leading, child ? 16 : 0)
+        .animation(.snappy(duration: 0.2), value: row.completed)
         .accessibilityValue(row.completed ? Text("Completed") : Text("Incomplete"))
     }
 
+    /// Same card as the reminders above, in muted ink: eye icon, label, and how many are done.
+    private func completedToggleCard(showing: Bool, count: Int, layout: WatchCardLayout) -> some View {
+        let shape = RoundedRectangle(cornerRadius: WatchCardLayout.cornerRadius, style: .continuous)
+        return HStack(spacing: 10) {
+            Image(systemName: showing ? "eye.slash" : "eye")
+                .font(.system(size: 15, weight: .semibold))
+                .frame(width: 21)
+                .accessibilityHidden(true)
+            Text(LocalizedStringKey(showing ? "Hide Completed" : "Show Completed"))
+                .font(.system(size: 15, weight: .semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(count, format: .number)
+                .font(.system(size: 15, weight: .bold))
+                .monospacedDigit()
+        }
+        .foregroundStyle(Color(argb: 0xFFA1A1A6))
+        .watchCardSize(layout)
+        .background(WatchCardLayout.surface, in: shape)
+        .contentShape(shape)
+    }
+
     private func toggle(_ row: WatchReminderRow) {
-        isSaving = true
+        // The store flips the row at once; only a failure needs the user's attention.
+        WKInterfaceDevice.current().play(.click)
+        let list = store.lists.first { $0.id == listID }
+        if !row.completed, !(showsCompleted ?? list?.showCompleted ?? true) {
+            lingering.insert(row.id)
+            Task {
+                try? await Task.sleep(for: .seconds(1.2))
+                withAnimation(.snappy) { _ = lingering.remove(row.id) }
+            }
+        }
         Task {
             let accepted = await store.submit(.init(action: .toggle, listID: listID, row: row))
-            isSaving = false
-            showsError = !accepted
+            if !accepted { showsError = true }
         }
     }
 }
@@ -286,32 +332,16 @@ private struct WatchListEmptyState: View {
 }
 
 #if DEBUG
-extension WatchListsSnapshot {
-    static let designPreview = WatchListsSnapshot(version: 0, lists: [
-        previewList("工作", color: 0xFF007AFF, icon: "briefcase.fill", titles: [
-            "提交周报", "准备周三评审", "回复客户邮件", "预订会议室", "更新项目文档", "约下周一对一", "发出反馈", "检查设计稿"
-        ]),
-        previewList("买菜", color: 0xFF34C759, icon: "cart.fill", titles: ["牛奶", "鸡蛋", "面包", "水果"]),
-        previewList("读书", color: 0xFFFF9500, icon: "book.fill", titles: ["读完第 6 章", "整理摘录", "写读书笔记"]),
-        previewList("生日礼物", color: 0xFFFFCC00, icon: "gift.fill", titles: ["买包装纸", "写生日贺卡"])
-    ])
-
-    private static func previewList(_ name: String, color: UInt32, icon: String, titles: [String]) -> WatchReminderList {
-        WatchReminderList(id: name, name: name, colorArgb: color, icon: icon, showCompleted: true,
-                          rows: titles.map { WatchReminderRow(id: $0, title: $0, completed: false) })
-    }
-}
-
 #Preview("My Lists") {
     NavigationStack { WatchMyListsView() }
-        .environmentObject(WatchListStore(preview: .designPreview))
+        .environmentObject(WatchListStore(preview: .init(version: 0, lists: [])))
         .environment(\.locale, Locale(identifier: "zh-Hans"))
         .preferredColorScheme(.dark)
 }
 
 #Preview("List Details") {
-    NavigationStack { WatchListDetailView(listID: "工作") }
-        .environmentObject(WatchListStore(preview: .designPreview))
+    NavigationStack { WatchListDetailView(listID: "demo-list-work") }
+        .environmentObject(WatchListStore(preview: .init(version: 0, lists: [])))
         .environment(\.locale, Locale(identifier: "zh-Hans"))
         .preferredColorScheme(.dark)
 }

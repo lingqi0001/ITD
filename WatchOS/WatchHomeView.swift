@@ -1,8 +1,6 @@
 import SwiftUI
 
 struct WatchHomeView: View {
-    var showsPreviewData = false
-
     @EnvironmentObject private var listStore: WatchListStore
 
     private let accent = Color(red: 242 / 255, green: 131 / 255, blue: 79 / 255)
@@ -24,11 +22,15 @@ struct WatchHomeView: View {
                 if section == .lists {
                     WatchMyListsView()
                 } else if section == .calendar {
-                    WatchCalendarView(showsPreviewData: showsPreviewData)
+                    WatchCalendarView()
                 } else if section == .countdown {
-                    WatchCountdownView(showsPreviewData: showsPreviewData)
+                    WatchCountdownView()
                 } else if section == .timers {
                     WatchTimerHomeView()
+                } else if section == .quadrant {
+                    WatchQuadrantView()
+                } else if section == .courses {
+                    WatchCourseView()
                 } else if section == .settings {
                     WatchSettingsView()
                 } else {
@@ -68,7 +70,6 @@ struct WatchHomeView: View {
         .accessibilityElement(children: .combine)
     }
     private func subtitle(for section: WatchHomeSection) -> Text {
-        if showsPreviewData { return Text(section.previewSubtitle) }
         if section == .lists {
             let lists = listStore.lists.count
             let reminders = listStore.lists.filter { !$0.isSmartList }
@@ -82,6 +83,29 @@ struct WatchHomeView: View {
             let today = Calendar.current.startOfDay(for: Date())
             let count = listStore.calendarEntries.filter { Calendar.current.isDate($0.day, inSameDayAs: today) }.count
             if count > 0 { return Text("\(count) events today") }
+        }
+        if section == .quadrant {
+            let open = WatchQuadrantView.items(in: listStore.lists, quadrant: .importantUrgent)
+                .filter { !$0.completed }.count
+            if open > 0 { return Text("Important and urgent · \(open) items") }
+        }
+        if section == .courses {
+            let now = Date()
+            let todayCourses = listStore.courses(on: now, now: now)
+            if let current = todayCourses.first(where: { $0.startAt <= now && now < $0.endAt }) {
+                let detail = [current.name, current.room]
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty }
+                    .joined(separator: " ")
+                return Text("In class · \(detail)")
+            }
+            if let next = todayCourses.first(where: { $0.startAt > now }) {
+                let detail = [next.name, next.room]
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty }
+                    .joined(separator: " ")
+                return Text("Next · \(detail)")
+            }
         }
         return Text(section.subtitle)
     }
@@ -143,19 +167,6 @@ private enum WatchHomeSection: String, CaseIterable, Identifiable {
         }
     }
 
-    var previewSubtitle: LocalizedStringKey {
-        switch self {
-        case .lists: "4 lists · 17 items"
-        case .iCloudLists: "3 lists · 8 items"
-        case .calendar: "3 events today"
-        case .countdown: "2027 · 25 days left"
-        case .timers: "Focus · 35 min"
-        case .quadrant: "Important and urgent · 3 items"
-        case .courses: "In progress · English B204"
-        case .settings: "Local Network Sync"
-        }
-    }
-
     var symbol: String {
         switch self {
         case .lists, .iCloudLists: AppTab.reminders.symbol
@@ -171,8 +182,8 @@ private enum WatchHomeSection: String, CaseIterable, Identifiable {
 
 #if DEBUG
 #Preview("46 mm design") {
-    WatchHomeView(showsPreviewData: true)
-        .environmentObject(WatchListStore(preview: .designPreview))
+    WatchHomeView()
+        .environmentObject(WatchListStore(preview: .init(version: 0, lists: [])))
         .environmentObject(WatchTimerStore())
         .environment(\.locale, Locale(identifier: "zh-Hans"))
         .preferredColorScheme(.dark)

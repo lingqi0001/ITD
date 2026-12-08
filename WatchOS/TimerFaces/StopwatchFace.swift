@@ -112,13 +112,13 @@ private struct RingStopwatch: View {
                 }
             }
             .frame(width: diameter, height: diameter)
-            VStack(spacing: 2) {
-                let size = diameter * (long ? 0.15 : 0.2)
+            HStack(alignment: .lastTextBaseline, spacing: 0) {
+                let size = diameter * (long ? 0.14 : 0.19)
                 Text(TimerFormat.stopwatchMain(elapsedMs))
                     .font(.system(size: size, weight: .light).monospacedDigit())
                     .foregroundStyle(.primary)
                 Text(TimerFormat.stopwatchFraction(elapsedMs))
-                    .font(.system(size: size * 0.5, weight: .light).monospacedDigit())
+                    .font(.system(size: size * 0.52, weight: .light).monospacedDigit())
                     .foregroundStyle(Color.primary.opacity(0.6))
             }
             .lineLimit(1)

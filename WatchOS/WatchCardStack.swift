@@ -5,6 +5,9 @@ struct WatchCardStack<Content: View>: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     var minimumTop: CGFloat = 0
     var fullCards: CGFloat = 3
+    var peekFraction: CGFloat = 0.38
+    var allowsTopAlignmentForLastCard: Bool = false
+    var scrollPosition: Binding<String?>? = nil
     @ViewBuilder var content: (WatchCardLayout) -> Content
 
     var body: some View {
@@ -13,14 +16,30 @@ struct WatchCardStack<Content: View>: View {
             let topInset = max(0, minimumTop - viewport.frame(in: .global).minY)
             let layout = WatchCardLayout(viewportHeight: viewport.size.height - topInset,
                                          largeText: dynamicTypeSize.isAccessibilitySize, reduceMotion: reduceMotion,
-                                         fullCards: fullCards)
-            ScrollView {
-                LazyVStack(spacing: layout.spacing) {
-                    content(layout)
+                                         fullCards: fullCards, peekFraction: peekFraction,
+                                         allowsTopAlignmentForLastCard: allowsTopAlignmentForLastCard)
+            Group {
+                if let scrollPosition {
+                    ScrollView {
+                        VStack(spacing: layout.spacing) {
+                            content(layout)
+                        }
+                        .scrollTargetLayout()
+                        .padding(.horizontal, 8)
+                        .padding(.top, layout.topPadding)
+                        .padding(.bottom, layout.bottomPadding)
+                    }
+                    .scrollPosition(id: scrollPosition, anchor: .top)
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: layout.spacing) {
+                            content(layout)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.top, layout.topPadding)
+                        .padding(.bottom, layout.bottomPadding)
+                    }
                 }
-                .padding(.horizontal, 8)
-                .padding(.top, layout.topPadding)
-                .padding(.bottom, layout.bottomPadding)
             }
             .scrollIndicators(.hidden)
             .padding(.top, topInset)
@@ -43,11 +62,11 @@ struct WatchCardLayout: Sendable {
     private var rowStride: CGFloat { cardHeight + spacing }
     private var thirdCardTop: CGFloat { topPadding + (fullCards - 1) * rowStride }
 
-    init(viewportHeight: CGFloat, largeText: Bool, reduceMotion: Bool, fullCards: CGFloat = 3) {
+    init(viewportHeight: CGFloat, largeText: Bool, reduceMotion: Bool, fullCards: CGFloat = 3,
+         peekFraction: CGFloat = 0.38, allowsTopAlignmentForLastCard: Bool = false) {
         self.largeText = largeText
         self.reduceMotion = reduceMotion
         self.fullCards = fullCards
-        let peekFraction: CGFloat = 0.38
         let minimumCardHeight: CGFloat = 44
         let availableHeight = viewportHeight - topPadding
         let visibleCards = fullCards + peekFraction
@@ -55,7 +74,11 @@ struct WatchCardLayout: Sendable {
         spacing = min(6, max(2, (availableHeight - minimumCardHeight * visibleCards) / fullCards))
         let fittedCardHeight = max(1, (availableHeight - fullCards * spacing) / visibleCards)
         cardHeight = largeText ? max(minimumCardHeight, fittedCardHeight) : fittedCardHeight
-        bottomPadding = max(16, availableHeight - fullCards * cardHeight - (fullCards - 1) * spacing)
+        if allowsTopAlignmentForLastCard {
+            bottomPadding = max(16, availableHeight - cardHeight - topPadding)
+        } else {
+            bottomPadding = max(16, availableHeight - fullCards * cardHeight - (fullCards - 1) * spacing)
+        }
     }
 
     func cardScale(at top: CGFloat) -> CGFloat {

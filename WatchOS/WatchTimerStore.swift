@@ -232,6 +232,9 @@ final class WatchTimerStore: ObservableObject {
     var currentIntervalSegment: WatchIntervalSegment? {
         intervalSegments.indices.contains(intervalIndex) ? intervalSegments[intervalIndex] : nil
     }
+    var nextIntervalSegment: WatchIntervalSegment? {
+        intervalSegments.indices.contains(intervalIndex + 1) ? intervalSegments[intervalIndex + 1] : nil
+    }
 
     func choose(_ preset: WatchCountdownPreset) {
         selectedSeconds = preset.seconds
@@ -399,6 +402,37 @@ final class WatchTimerStore: ObservableObject {
     }
 
     func skipInterval() { advanceInterval() }
+
+    /// Back to the start of the current phase, or to the previous one when it has barely begun.
+    func previousInterval() {
+        guard !intervalSegments.isEmpty, intervalStatus != .idle else { return }
+        let target: Int
+        if intervalStatus == .finished {
+            target = intervalSegments.count - 1
+        } else if let current = currentIntervalSegment {
+            let remaining = intervalStatus == .running
+                ? (intervalEnd.map { max(Int(ceil($0.timeIntervalSinceNow)), 0) } ?? 0)
+                : intervalPaused
+            let played = current.seconds - remaining
+            target = (played < 3 && intervalIndex > 0) ? intervalIndex - 1 : intervalIndex
+        } else {
+            return
+        }
+        let wasPaused = intervalStatus == .paused
+        intervalIndex = target
+        let seconds = max(intervalSegments[target].seconds, 1)
+        intervalPaused = seconds
+        if wasPaused {
+            intervalEnd = nil
+            intervalStatus = .paused
+            stopTickerIfIdle()
+        } else {
+            intervalEnd = Date().addingTimeInterval(TimeInterval(seconds))
+            intervalStatus = .running
+            startTicker()
+        }
+        WKInterfaceDevice.current().play(.directionDown)
+    }
 
     func stopInterval() {
         intervalStatus = .idle

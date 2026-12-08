@@ -1,8 +1,16 @@
 import SwiftUI
 
 struct WatchSettingsView: View {
+    @EnvironmentObject private var store: WatchListStore
+
     var body: some View {
         List {
+            Section {
+                Toggle("Demo Data", isOn: $store.demoDataEnabled)
+            } footer: {
+                Text("Shows sample lists, countdowns and events alongside your iPhone data.")
+            }
+
             NavigationLink {
                 WatchLANSettingsView()
             } label: {
