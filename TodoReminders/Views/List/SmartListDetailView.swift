@@ -3,6 +3,7 @@ import SwiftUI
 /// Built-in smart lists (Today, Scheduled, All, Flagged, Urgent, Completed), grouped like Apple Reminders.
 struct SmartListDetailView: View {
     let kind: SmartListKind
+    var includesSidebarUtilities = false
 
     @EnvironmentObject private var store: ReminderStore
     @Environment(\.colorScheme) private var colorScheme
@@ -150,6 +151,10 @@ struct SmartListDetailView: View {
                         } label: {
                             Label("Clear All Completed", systemImage: "trash").foregroundStyle(.red)
                         }
+                        }
+                        if includesSidebarUtilities {
+                            AppMenuDivider()
+                            SidebarRemindersMenuItems()
                         }
                     } label: {
                         Image(systemName: "ellipsis")

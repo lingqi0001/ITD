@@ -40,6 +40,11 @@ struct AppSyncSheet: View {
                     Text("This is a manual file backup. It does not sync devices automatically. The JSON file can contain private content, so store it safely.")
                 }.pixelFormSection()
                 LanSyncSection(lan: lan)
+                #if os(iOS) && !targetEnvironment(macCatalyst)
+                Section {
+                    NavigationLink("Watch Local Network Sync") { WatchLANHostView() }
+                }.pixelFormSection()
+                #endif
             }
             .navigationTitle("Sync")
             .menusPixelPage(title: "Sync")

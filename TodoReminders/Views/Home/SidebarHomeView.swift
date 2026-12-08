@@ -4,7 +4,6 @@ import SwiftUI
 /// on iPad that page lives in the app sidebar, so only the content column is shown here.
 struct SidebarHomeView: View {
     @EnvironmentObject private var store: ReminderStore
-    @ObservedObject private var cloudRegion = CloudServiceRegion.shared
     @Environment(\.openAppUtility) private var openUtility
     @Environment(\.appUtilityDestination) private var utilityDestination
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -49,6 +48,12 @@ struct SidebarHomeView: View {
         .onChromePopToRoot(.reminders) { detailPath.removeAll() }
     }
 
+    private var smartListOwnsUtilityMenu: Bool {
+        guard sizeClass == .regular, let route = detailPath.last ?? selected else { return false }
+        if case .smart = route { return true }
+        return false
+    }
+
     private var detailStack: some View {
         NavigationStack(path: $detailPath) {
             Group {
@@ -59,18 +64,16 @@ struct SidebarHomeView: View {
             .sidebarToggleButton()
             .navigationDestination(for: HomeRoute.self) { destination($0) }
             .toolbar {
-                AppToolbarItemGroup(placement: .topBarTrailing) {
-                    AppMenu {
-                        if cloudRegion.isAvailable {
-                            Button { openUtility(.shared) } label: { Label("Join Shared List", systemImage: "square.and.arrow.up") }
-                        }
-                        Button { openUtility(.sync) } label: { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
-                        Button { openUtility(.settings) } label: { Label("Settings", systemImage: "gearshape") }
-                    } label: { Image(systemName: "ellipsis.circle") }
-                    .tint(.primary)
-                    .accessibilityLabel("More")
+                if !smartListOwnsUtilityMenu {
+                    AppToolbarItemGroup(placement: .topBarTrailing) {
+                        AppMenu {
+                            SidebarRemindersMenuItems()
+                        } label: { Image(systemName: "ellipsis.circle") }
+                        .tint(.primary)
+                        .accessibilityLabel("More")
+                    }
+                    .pixelHidesGlass()
                 }
-                .pixelHidesGlass()
             }
         }
     }
@@ -104,7 +107,8 @@ struct SidebarHomeView: View {
 
     @ViewBuilder private func destination(_ route: HomeRoute) -> some View {
         switch route {
-        case .smart(let kind): SmartListDetailView(kind: kind)
+        case .smart(let kind):
+            SmartListDetailView(kind: kind, includesSidebarUtilities: sizeClass == .regular)
         case .list(let id):
             if store.list(id: id)?.isSmartList == true { CustomSmartListView(listId: id) }
             else { ListDetailView(listId: id) }
@@ -112,6 +116,19 @@ struct SidebarHomeView: View {
         case .recentlyDeleted: RecentlyDeletedView()
         case .widget(let route): HomeWidgetDestination(route: route)
         }
+    }
+}
+
+struct SidebarRemindersMenuItems: View {
+    @ObservedObject private var cloudRegion = CloudServiceRegion.shared
+    @Environment(\.openAppUtility) private var openUtility
+
+    var body: some View {
+        if cloudRegion.isAvailable {
+            Button { openUtility(.shared) } label: { Label("Join Shared List", systemImage: "square.and.arrow.up") }
+        }
+        Button { openUtility(.sync) } label: { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
+        Button { openUtility(.settings) } label: { Label("Settings", systemImage: "gearshape") }
     }
 }
 

@@ -1,0 +1,405 @@
+#if os(iOS) && !targetEnvironment(macCatalyst)
+import Combine
+import Foundation
+import UIKit
+import WatchConnectivity
+
+@MainActor
+final class WatchReminderPublisher: NSObject, WCSessionDelegate {
+    private static let versionKey = "chrono.watch.lists.version"
+    /// Outcome of the last attempt to hand lists to Watch Connectivity, shown on the Watch sync screen.
+    private(set) static var lastPublishStatus = "–"
+    private let store: ReminderStore
+    private let countdownStore: CountdownStore
+    private let calendarStore: CalendarStore
+    private let session: WCSession?
+    private var changes: AnyCancellable?
+    private var foreground: AnyCancellable?
+    private var lastLists: [WatchReminderList]?
+    private var lastCountdowns: [WatchCountdown]?
+    private var lastCalendarEntries: [WatchCalendarEntry]?
+    private var inlineSnapshot: Data?
+
+    init(store: ReminderStore, countdowns: CountdownStore, calendar: CalendarStore) {
+        self.store = store
+        self.countdownStore = countdowns
+        calendarStore = calendar
+        session = WCSession.isSupported() ? .default : nil
+        super.init()
+        guard let session else { return }
+        session.delegate = self
+        session.activate()
+        let publishers: [AnyPublisher<Void, Never>] = [
+            store.$revision.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            countdowns.$items.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            countdowns.$hiddenIds.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            countdowns.$showHidden.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            calendar.$events.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            calendar.$calendars.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+        ]
+        changes = Publishers.MergeMany(publishers)
+            .debounce(for: .milliseconds(250), scheduler: RunLoop.main)
+            .sink { [weak self] _ in self?.publish() }
+        // isWatchAppInstalled can flip without a sessionWatchStateDidChange (e.g. the Watch app installed while
+        // Chrono was suspended), so hand over the current lists again whenever the app comes forward.
+        foreground = NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
+            .sink { [weak self] _ in self?.publish(force: true) }
+    }
+
+    /// One-line Watch Connectivity state for diagnosing sync on the Watch sync screen.
+    static func diagnostics() -> String {
+        guard WCSession.isSupported() else { return "WatchConnectivity unsupported" }
+        let session = WCSession.default
+        let state = switch session.activationState {
+        case .activated: "activated"
+        case .inactive: "inactive"
+        case .notActivated: "notActivated"
+        @unknown default: "unknown"
+        }
+        func mark(_ value: Bool) -> String { value ? "✓" : "✗" }
+        return "\(state) · paired \(mark(session.isPaired)) · watchApp \(mark(session.isWatchAppInstalled))"
+            + " · reachable \(mark(session.isReachable)) · last \(lastPublishStatus)"
+    }
+
+    private static func watchLists(in store: ReminderStore) -> [WatchReminderList] {
+        let regularLists = store.reminderLists.filter { !$0.isExternal }.map { list in
+            let rows = list.sortedReminders.flatMap { reminder in
+                [WatchReminderRow(id: reminder.id, sourceListID: list.id, title: reminder.title,
+                                  completed: reminder.completed, dueAt: reminder.dueAt)]
+                + reminder.subtasks.map { subtask in
+                    WatchReminderRow(id: subtask.id, parentID: reminder.id, sourceListID: list.id,
+                                     title: subtask.title, completed: subtask.completed)
+                }
+            }
+            return WatchReminderList(id: list.id, name: list.name, colorArgb: list.colorArgb, icon: list.icon,
+                                     showCompleted: list.showCompleted, rows: rows)
+        }
+        let smartLists = store.orderedSmartLists
+            .filter { store.isSmartListVisible($0) }
+            .map { kind in
+                let rows = store.reminders(for: kind).map { ref in
+                    WatchReminderRow(id: ref.reminder.id, sourceListID: ref.listId,
+                                     title: ref.reminder.title, completed: ref.reminder.completed,
+                                     dueAt: ref.reminder.dueAt)
+                }
+                return WatchReminderList(id: "smart:\(kind.rawValue)", name: kind.title,
+                                         colorArgb: kind.cardArgb, icon: kind.systemImage,
+                                         showCompleted: kind == .completed, rows: rows,
+                                         smartListKind: kind.rawValue)
+            }
+        return regularLists + smartLists
+    }
+
+    private static func watchCountdowns(in store: CountdownStore, now: Date = Date()) -> [WatchCountdown] {
+        let visible = store.pinnedItems() + store.upcomingItems(now: now) + store.endedItems(now: now)
+        return visible.map { item in
+            let target = item.targetDate(now: now) ?? item.displayDate(now: now)
+            let lines = CountdownFormat.dateLines(for: item, now: now)
+            let image = CountdownCoverStore.image(for: item.imagePath, maxPixel: 360)
+                .flatMap { $0.jpegData(compressionQuality: 0.72) }
+            return WatchCountdown(
+                id: item.id,
+                title: item.title,
+                targetDate: target,
+                ended: item.isEnded(now: now),
+                timeEnabled: item.reminder.timeEnabled,
+                timeZoneIdentifier: item.reminder.timeZone.identifier,
+                colorArgb: item.resolvedArgb,
+                icon: item.icon,
+                dateLabel: lines.0,
+                yearWeekdayLabel: lines.1,
+                coverData: image
+            )
+        }
+    }
+
+    private static func calendarWindow(around date: Date) -> WatchCalendarWindow {
+        var cal = Calendar.current
+        cal.firstWeekday = 1
+        let monthStart = cal.date(from: cal.dateComponents([.year, .month], from: date))
+            ?? cal.startOfDay(for: date)
+        return WatchCalendarWindow(
+            start: cal.date(byAdding: .month, value: -6, to: monthStart) ?? monthStart,
+            end: cal.date(byAdding: .month, value: 7, to: monthStart) ?? monthStart
+        )
+    }
+
+    private static func watchCalendarEntries(calendar: CalendarStore, reminders: ReminderStore,
+                                             countdowns: CountdownStore,
+                                             window: WatchCalendarWindow) -> [WatchCalendarEntry] {
+        var cal = Calendar.current
+        cal.firstWeekday = 1
+        let start = window.start
+        let end = window.end
+        var entries: [WatchCalendarEntry] = []
+
+        for occurrence in calendar.occurrences(from: start, to: end) {
+            let event = occurrence.event
+            let color = calendar.calendar(id: event.calendarId)?.colorArgb ?? 0xFF65B6F2
+            var day = cal.startOfDay(for: occurrence.start)
+            let fallbackEnd = cal.date(byAdding: .day, value: 1, to: day) ?? day.addingTimeInterval(86_400)
+            let endExclusive = occurrence.end > occurrence.start ? occurrence.end : fallbackEnd
+            while day < endExclusive {
+                entries.append(WatchCalendarEntry(
+                    id: "event:\(occurrence.id):\(Int64(day.timeIntervalSince1970))",
+                    day: day,
+                    kind: .event,
+                    title: event.title,
+                    meta: EventLabels.timeRange(occurrence, on: day, cal: cal),
+                    isCompleted: event.external?.isCanceled == true || event.external?.removed == true,
+                    calendarColorArgb: color
+                ))
+                day = cal.date(byAdding: .day, value: 1, to: day) ?? endExclusive
+            }
+        }
+
+        for ref in reminders.calendarReminders(from: start, to: end) {
+            guard let due = ref.reminder.effectiveDueAt else { continue }
+            let timeZone = ref.reminder.timeZone
+            let meta = ref.reminder.timeEnabled
+                ? due.formatted(Date.FormatStyle(date: .omitted, time: .shortened, timeZone: timeZone))
+                : ""
+            entries.append(WatchCalendarEntry(
+                id: "reminder:\(ref.reminder.id)",
+                day: cal.startOfDay(for: due),
+                kind: .reminder,
+                title: ref.reminder.title,
+                meta: meta,
+                isCompleted: ref.reminder.completed,
+                calendarColorArgb: reminders.list(id: ref.listId)?.colorArgb ?? 0xFF65B6F2
+            ))
+        }
+
+        for (day, items) in countdowns.countdownsByDay(from: start, to: end, calendar: cal) {
+            for item in items {
+                entries.append(WatchCalendarEntry(
+                    id: "countdown:\(item.id):\(Int64(day.timeIntervalSince1970))",
+                    day: day,
+                    kind: .countdown,
+                    title: item.title,
+                    meta: "",
+                    isCompleted: false,
+                    calendarColorArgb: item.resolvedArgb,
+                    countdownID: item.id
+                ))
+            }
+        }
+
+        func priority(_ kind: WatchCalendarEntryKind) -> Int {
+            switch kind {
+            case .countdown: return 0
+            case .event: return 1
+            case .reminder: return 2
+            }
+        }
+        return entries.sorted { lhs, rhs in
+            if lhs.day != rhs.day { return lhs.day < rhs.day }
+            if priority(lhs.kind) != priority(rhs.kind) { return priority(lhs.kind) < priority(rhs.kind) }
+            return lhs.meta.localizedStandardCompare(rhs.meta) == .orderedAscending
+        }
+    }
+
+    private func publish(force: Bool = false) {
+        // No isPaired / isWatchAppInstalled gate: those flags can lag behind the real state (notably in the
+        // simulator), and a stale `false` used to drop every snapshot. updateApplicationContext reports a real
+        // "not paired / not installed" as an error instead.
+        guard let session, session.activationState == .activated else {
+            Self.lastPublishStatus = "session not activated"
+            return
+        }
+        let lists = Self.watchLists(in: store)
+        let countdowns = Self.watchCountdowns(in: countdownStore)
+        let window = Self.calendarWindow(around: Date())
+        let calendarEntries = Self.watchCalendarEntries(calendar: calendarStore, reminders: store,
+                                                        countdowns: countdownStore, window: window)
+        guard force || lists != lastLists || countdowns != lastCountdowns || calendarEntries != lastCalendarEntries else { return }
+        let snapshot = Self.snapshot(lists, countdowns: countdowns, calendarEntries: calendarEntries,
+                                     calendarWindow: window)
+
+        do {
+            let data = try JSONEncoder().encode(snapshot)
+            inlineSnapshot = data.count > 45_000 ? nil : data
+            if data.count > 45_000 {
+                try transferSnapshotFile(data, using: session)
+                Self.lastPublishStatus = "file \(data.count)B"
+            } else {
+                do {
+                    try session.updateApplicationContext([WatchListsMessage.snapshot: data])
+                    Self.lastPublishStatus = "context \(data.count)B"
+                } catch {
+                    try transferSnapshotFile(data, using: session)
+                    Self.lastPublishStatus = "file \(data.count)B (context: \(error.localizedDescription))"
+                }
+            }
+            lastLists = lists
+            lastCountdowns = countdowns
+            lastCalendarEntries = calendarEntries
+        } catch {
+            Self.lastPublishStatus = "failed: \(error.localizedDescription)"
+            NSLog("Could not transfer Chrono lists to Apple Watch: %@", error.localizedDescription)
+        }
+    }
+
+    private func transferSnapshotFile(_ data: Data, using session: WCSession) throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("chrono-watch-lists-\(UUID().uuidString).json")
+        try data.write(to: url, options: .atomic)
+        session.transferFile(url, metadata: [WatchListsMessage.snapshot: true])
+    }
+
+    private static func snapshot(_ lists: [WatchReminderList], countdowns: [WatchCountdown],
+                                 calendarEntries: [WatchCalendarEntry],
+                                 calendarWindow: WatchCalendarWindow? = nil) -> WatchListsSnapshot {
+        let defaults = UserDefaults.standard
+        let timestamp = Int(Date().timeIntervalSince1970 * 1_000)
+        let version = max(timestamp, defaults.integer(forKey: versionKey) + 1)
+        defaults.set(version, forKey: versionKey)
+        return WatchListsSnapshot(version: UInt64(version), lists: lists, countdowns: countdowns,
+                                  calendarEntries: calendarEntries, calendarWindow: calendarWindow)
+    }
+
+    static func respondToLAN(_ request: WatchLANWire.Request, store: ReminderStore,
+                             countdowns: CountdownStore, calendar: CalendarStore) -> WatchLANWire.Reply {
+        let accepted = apply(request.action, to: store)
+        let window = calendarWindow(around: request.action.calendarMonth ?? Date())
+        return WatchLANWire.Reply(
+            id: request.id,
+            accepted: accepted,
+            snapshot: snapshot(watchLists(in: store), countdowns: watchCountdowns(in: countdowns),
+                              calendarEntries: watchCalendarEntries(calendar: calendar, reminders: store,
+                                                                    countdowns: countdowns, window: window),
+                              calendarWindow: window)
+        )
+    }
+
+    private static func apply(_ request: WatchListRequest, to store: ReminderStore) -> Bool {
+        if request.action == .refresh { return true }
+        guard let listID = request.listID, let row = request.row else { return false }
+
+        if listID.hasPrefix("smart:") {
+            guard let kind = SmartListKind(rawValue: String(listID.dropFirst("smart:".count))) else { return false }
+            switch request.action {
+            case .refresh:
+                return true
+            case .add:
+                guard kind != .completed else { return false }
+                let title = row.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !title.isEmpty else { return false }
+                if store.reminder(id: row.id) != nil { return true }
+                var reminder = Reminder(title: title)
+                reminder.id = row.id
+                switch kind {
+                case .today:
+                    reminder.dateEnabled = true
+                    reminder.dueAt = Date()
+                case .scheduled:
+                    reminder.dateEnabled = true
+                    reminder.dueAt = Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()
+                case .flagged:
+                    reminder.flagged = true
+                case .urgent:
+                    reminder.urgent = true
+                case .all, .completed:
+                    break
+                }
+                store.addReminder(reminder, to: store.fallbackLocalListId())
+                return true
+            case .toggle:
+                guard row.parentID == nil, let ref = store.reminder(id: row.id),
+                      row.sourceListID == nil || row.sourceListID == ref.listId,
+                      store.list(id: ref.listId)?.isExternal != true else { return false }
+                guard ref.reminder.completed == row.completed else { return true }
+                store.toggleCompleted(row.id)
+                return true
+            }
+        }
+
+        guard let list = store.list(id: listID), !list.isExternal, !list.isGroup, !list.isSmartList else {
+            return false
+        }
+
+        switch request.action {
+        case .refresh:
+            return true
+        case .add:
+            let title = row.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !title.isEmpty else { return false }
+            if let existing = store.reminder(id: row.id) { return existing.listId == listID }
+            var reminder = Reminder(title: title)
+            reminder.id = row.id
+            store.addReminder(reminder, to: listID)
+        case .toggle:
+            if let parentID = row.parentID {
+                guard let parent = list.reminders.first(where: { $0.id == parentID }),
+                      row.sourceListID == nil || row.sourceListID == listID,
+                      let subtask = parent.subtasks.first(where: { $0.id == row.id }) else { return false }
+                if subtask.completed == row.completed { store.toggleCompleted(row.id) }
+            } else {
+                guard row.sourceListID == nil || row.sourceListID == listID,
+                      let current = list.reminders.first(where: { $0.id == row.id }) else { return false }
+                if current.completed == row.completed && current.dueAt == row.dueAt { store.toggleCompleted(row.id) }
+            }
+        }
+        return true
+    }
+
+    nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
+        Task { @MainActor in self.publish(force: true) }
+    }
+
+    nonisolated func sessionDidBecomeInactive(_ session: WCSession) {}
+
+    nonisolated func sessionDidDeactivate(_ session: WCSession) {
+        session.activate()
+    }
+
+    nonisolated func sessionWatchStateDidChange(_ session: WCSession) {
+        Task { @MainActor in self.publish(force: true) }
+    }
+
+    nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any],
+                             replyHandler: @escaping ([String: Any]) -> Void) {
+        guard let data = message[WatchListsMessage.request] as? Data,
+              let request = try? JSONDecoder().decode(WatchListRequest.self, from: data) else {
+            replyHandler([WatchListsMessage.accepted: false])
+            return
+        }
+        Task { @MainActor in
+            let accepted = Self.apply(request, to: self.store)
+            self.publish(force: request.action == .refresh || !accepted)
+            var reply: [String: Any] = [WatchListsMessage.accepted: accepted]
+            if let month = request.calendarMonth, request.action == .refresh,
+               let session = self.session {
+                let window = Self.calendarWindow(around: month)
+                let payload = Self.snapshot(
+                    Self.watchLists(in: self.store),
+                    countdowns: Self.watchCountdowns(in: self.countdownStore),
+                    calendarEntries: Self.watchCalendarEntries(
+                        calendar: self.calendarStore, reminders: self.store,
+                        countdowns: self.countdownStore, window: window
+                    ),
+                    calendarWindow: window
+                )
+                if let data = try? JSONEncoder().encode(payload) {
+                    if data.count > 45_000 {
+                        try? self.transferSnapshotFile(data, using: session)
+                    } else {
+                        reply[WatchListsMessage.snapshot] = data
+                    }
+                } else {
+                    reply[WatchListsMessage.accepted] = false
+                }
+            } else if let snapshot = self.inlineSnapshot {
+                reply[WatchListsMessage.snapshot] = snapshot
+            }
+            replyHandler(reply)
+        }
+    }
+
+    nonisolated func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {
+        guard fileTransfer.file.metadata?[WatchListsMessage.snapshot] as? Bool == true else { return }
+        try? FileManager.default.removeItem(at: fileTransfer.file.fileURL)
+        if error != nil { Task { @MainActor in self.lastLists = nil } }
+    }
+}
+#endif

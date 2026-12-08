@@ -1,0 +1,100 @@
+import Foundation
+
+struct WatchListsSnapshot: Codable, Sendable {
+    var version: UInt64
+    var lists: [WatchReminderList]
+    /// Optional so snapshots cached by earlier Watch builds remain readable.
+    var countdowns: [WatchCountdown]? = nil
+    var calendarEntries: [WatchCalendarEntry]? = nil
+    var calendarWindow: WatchCalendarWindow? = nil
+}
+
+struct WatchCalendarWindow: Codable, Equatable, Sendable {
+    var start: Date
+    var end: Date
+}
+
+struct WatchCountdown: Codable, Identifiable, Equatable, Sendable {
+    var id: String
+    var title: String
+    var targetDate: Date?
+    var ended: Bool
+    var timeEnabled: Bool
+    var timeZoneIdentifier: String
+    var colorArgb: UInt32
+    var icon: String
+    var dateLabel: String
+    var yearWeekdayLabel: String
+    var coverData: Data?
+}
+
+enum WatchCalendarEntryKind: String, Codable, Equatable, Sendable {
+    case event, reminder, countdown
+}
+
+struct WatchCalendarEntry: Codable, Identifiable, Equatable, Sendable {
+    var id: String
+    /// Start of the local day on which this entry appears.
+    var day: Date
+    var kind: WatchCalendarEntryKind
+    var title: String
+    var meta: String
+    var isCompleted: Bool = false
+    var calendarColorArgb: UInt32 = 0xFF65B6F2
+    var countdownID: String? = nil
+}
+
+struct WatchReminderList: Codable, Identifiable, Equatable, Sendable {
+    var id: String
+    var name: String
+    var colorArgb: UInt32
+    var icon: String
+    var showCompleted: Bool
+    var rows: [WatchReminderRow]
+    /// Built-in smart-list kind; nil for a regular reminder list.
+    var smartListKind: String? = nil
+
+    var isSmartList: Bool { smartListKind != nil }
+    var isCompletedSmartList: Bool { smartListKind == "completed" }
+
+    var incompleteCount: Int { rows.filter { $0.parentID == nil && !$0.completed }.count }
+    var displayedCount: Int { isCompletedSmartList ? rows.filter { $0.completed }.count : incompleteCount }
+
+    var firstIncompleteTitle: String? {
+        if isCompletedSmartList { return rows.first(where: { $0.completed })?.title }
+        return rows.first { $0.parentID == nil && !$0.completed }?.title
+    }
+
+    func visibleRows(showingCompleted: Bool) -> [WatchReminderRow] {
+        guard !showingCompleted else { return rows }
+        let completedParents = Set(rows.filter { $0.parentID == nil && $0.completed }.map(\.id))
+        return rows.filter { row in
+            !row.completed && !completedParents.contains(row.parentID ?? "")
+        }
+    }
+}
+
+struct WatchReminderRow: Codable, Identifiable, Equatable, Sendable {
+    var id: String
+    var parentID: String? = nil
+    /// The real iPhone list that owns this reminder when shown in a smart list.
+    var sourceListID: String? = nil
+    var title: String
+    var completed: Bool
+    var dueAt: Date? = nil
+}
+
+struct WatchListRequest: Codable, Sendable {
+    enum Action: String, Codable, Sendable { case refresh, add, toggle }
+
+    var action: Action
+    var calendarMonth: Date? = nil
+    var listID: String? = nil
+    var row: WatchReminderRow? = nil
+}
+
+enum WatchListsMessage {
+    static let snapshot = "chrono.watch.lists.snapshot"
+    static let request = "chrono.watch.lists.request"
+    static let accepted = "chrono.watch.lists.accepted"
+}

@@ -35,14 +35,14 @@ struct PixelMenuPlacement {
         let safe = viewport.insetBy(dx: min(12, max(0, viewport.width / 8)),
                                     dy: min(8, max(0, viewport.height / 8)))
         let width = min(max(1, preferredWidth), max(1, safe.width))
-        let below = max(0, safe.maxY - source.maxY - 6)
-        let above = max(0, source.minY - safe.minY - 6)
+        let below = min(safe.height, max(0, safe.maxY - source.maxY - 6))
+        let above = min(safe.height, max(0, source.minY - safe.minY - 6))
         let wanted = max(44, contentHeight)
         let opensAbove = below < wanted && above > below
         let available = opensAbove ? above : below
         // A trigger near the centre of a very small viewport may leave neither side usable.
         // In that case use a scrollable panel within the viewport instead of a negative frame.
-        let height = min(wanted, max(1, available >= 88 ? available : safe.height))
+        let height = min(wanted, available >= 88 ? available : safe.height)
         let x = min(max(source.midX - width / 2, safe.minX), max(safe.minX, safe.maxX - width))
         let proposedY = opensAbove ? source.minY - 6 - height : source.maxY + 6
         let y = min(max(proposedY, safe.minY), max(safe.minY, safe.maxY - height))

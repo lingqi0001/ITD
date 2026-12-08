@@ -104,6 +104,8 @@ jobs:
           if [ -d "$EXT" ]; then
             codesign --force --sign - --entitlements "$RUNNER_TEMP/widget.entitlements" --generate-entitlement-der "$EXT"
           fi
+          # The Watch app has no App Store icon set yet, which upload validation rejects; ship without it for now.
+          rm -rf "$APP/Watch"
           codesign --force --sign - --entitlements "$RUNNER_TEMP/app.entitlements" --generate-entitlement-der "$APP"
           codesign -d --entitlements - "$APP"
 

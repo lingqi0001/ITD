@@ -8,29 +8,49 @@
 
 /* Begin PBXBuildFile section */
 		7A2000000000000000000001 /* TodoDesktopWidgets.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 7A2000000000000000000002 /* TodoDesktopWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		7A300000000000000000000C /* ChronoWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 7A3000000000000000000001 /* ChronoWatch.app */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
 		7A2000000000000000000003 = {isa = PBXContainerItemProxy; containerPortal = 7A1000000000000000000009 /* Project object */; proxyType = 1; remoteGlobalIDString = 7A200000000000000000000A; remoteInfo = TodoDesktopWidgets; };
+		7A300000000000000000000D = {isa = PBXContainerItemProxy; containerPortal = 7A1000000000000000000009 /* Project object */; proxyType = 1; remoteGlobalIDString = 7A3000000000000000000003; remoteInfo = ChronoWatch; };
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
 		7A2000000000000000000004 /* Embed App Extensions */ = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (7A2000000000000000000001 /* TodoDesktopWidgets.appex in Embed App Extensions */, ); name = "Embed App Extensions"; runOnlyForDeploymentPostprocessing = 0; };
+		7A300000000000000000000E /* Embed Watch Content */ = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = "$(CONTENTS_FOLDER_PATH)/Watch"; dstSubfolderSpec = 16; files = (7A300000000000000000000C /* ChronoWatch.app in Embed Watch Content */, ); name = "Embed Watch Content"; runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		7A3000000000000000000001 /* ChronoWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ChronoWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		7A2000000000000000000002 /* TodoDesktopWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = TodoDesktopWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		7A200000000000000000000F /* WidgetSettings.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = WidgetSettings.xcconfig; sourceTree = "<group>"; };
 		7A1000000000000000000001 /* TodoReminders.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TodoReminders.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		7A3000000000000000000009 /* Exceptions for WatchOS in ChronoWatch */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (Info.plist, );
+			target = 7A3000000000000000000003 /* ChronoWatch */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
 /* Begin PBXFileSystemSynchronizedRootGroup section */
+		7A4000000000000000000001 /* SharedNavigation */ = {isa = PBXFileSystemSynchronizedRootGroup; path = SharedNavigation; sourceTree = "<group>"; };
+		7A3000000000000000000002 /* WatchOS */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (7A3000000000000000000009 /* Exceptions for WatchOS in ChronoWatch */, );
+			path = WatchOS;
+			sourceTree = "<group>";
+		};
 		7A2000000000000000000005 /* DesktopWidgetShared */ = {isa = PBXFileSystemSynchronizedRootGroup; path = DesktopWidgetShared; sourceTree = "<group>"; };
 		7A2000000000000000000006 /* TodoDesktopWidgets */ = {isa = PBXFileSystemSynchronizedRootGroup; path = TodoDesktopWidgets; sourceTree = "<group>"; };
 		7A1000000000000000000002 /* TodoReminders */ = {isa = PBXFileSystemSynchronizedRootGroup; path = TodoReminders; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		7A3000000000000000000005 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		7A2000000000000000000007 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		7A1000000000000000000003 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
@@ -48,6 +68,8 @@
 				7A1000000000000000000002 /* TodoReminders */,
 				7A2000000000000000000005 /* DesktopWidgetShared */,
 				7A2000000000000000000006 /* TodoDesktopWidgets */,
+				7A3000000000000000000002 /* WatchOS */,
+				7A4000000000000000000001 /* SharedNavigation */,
 				7A200000000000000000000F /* WidgetSettings.xcconfig */,
 				7A1000000000000000000005 /* Products */,
 			);
@@ -58,6 +80,7 @@
 			children = (
 				7A1000000000000000000001 /* TodoReminders.app */,
 				7A2000000000000000000002 /* TodoDesktopWidgets.appex */,
+				7A3000000000000000000001 /* ChronoWatch.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -73,15 +96,18 @@
 				7A1000000000000000000003 /* Frameworks */,
 				7A1000000000000000000008 /* Resources */,
 				7A2000000000000000000004 /* Embed App Extensions */,
+				7A300000000000000000000E /* Embed Watch Content */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 				7A200000000000000000000B /* TodoDesktopWidgets */,
+				7A300000000000000000000F /* ChronoWatch */,
 			);
 			fileSystemSynchronizedGroups = (
 				7A1000000000000000000002 /* TodoReminders */,
 				7A2000000000000000000005 /* DesktopWidgetShared */,
+				7A4000000000000000000001 /* SharedNavigation */,
 			);
 			name = TodoReminders;
 			packageProductDependencies = (
@@ -103,6 +129,26 @@
 			productReference = 7A2000000000000000000002 /* TodoDesktopWidgets.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		7A3000000000000000000003 /* ChronoWatch */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7A3000000000000000000007 /* Build configuration list for PBXNativeTarget "ChronoWatch" */;
+			buildPhases = (
+				7A3000000000000000000004 /* Sources */,
+				7A3000000000000000000005 /* Frameworks */,
+				7A3000000000000000000006 /* Resources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (
+				7A3000000000000000000002 /* WatchOS */,
+				7A4000000000000000000001 /* SharedNavigation */,
+			);
+			name = ChronoWatch;
+			packageProductDependencies = ();
+			productName = ChronoWatch;
+			productReference = 7A3000000000000000000001 /* ChronoWatch.app */;
+			productType = "com.apple.product-type.application";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -114,6 +160,7 @@
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					7A200000000000000000000A = {CreatedOnToolsVersion = 16.0; };
+					7A3000000000000000000003 = {CreatedOnToolsVersion = 16.0; };
 					7A1000000000000000000006 = {
 						CreatedOnToolsVersion = 16.0;
 					};
@@ -145,11 +192,13 @@
 			targets = (
 				7A1000000000000000000006 /* TodoReminders */,
 				7A200000000000000000000A /* TodoDesktopWidgets */,
+				7A3000000000000000000003 /* ChronoWatch */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		7A3000000000000000000006 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		7A2000000000000000000009 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		7A1000000000000000000008 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
@@ -161,6 +210,7 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		7A3000000000000000000004 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		7A2000000000000000000008 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		7A1000000000000000000007 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -173,6 +223,7 @@
 
 /* Begin PBXTargetDependency section */
 		7A200000000000000000000B = {isa = PBXTargetDependency; target = 7A200000000000000000000A /* TodoDesktopWidgets */; targetProxy = 7A2000000000000000000003; };
+		7A300000000000000000000F = {isa = PBXTargetDependency; platformFilter = ios; target = 7A3000000000000000000003 /* ChronoWatch */; targetProxy = 7A300000000000000000000D; };
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
@@ -359,9 +410,54 @@
 			};
 			name = Release;
 		};
+		7A300000000000000000000A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = WatchOS/Info.plist;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.lingqi.chrono.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Debug;
+		};
+		7A300000000000000000000B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = WatchOS/Info.plist;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.lingqi.chrono.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		7A3000000000000000000007 /* Build configuration list for PBXNativeTarget "ChronoWatch" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (7A300000000000000000000A /* Debug */, 7A300000000000000000000B /* Release */, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		7A200000000000000000000C = {isa = XCConfigurationList; buildConfigurations = (7A200000000000000000000D /* Debug */, 7A200000000000000000000E /* Release */, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		7A100000000000000000000A /* Build configuration list for PBXNativeTarget "TodoReminders" */ = {
 			isa = XCConfigurationList;

@@ -201,15 +201,3 @@ enum ListPalette {
     /// List icons followed by the subject icons (icon pickers outside Courses).
     static let iconsWithSubjects: [String] = icons + SubjectIcon.names
 }
-
-extension Color {
-    init(argb: UInt32) {
-        self.init(
-            .sRGB,
-            red: Double((argb >> 16) & 0xFF) / 255,
-            green: Double((argb >> 8) & 0xFF) / 255,
-            blue: Double(argb & 0xFF) / 255,
-            opacity: Double((argb >> 24) & 0xFF) / 255
-        )
-    }
-}

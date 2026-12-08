@@ -405,7 +405,7 @@ private struct AgendaTimelineView: View {
     }
 }
 
-/// The timeline track: hour ticks, one colored bar per timed item (rim; faded once over), "now" marker.
+/// The timeline track: hour ticks, one colored bar per timed item (faded once over), "now" marker.
 private struct AgendaTimelineBar: View {
     let timed: [AgendaItem]
     let rangeStart: Date
@@ -436,10 +436,9 @@ private struct AgendaTimelineBar: View {
                 let x0 = xOf(item.start)
                 let x1 = item.isReminder ? x0 + 3 : max(xOf(item.end), x0 + 3)
                 let a: Double = item.isOver(now) ? 0.45 : 1
-                let outer = CGRect(x: x0, y: inset - 1, width: max(min(x1 - x0, w - x0), 0), height: h - 2 * inset + 2)
-                ctx.fill(Path(roundedRect: outer, cornerRadius: 3), with: .color(ink.opacity(a)))
-                let inner = CGRect(x: x0 + 1, y: inset, width: min(max(x1 - x0 - 2, 1), max(w - x0 - 1, 0)), height: h - 2 * inset)
-                ctx.fill(Path(roundedRect: inner, cornerRadius: 3), with: .color(item.color.opacity(a)))
+                let bar = CGRect(x: x0 + 1, y: inset, width: min(max(x1 - x0 - 2, 1), max(w - x0 - 1, 0)),
+                                 height: max(h - 2 * inset, 0))
+                ctx.fill(Path(roundedRect: bar, cornerRadius: 3), with: .color(item.color.opacity(a)))
             }
             let rangeEnd = rangeStart.addingTimeInterval(rangeLen)
             if now >= rangeStart && now <= rangeEnd {

@@ -664,7 +664,7 @@ final class LanSyncService: ObservableObject {
         statusText = message
     }
 
-    private static func localIPv4() -> String? {
+    static func localIPv4() -> String? {
         var addresses: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&addresses) == 0, let first = addresses else { return nil }
         defer { freeifaddrs(addresses) }

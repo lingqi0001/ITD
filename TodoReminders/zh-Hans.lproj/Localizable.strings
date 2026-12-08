@@ -1667,3 +1667,9 @@
 "weeks" = "周";
 "year" = "年";
 "years" = "年";
+
+"Watch Local Network Sync" = "手表局域网同步";
+"Start Sharing" = "开始共享";
+"Share Connection Link" = "分享连接链接";
+"Connect this iPhone to Wi-Fi and allow Local Network access for Chrono." = "请将 iPhone 连接到 Wi-Fi，并允许 Chrono 访问局域网。";
+"Keep this screen open. Paste the entire connection link into Local Network Sync on your Watch. The link gives access to your reminder lists until you stop sharing." = "请保持此页面打开，把完整链接粘贴到手表的「局域网同步」页面。停止共享之前，持有此链接的人可以访问你的提醒清单。";

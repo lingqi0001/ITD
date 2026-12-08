@@ -22,9 +22,13 @@ struct NativeTabBarLayout: Equatable {
     var style: GlassTabItemStyle?
 }
 
-/// The floating compact bar. Its two rows share one surface; the selection lens only ever
-/// travels along the bottom row (an overflow selection rests on More).
+/// The compact bar and Mac's single-row top bar share the selection lens and navigation gestures.
 struct GlassTabNavigation: View {
+    enum Layout {
+        case compact
+        case macTop(glassStyle: String)
+    }
+
     /// Redraws the dated Calendar tab icon when the day changes.
     @ObservedObject private var todayClock = TodayClock.shared
     let tabs: [AppTab]
@@ -39,6 +43,7 @@ struct GlassTabNavigation: View {
     /// Up to this many tabs the bar shows them all; past it, four plus "More". Standing in for the
     /// iOS 26 system bar this is 5, its own limit, so both bars show the same items.
     var maxUnfoldedTabs: Int = 5
+    var layout: Layout = .compact
 
     @Environment(\.appSkin) private var skin
     @Environment(\.layoutDirection) private var layoutDirection
@@ -54,17 +59,25 @@ struct GlassTabNavigation: View {
     /// What the bar draws as selected: the pending pick, else the real selection.
     private var shownSelection: AppTab { pendingTab ?? selected }
 
-    private static let cellHeight: CGFloat = 54
+    private static let compactCellHeight: CGFloat = 54
     private static let inset: CGFloat = 4
     private static let rowSpacing: CGFloat = 8
-    private static let cornerRadius: CGFloat = 31
+    private static let compactCornerRadius: CGFloat = 31
     private static let space = "glass-tab-navigation"
-    static let collapsedHeight = cellHeight + inset * 2
+    static let collapsedHeight = compactCellHeight + inset * 2
     static let defaultHeaderHeight: CGFloat = 30
+
+    private var isMacTopBar: Bool {
+        if case .macTop = layout { return true }
+        return false
+    }
+
+    private var cellHeight: CGFloat { isMacTopBar ? 36 : Self.compactCellHeight }
+    private var cornerRadius: CGFloat { isMacTopBar ? cellHeight / 2 + Self.inset : Self.compactCornerRadius }
 
     static func height(expanded: Bool, headerHeight: CGFloat) -> CGFloat {
         guard expanded else { return collapsedHeight }
-        return collapsedHeight + cellHeight + rowSpacing * 2 + headerHeight + headerTopPadding(for: headerHeight)
+        return collapsedHeight + compactCellHeight + rowSpacing * 2 + headerHeight + headerTopPadding(for: headerHeight)
     }
 
     /// The header and second row fade in with the panel, but fade out quickly on fold, so they are
@@ -75,7 +88,7 @@ struct GlassTabNavigation: View {
     )
 
     private static func headerTopPadding(for height: CGFloat) -> CGFloat {
-        max(0, cornerRadius - inset - height / 2)
+        max(0, compactCornerRadius - inset - height / 2)
     }
 
     private enum Slot: Equatable {
@@ -92,7 +105,10 @@ struct GlassTabNavigation: View {
     }
 
     private var keepCount: Int { max(1, maxUnfoldedTabs - 1) }
-    private var overflow: [AppTab] { tabs.count > maxUnfoldedTabs ? Array(tabs.dropFirst(keepCount)) : [] }
+    private var overflow: [AppTab] {
+        guard !isMacTopBar, tabs.count > maxUnfoldedTabs else { return [] }
+        return Array(tabs.dropFirst(keepCount))
+    }
     private var expanded: Bool { moreExpanded && !overflow.isEmpty }
 
     private var bottomRow: [Slot] {
@@ -131,7 +147,8 @@ struct GlassTabNavigation: View {
         GeometryReader { proxy in
             panel(proxy.size)
         }
-        .frame(height: Self.height(expanded: expanded, headerHeight: headerHeight))
+        .frame(height: isMacTopBar ? cellHeight + Self.inset * 2
+               : Self.height(expanded: expanded, headerHeight: headerHeight))
         .onDisappear {
             // Never drop a pick if the bar goes away before its fold finished.
             if let tab = pendingTab { commitPending(tab) }
@@ -142,8 +159,9 @@ struct GlassTabNavigation: View {
     }
 
     private var usesLiquidGlass: Bool {
-        if #available(iOS 26.0, *) { return skin == .liquid }
-        return false
+        guard #available(iOS 26.0, *), skin == .liquid else { return false }
+        if case .macTop(let glassStyle) = layout { return MacGlass.usesLiquid(glassStyle) }
+        return true
     }
 
     private func panel(_ size: CGSize) -> some View {
@@ -157,13 +175,15 @@ struct GlassTabNavigation: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             if let lens {
+                let lensSize = CGSize(width: lens.width, height: cellHeight)
                 Capsule()
                     .pixelFill(Color.primary)
                     .opacity(lens.lifted ? (usesLiquidGlass ? 0 : 0.17) : 0.09)
                     .scaleEffect(lens.lifted && !usesLiquidGlass && !reduceMotion ? 1.08 : 1)
                     .modifier(LensTravel(center: lens.center, origin: lens.origin, panel: size,
-                                         size: CGSize(width: lens.width, height: Self.cellHeight),
-                                         reach: stretchReach(lens, in: size)))
+                                         size: lensSize,
+                                         reach: stretchReach(lens, in: size),
+                                         fixedLayoutSize: isMacTopBar && usesLiquidGlass ? lensSize : nil))
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
@@ -177,7 +197,7 @@ struct GlassTabNavigation: View {
                             onEdit()
                         }
                     }
-                    .padding(.horizontal, Self.cornerRadius - Self.inset)
+                    .padding(.horizontal, Self.compactCornerRadius - Self.inset)
                     .frame(height: headerHeight)
                     .padding(.top, Self.headerTopPadding(for: headerHeight))
                     .transition(Self.upperRowTransition)
@@ -192,7 +212,7 @@ struct GlassTabNavigation: View {
             // where they were, and the edge sliding down used to pass over them, leaving "More"
             // and the overflow icons drawn outside the bar.
             .frame(width: size.width, height: size.height, alignment: .bottom)
-            .pixelAwareClip(RoundedRectangle(cornerRadius: Self.cornerRadius))
+            .pixelAwareClip(RoundedRectangle(cornerRadius: cornerRadius))
 
             // Draw the lens after the icons so their pixels can show through it.
             if #available(iOS 26.0, *), usesLiquidGlass, let lens {
@@ -224,11 +244,11 @@ struct GlassTabNavigation: View {
                 let size = geometry.size
                 Color.clear
                     .frame(width: size.width + margin * 2, height: size.height + margin * 2)
-                    .glassEffect(.regular, in: GlassTabOutline(radius: Self.cornerRadius, lens: response))
+                    .glassEffect(.regular, in: GlassTabOutline(radius: cornerRadius, lens: response))
                     .position(x: size.width / 2, y: size.height / 2)
             }
         } else {
-            RoundedRectangle(cornerRadius: Self.cornerRadius).pixelFill(.regularMaterial)
+            RoundedRectangle(cornerRadius: cornerRadius).pixelFill(.regularMaterial)
         }
     }
 
@@ -243,24 +263,30 @@ struct GlassTabNavigation: View {
                     .foregroundStyle(color(for: slot))
                     .modifier(GlassTabIconMagnification(center: center(of: slot, in: size) ?? .zero,
                                                         lens: response, reach: metrics.slotWidth))
-                    .frame(width: metrics.slotWidth, height: Self.cellHeight)
+                    .frame(width: metrics.slotWidth, height: cellHeight)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(Text(title(for: slot)))
                     .accessibilityAddTraits(isActive(slot) ? [.isButton, .isSelected] : .isButton)
                     .accessibilityAction { activate(slot, from: nil, in: size) }
-                    .crossScreenSpringLoad(enabled: !isActive(slot), highlightRadius: Self.cellHeight / 2) {
+                    .crossScreenSpringLoad(enabled: !isActive(slot), highlightRadius: cellHeight / 2) {
                         activate(slot, from: nil, in: size)
                     }
                     .padding(.leading, CGFloat(column) * metrics.step)
             }
         }
-        .frame(width: max(0, size.width - Self.inset * 2), height: Self.cellHeight, alignment: .leading)
+        .frame(width: max(0, size.width - Self.inset * 2), height: cellHeight, alignment: .leading)
     }
 
     /// Native UIKit tab item metrics: 18pt Medium Large Symbol in a 28pt slot + 10pt label.
     @ViewBuilder
     private func item(for slot: Slot, column: Int, style: GlassTabItemStyle?, labelMaxWidth: CGFloat) -> some View {
-        if let style, style.iconOffsets.indices.contains(column), style.labelOffsets.indices.contains(column) {
+        if isMacTopBar {
+            Text(title(for: slot))
+                .font(.subheadline.weight(isActive(slot) ? .semibold : .medium))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: labelMaxWidth)
+        } else if let style, style.iconOffsets.indices.contains(column), style.labelOffsets.indices.contains(column) {
             // Placed from the system bar's measured item, so swapping bars moves nothing.
             ZStack {
                 Image(systemName: symbol(for: slot))
@@ -300,14 +326,18 @@ struct GlassTabNavigation: View {
         guard var point = center(of: lensSlot, in: size) else { return nil }
         let width = slotMetrics(in: size.width).slotWidth
         let lifted = touch != nil || lensMotion != nil
-        let left = min(Self.inset + width / 2, size.width / 2)
         if let value = touch, isDrag(value) {
             // Follow the finger, but only along the bottom row.
-            point.x = min(max(value.location.x, left), size.width - left)
+            point.x = clampedLensX(value.location.x, in: size, lensWidth: width)
         }
 
         return SelectionLens(center: point, width: width, lifted: lifted,
                              origin: touch == nil && lensMotion != nil ? lensOrigin : nil)
+    }
+
+    private func clampedLensX(_ x: CGFloat, in size: CGSize, lensWidth: CGFloat) -> CGFloat {
+        let left = min(Self.inset + lensWidth / 2, size.width / 2)
+        return min(max(x, left), size.width - left)
     }
 
     private func stretchReach(_ lens: SelectionLens, in size: CGSize) -> CGFloat {
@@ -318,7 +348,9 @@ struct GlassTabNavigation: View {
     @available(iOS 26.0, *)
     private func foregroundLens(_ lens: SelectionLens, reach: CGFloat, panel: CGSize) -> some View {
         let raised = lens.lifted && !reduceMotion
-        let extra: CGFloat = raised ? (settling ? 8 : 16) : 0
+        let raisedExpansion: CGFloat = 16
+        let extra: CGFloat = raised ? (settling ? 8 : raisedExpansion) : 0
+        let raisedSize = CGSize(width: lens.width + raisedExpansion, height: cellHeight + raisedExpansion)
         return GlassEffectContainer(spacing: 0) {
             ZStack {
                 if lens.lifted {
@@ -329,13 +361,18 @@ struct GlassTabNavigation: View {
             }
         }
         .modifier(LensTravel(center: lens.center, origin: lens.origin, panel: panel,
-                             size: CGSize(width: lens.width + extra,
-                                          height: Self.cellHeight + extra),
-                             reach: reach))
+                             size: CGSize(width: lens.width, height: cellHeight),
+                             reach: reach,
+                             fixedLayoutSize: isMacTopBar && !reduceMotion ? raisedSize : nil,
+                             expansion: extra))
     }
 
     private func slotMetrics(in width: CGFloat) -> (slotWidth: CGFloat, step: CGFloat) {
-        Self.slotMetrics(width: width, slotCount: slotCount)
+        if isMacTopBar {
+            let slotWidth = max(0, width - Self.inset * 2) / CGFloat(slotCount)
+            return (slotWidth, slotWidth)
+        }
+        return Self.slotMetrics(width: width, slotCount: slotCount)
     }
 
     /// The bar's left and right edges whose item centres land on `firstCenter` and `lastCenter`
@@ -386,8 +423,8 @@ struct GlassTabNavigation: View {
     }
 
     private func rowCenter(in height: CGFloat, upper: Bool) -> CGFloat {
-        let bottom = height - Self.inset - Self.cellHeight / 2
-        return upper ? bottom - Self.cellHeight - Self.rowSpacing : bottom
+        let bottom = height - Self.inset - cellHeight / 2
+        return upper ? bottom - cellHeight - Self.rowSpacing : bottom
     }
 
     private func center(of slot: Slot, in size: CGSize) -> CGPoint? {
@@ -414,10 +451,10 @@ struct GlassTabNavigation: View {
     private func slot(at location: CGPoint, in size: CGSize) -> Slot? {
         guard let column = columnIndex(at: location.x, in: size, clamp: false) else { return nil }
 
-        if abs(location.y - rowCenter(in: size.height, upper: false)) <= Self.cellHeight / 2 {
+        if abs(location.y - rowCenter(in: size.height, upper: false)) <= cellHeight / 2 {
             return bottomRow.indices.contains(column) ? bottomRow[column] : nil
         }
-        if expanded, abs(location.y - rowCenter(in: size.height, upper: true)) <= Self.cellHeight / 2 {
+        if expanded, abs(location.y - rowCenter(in: size.height, upper: true)) <= cellHeight / 2 {
             return overflow.indices.contains(column) ? .tab(overflow[column]) : nil
         }
         return nil
@@ -448,8 +485,13 @@ struct GlassTabNavigation: View {
                     let dragged = isDrag(value)
                     guard let target = dragged ? nearestBottomSlot(to: value.location.x, in: size) : start
                     else { return }
-                    // A drag that comes back to the current tab just lets the lens fall back.
-                    if dragged && target == lensSlot { return }
+                    if dragged && target == lensSlot {
+                        if isMacTopBar && usesLiquidGlass {
+                            let width = slotMetrics(in: size.width).slotWidth
+                            animateLens(from: clampedLensX(value.location.x, in: size, lensWidth: width)) {}
+                        }
+                        return
+                    }
                     activate(target, from: dragged ? value.location.x : nil, in: size)
                 } else if slot(at: value.location, in: size) == start {
                     activate(start, from: nil, in: size)
@@ -479,8 +521,7 @@ struct GlassTabNavigation: View {
                 // Plain bottom-row switch: nothing is folding, switch at once. A pick still
                 // waiting on a fold is overtaken, so its late commit cannot undo this one.
                 let width = slotMetrics(in: size.width).slotWidth
-                let left = min(Self.inset + width / 2, size.width / 2)
-                let origin = fingerX.map { min(max($0, left), size.width - left) }
+                let origin = fingerX.map { clampedLensX($0, in: size, lensWidth: width) }
                     ?? center(of: lensSlot, in: size)?.x
                 animateLens(from: origin) {
                     pendingTab = nil
@@ -556,9 +597,14 @@ struct GlassTabNavigation: View {
 
     private func settleLens(_ request: UUID) {
         guard lensMotion == request else { return }
-        lensOrigin = nil
+        // The Mac travel spring may still be moving when the lift starts to settle.
+        // Keep its stretch continuous until the lens drops.
+        if !isMacTopBar { lensOrigin = nil }
         guard usesLiquidGlass && !reduceMotion else {
-            withAnimation(motion) { lensMotion = nil }
+            withAnimation(motion) {
+                lensMotion = nil
+                lensOrigin = nil
+            }
             return
         }
 
@@ -569,6 +615,7 @@ struct GlassTabNavigation: View {
             withAnimation(.spring(response: 0.22, dampingFraction: 0.87)) {
                 settling = false
                 lensMotion = nil
+                lensOrigin = nil
             }
         }
     }
@@ -597,47 +644,67 @@ struct GlassTabNavigation: View {
     }
 
     private func color(for slot: Slot) -> Color {
-        isActive(slot) ? (tint[shownSelection] ?? .accentColor) : .primary
+        isActive(slot) && !isMacTopBar ? (tint[shownSelection] ?? .accentColor) : .primary
     }
 }
 
 /// Sizes and places the lens. While it travels between tabs it stretches along the
 /// direction of motion and flattens slightly, peaking halfway, like a moving droplet.
 /// The lens is placed from the panel's bottom edge, like the rows, so it stays put on the
-/// bottom row while the panel grows or shrinks; only its horizontal travel is animated.
+/// bottom row while the panel grows or shrinks.
 private struct LensTravel: ViewModifier, Animatable {
     var x: CGFloat
+    var expansion: CGFloat
     let target: CGFloat
     let origin: CGFloat?
     let size: CGSize
     let reach: CGFloat
     let panelWidth: CGFloat
+    let fixedLayoutSize: CGSize?
     /// Distance from the panel's bottom edge to the lens centre.
     let fromBottom: CGFloat
 
-    init(center: CGPoint, origin: CGFloat?, panel: CGSize, size: CGSize, reach: CGFloat) {
+    init(center: CGPoint, origin: CGFloat?, panel: CGSize, size: CGSize, reach: CGFloat,
+         fixedLayoutSize: CGSize?, expansion: CGFloat = 0) {
         self.x = center.x
+        self.expansion = expansion
         self.target = center.x
         self.origin = origin
         self.size = size
         self.reach = reach
         self.panelWidth = panel.width
+        self.fixedLayoutSize = fixedLayoutSize
         self.fromBottom = panel.height - center.y
     }
 
-    var animatableData: CGFloat {
-        get { x }
-        set { x = newValue }
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(x, fixedLayoutSize == nil ? 0 : expansion) }
+        set {
+            x = newValue.first
+            if fixedLayoutSize != nil { expansion = newValue.second }
+        }
     }
 
-    /// Bottom-centre alignment plus an offset: the per-frame travel is a pure render
-    /// translation (no layout pass), and the lens stays glued to the bottom edge like the rows.
+    @ViewBuilder
     func body(content: Content) -> some View {
-        let height = size.height * (1 - 0.1 * stretch)
-        content
-            .frame(width: size.width + reach * stretch, height: height)
-            .offset(x: x - panelWidth / 2, y: height / 2 - fromBottom)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        let stretch = self.stretch
+        let width = size.width + expansion + reach * stretch
+        let height = (size.height + expansion) * (1 - 0.1 * stretch)
+        if let fixedLayoutSize {
+            // Give the glass a stable layout size during the Mac spring. Its rendered
+            // outline can still stretch and lift around the same centre.
+            let baseWidth = max(fixedLayoutSize.width, 1)
+            content
+                .frame(width: baseWidth, height: fixedLayoutSize.height)
+                .scaleEffect(x: width / baseWidth, y: height / fixedLayoutSize.height)
+                .offset(x: x - panelWidth / 2, y: fixedLayoutSize.height / 2 - fromBottom)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        } else {
+            content
+                .frame(width: width, height: height)
+                .offset(x: x - panelWidth / 2, y: height / 2 - fromBottom)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        }
     }
 
     // `x` is the in-flight value; `target` is where it is heading.

@@ -332,12 +332,9 @@ private struct AgendaDesktopTimeline: View {
                     let x0 = xOf(start)
                     let x1 = row.agendaIsReminder ? x0 + 3 : max(xOf(row.end ?? start), x0 + 3)
                     let a: Double = row.agendaIsOver(at: current) ? 0.45 : 1
-                    let outer = CGRect(x: x0, y: inset - 1, width: max(min(x1 - x0, w - x0), 0),
-                                       height: max(h - 2 * inset + 2, 0))
-                    ctx.fill(Path(roundedRect: outer, cornerRadius: 3), with: .color(inkColor.opacity(a)))
-                    let inner = CGRect(x: x0 + 1, y: inset, width: min(max(x1 - x0 - 2, 1), max(w - x0 - 1, 0)),
-                                       height: max(h - 2 * inset, 0))
-                    ctx.fill(Path(roundedRect: inner, cornerRadius: 3),
+                    let bar = CGRect(x: x0 + 1, y: inset, width: min(max(x1 - x0 - 2, 1), max(w - x0 - 1, 0)),
+                                     height: max(h - 2 * inset, 0))
+                    ctx.fill(Path(roundedRect: bar, cornerRadius: 3),
                              with: .color(Color(desktopARGB: row.argb).opacity(a)))
                 }
                 let rangeEnd = rangeStart.addingTimeInterval(rangeLen)

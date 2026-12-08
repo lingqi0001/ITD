@@ -1,0 +1,38 @@
+name: Watch IPA
+
+on:
+  push:
+    branches: [watchos-build]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  watch-ipa:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Watch app for devices
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          xcodebuild build \
+            -project TodoReminders.xcodeproj \
+            -scheme ChronoWatch \
+            -configuration Release \
+            -destination 'generic/platform=watchOS' \
+            -derivedDataPath "$RUNNER_TEMP/chrono-watch-build" \
+            CODE_SIGNING_ALLOWED=NO
+      - name: Package the Watch app
+        run: |
+          app="$RUNNER_TEMP/chrono-watch-build/Build/Products/Release-watchos/ChronoWatch.app"
+          test -f "$app/ChronoWatch"
+          mkdir -p "$RUNNER_TEMP/watch-package/Payload"
+          ditto "$app" "$RUNNER_TEMP/watch-package/Payload/ChronoWatch.app"
+          cd "$RUNNER_TEMP/watch-package"
+          ditto -c -k --keepParent Payload "$RUNNER_TEMP/ChronoWatch-unsigned.ipa"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ChronoWatch-unsigned
+          path: ${{ runner.temp }}/ChronoWatch-unsigned.ipa
+          if-no-files-found: error

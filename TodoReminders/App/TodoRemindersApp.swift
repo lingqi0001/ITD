@@ -5,6 +5,9 @@ import UIKit
 @main
 struct TodoRemindersApp: App {
     @StateObject private var store: ReminderStore
+    #if os(iOS) && !targetEnvironment(macCatalyst)
+    private let watchReminders: WatchReminderPublisher
+    #endif
     @StateObject private var countdownStore: CountdownStore
     @StateObject private var calendarStore: CalendarStore
     /// Held without subscribing: TimerStore publishes every display frame while a timer runs, and a
@@ -41,6 +44,9 @@ struct TodoRemindersApp: App {
         AppleCalendarSync.shared.configure(store: calendars)
         AppleCalendarExport.shared.configure(calendar: calendars, countdowns: countdowns, timer: timer)
         _store = StateObject(wrappedValue: reminders)
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        watchReminders = WatchReminderPublisher(store: reminders, countdowns: countdowns, calendar: calendars)
+        #endif
         _countdownStore = StateObject(wrappedValue: countdowns)
         _calendarStore = StateObject(wrappedValue: calendars)
         _timerStore = State(initialValue: timer)
@@ -257,6 +263,9 @@ struct RootTabView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.appSkin) private var skin
     @Environment(\.layoutDirection) private var layoutDirection
+    #if targetEnvironment(macCatalyst)
+    @AppStorage(MacGlass.storageKey) private var macGlassStyle = MacGlass.liquid
+    #endif
 
     /// Default order: Reminders, Calendar, Countdown, Timer, Matrix, Courses (customizable in Settings).
     private var tabs: [AppTab] {
@@ -303,6 +312,13 @@ struct RootTabView: View {
                     .frame(width: CGFloat(min(max(sidebarWidth, 280), 400)))
                     .transition(.move(edge: .leading).combined(with: .opacity))
                 Divider()
+                    #if targetEnvironment(macCatalyst)
+                    .overlay {
+                        Color(uiColor: .opaqueSeparator)
+                            .allowsHitTesting(false)
+                    }
+                    .ignoresSafeArea(.container, edges: .top)
+                    #endif
                     .overlay {
                         SidebarResizeHandle(width: CGFloat(min(max(sidebarWidth, 280), 400))) { target in
                             withAnimation(.snappy(duration: 0.25)) { sidebarWidth = Double(target) }
@@ -575,7 +591,8 @@ struct RootTabView: View {
     private func systemBarHidden(for tab: AppTab) -> Bool {
         // A list page keeps the system bar hidden even while dragging: the custom bar floats over it,
         // so the list does not shift under the finger.
-        singleTab || isIntervalPreview(tab) || (usesSystemTabBar && chrome.tab == tab && (bottomBarHidden || onReminderDetail))
+        usesMacTopTabBar || singleTab || isIntervalPreview(tab) ||
+            (usesSystemTabBar && chrome.tab == tab && (bottomBarHidden || onReminderDetail))
     }
 
     /// Only one section is enabled in Navigation settings: there is nothing to switch to, so no
@@ -640,6 +657,18 @@ struct RootTabView: View {
 
     private var tabView: some View {
         pages
+        #if targetEnvironment(macCatalyst)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if usesMacTopTabBar && !singleTab && !isIntervalPreview(chrome.tab) {
+                GlassTabNavigation(tabs: tabs, selected: chrome.tab, tint: [:],
+                                   moreExpanded: .constant(false), headerHeight: moreHeaderHeight,
+                                   onSelect: { chrome.select($0) }, onEdit: { utility = .settings },
+                                   layout: .macTop(glassStyle: macGlassStyle))
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 6)
+            }
+        }
+        #endif
         .overlay {
             GeometryReader { geometry in
                 // Read the device inset after excluding the keyboard from this overlay.
@@ -676,6 +705,14 @@ struct RootTabView: View {
             .allowsHitTesting(showsGlassTabBar || showsPixelTabBar)
         }
         .animation(.easeInOut(duration: 0.22), value: bottomBarHidden)
+    }
+
+    private var usesMacTopTabBar: Bool {
+        #if targetEnvironment(macCatalyst)
+        sizeClass == .regular && skin == .liquid
+        #else
+        false
+        #endif
     }
 
     private var usesCustomTabBar: Bool {

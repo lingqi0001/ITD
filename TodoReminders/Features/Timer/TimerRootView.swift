@@ -30,6 +30,7 @@ struct TimerRootView: View {
     @State private var editingReminderId: String?
     @Namespace private var zoom
     @Environment(\.appSkin) private var skin
+    private static let modeRailInset: CGFloat = 12
 
     /// Android pixelStyle: the Pixel skin, or a shortcut whose own dial is a pixel one.
     private var pixelOn: Bool { store.pixelSkin(base: skin) == .pixel }
@@ -67,7 +68,7 @@ struct TimerRootView: View {
                 }
             }
             Spacer()
-        }.padding(.horizontal, 12)
+        }.padding(.horizontal, Self.modeRailInset)
     }
 
     private func pageContent(palette: TimerPalette, pageColor: Color, dark: Bool) -> some View {
@@ -170,6 +171,14 @@ struct TimerRootView: View {
         return String(localized: "Timer")
     }
 
+    private var usesContentTitle: Bool {
+        #if targetEnvironment(macCatalyst)
+        onClose == nil
+        #else
+        false
+        #endif
+    }
+
     /// What the floating "+" adds here: a shortcut on the Timer page, a routine on the Interval list.
     private var addEnabled: Bool {
         switch store.mode {
@@ -230,12 +239,25 @@ struct TimerRootView: View {
                         .transition(.opacity)
                 }
             }
+            #if targetEnvironment(macCatalyst)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if usesContentTitle {
+                    Text(screenTitle)
+                        .font(.largeTitle.bold())
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, Self.modeRailInset)
+                        .padding(.vertical, 4)
+                        .accessibilityAddTraits(.isHeader)
+                }
+            }
+            #endif
             .animation(.easeOut(duration: 0.2), value: searchPresented && !searchText.isEmpty)
             .bottomSearchBar(isPresented: $searchPresented, text: $searchText)
             .chromeSuppressed(.timer, "timer-search", searchPresented)
-            .navigationTitle(screenTitle)
+            .navigationTitle(usesContentTitle ? "" : screenTitle)
             .appUtilityNavigation()
-            .navigationBarTitleDisplayMode(.large)
+            .navigationBarTitleDisplayMode(usesContentTitle ? .inline : .large)
             .toolbar {
                 if let onClose {
                     AppToolbarItemGroup(placement: .topBarLeading) {

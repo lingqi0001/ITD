@@ -16,112 +16,136 @@ struct SubjectIcon: Identifiable {
     var fills: [String] = []
 
     var name: String { "subject.\(id)" }
-    var title: String { NSLocalizedString("SubjectIcon.\(id)", bundle: AppLanguage.stringsBundle, comment: "Subject icon name") }
+    var title: String {
+        #if os(watchOS)
+        let bundle = Bundle.main
+        #else
+        let bundle = AppLanguage.stringsBundle
+        #endif
+        return NSLocalizedString("SubjectIcon.\(id)", bundle: bundle, comment: "Subject icon name")
+    }
+
+    private static func subjectKeywords(_ id: String) -> [String] {
+        #if os(watchOS)
+        return []
+        #else
+        return MatchTerms.subjectKeywords(id)
+        #endif
+    }
+
+    private static func subjectExact(_ id: String) -> [String] {
+        #if os(watchOS)
+        return []
+        #else
+        return MatchTerms.subjectExact(id)
+        #endif
+    }
+
 
     /// Order shown in pickers.
     static let all: [SubjectIcon] = [
         SubjectIcon(id: "calculus",
-                    keywords: MatchTerms.subjectKeywords("calculus"),
+                    keywords: subjectKeywords("calculus"),
                     sfFallback: "function", strokes: ["M17 5H7l6 7-6 7h10"]),
         SubjectIcon(id: "linear",
-                    keywords: MatchTerms.subjectKeywords("linear"),
+                    keywords: subjectKeywords("linear"),
                     sfFallback: "square.grid.2x2", strokes: ["R4 4 16 16 4", "M12 4v16M4 12h16"]),
         SubjectIcon(id: "probability",
-                    keywords: MatchTerms.subjectKeywords("probability"),
+                    keywords: subjectKeywords("probability"),
                     sfFallback: "dice", strokes: ["R4 4 16 16 4"], fills: ["C9 9 1.5", "C15 15 1.5"]),
         SubjectIcon(id: "statistics",
-                    keywords: MatchTerms.subjectKeywords("statistics"),
+                    keywords: subjectKeywords("statistics"),
                     sfFallback: "chart.bar", strokes: ["M6 20v-6M12 20V5M18 20v-9"]),
         SubjectIcon(id: "physics",
-                    keywords: MatchTerms.subjectKeywords("physics"),
+                    keywords: subjectKeywords("physics"),
                     sfFallback: "atom", strokes: ["E12 12 9.5 4.2 45", "E12 12 9.5 4.2 -45"]),
         SubjectIcon(id: "chemistry",
-                    keywords: MatchTerms.subjectKeywords("chemistry"),
+                    keywords: subjectKeywords("chemistry"),
                     sfFallback: "flask", strokes: ["M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3"]),
         SubjectIcon(id: "biology",
-                    keywords: MatchTerms.subjectKeywords("biology"),
+                    keywords: subjectKeywords("biology"),
                     sfFallback: "leaf", strokes: ["M5 19C5 11 11 5 19 5c0 8-6 14-14 14zM5 19l7-7"]),
         SubjectIcon(id: "astronomy",
-                    keywords: MatchTerms.subjectKeywords("astronomy"),
+                    keywords: subjectKeywords("astronomy"),
                     sfFallback: "moon", strokes: ["M20 14.5A8 8 0 1 1 9.5 4 6.5 6.5 0 0 0 20 14.5z"]),
         SubjectIcon(id: "geography",
-                    keywords: MatchTerms.subjectKeywords("geography"),
+                    keywords: subjectKeywords("geography"),
                     sfFallback: "globe", strokes: ["E12 12 9 9 0", "E12 12 4 9 0"]),
         SubjectIcon(id: "history",
-                    keywords: MatchTerms.subjectKeywords("history"),
+                    keywords: subjectKeywords("history"),
                     sfFallback: "clock", strokes: ["E12 12 9 9 0", "M12 7v5l3 2"]),
         SubjectIcon(id: "english",
-                    keywords: MatchTerms.subjectKeywords("english"),
+                    keywords: subjectKeywords("english"),
                     sfFallback: "character.book.closed",
                     strokes: ["M3.5 5h8M7.5 3v2M5 5c.6 3 2.6 5.4 5.6 6.8M10 5c-.6 3-2.6 5.4-5.6 6.8", "M13 21l4-10 4 10M14.4 17.6h5.2"]),
         SubjectIcon(id: "chinese",
-                    keywords: MatchTerms.subjectKeywords("chinese"),
+                    keywords: subjectKeywords("chinese"),
                     sfFallback: "pencil", strokes: ["M4 20l1-4L16 5l3 3L8 19z"]),
         SubjectIcon(id: "speaking",
-                    keywords: MatchTerms.subjectKeywords("speaking"),
+                    keywords: subjectKeywords("speaking"),
                     sfFallback: "bubble.left",
                     strokes: ["M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"]),
         SubjectIcon(id: "programming",
-                    keywords: MatchTerms.subjectKeywords("programming"),
+                    keywords: subjectKeywords("programming"),
                     sfFallback: "chevron.left.forwardslash.chevron.right", strokes: ["M8 7l-5 5 5 5M16 7l5 5-5 5M14 5l-4 14"]),
         SubjectIcon(id: "ai",
-                    keywords: MatchTerms.subjectKeywords("ai"),
-                    exact: MatchTerms.subjectExact("ai"),
+                    keywords: subjectKeywords("ai"),
+                    exact: subjectExact("ai"),
                     sfFallback: "sparkle", strokes: ["M12 3c.5 4.5 4.5 8.5 9 9-4.5.5-8.5 4.5-9 9-.5-4.5-4.5-8.5-9-9 4.5-.5 8.5-4.5 9-9z"]),
         SubjectIcon(id: "database",
-                    keywords: MatchTerms.subjectKeywords("database"),
+                    keywords: subjectKeywords("database"),
                     sfFallback: "cylinder", strokes: ["E12 6 7 3 0", "M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6"]),
         SubjectIcon(id: "circuit",
-                    keywords: MatchTerms.subjectKeywords("circuit"),
+                    keywords: subjectKeywords("circuit"),
                     sfFallback: "bolt", strokes: ["M13 3L5 13.5h6L10 21l8-10.5h-6z"]),
         SubjectIcon(id: "mechanics",
-                    keywords: MatchTerms.subjectKeywords("mechanics"),
+                    keywords: subjectKeywords("mechanics"),
                     sfFallback: "wrench.adjustable",
                     strokes: ["M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z"]),
         SubjectIcon(id: "architecture",
-                    keywords: MatchTerms.subjectKeywords("architecture"),
+                    keywords: subjectKeywords("architecture"),
                     sfFallback: "house", strokes: ["M4 10l8-6 8 6v10H4zM10 20v-5h4v5"]),
         SubjectIcon(id: "design",
-                    keywords: MatchTerms.subjectKeywords("design"), exact: MatchTerms.subjectExact("design"),
+                    keywords: subjectKeywords("design"), exact: subjectExact("design"),
                     sfFallback: "pencil.tip", strokes: ["M5 19l2-8 7-7 6 6-7 7zM5 19l5.5-5.5", "E12 12 1.5 1.5 0"]),
         SubjectIcon(id: "art",
-                    keywords: MatchTerms.subjectKeywords("art"),
-                    exact: MatchTerms.subjectExact("art"),
+                    keywords: subjectKeywords("art"),
+                    exact: subjectExact("art"),
                     sfFallback: "paintpalette",
                     strokes: ["M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.9 1.8-1.8 0-1.1-1-1.5-1-2.4 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"],
                     fills: ["C8 11 1.3", "C12 7.5 1.3"]),
         SubjectIcon(id: "photography",
-                    keywords: MatchTerms.subjectKeywords("photography"),
+                    keywords: subjectKeywords("photography"),
                     sfFallback: "camera", strokes: ["R3 6 18 14 3", "E12 13 3.5 3.5 0"]),
         SubjectIcon(id: "music",
-                    keywords: MatchTerms.subjectKeywords("music"),
+                    keywords: subjectKeywords("music"),
                     sfFallback: "music.note", strokes: ["M10 18V4l8 3", "E7.5 18 2.5 2.5 0"]),
         SubjectIcon(id: "pe",
-                    keywords: MatchTerms.subjectKeywords("pe"),
-                    exact: MatchTerms.subjectExact("pe"),
+                    keywords: subjectKeywords("pe"),
+                    exact: subjectExact("pe"),
                     sfFallback: "volleyball", strokes: ["E12 12 9 9 0", "M12 3c-3 4-3 10 0 18M3.5 9c5 1 12 1 17 0"]),
         SubjectIcon(id: "psychology",
-                    keywords: MatchTerms.subjectKeywords("psychology"),
+                    keywords: subjectKeywords("psychology"),
                     sfFallback: "brain",
                     strokes: ["M12 5a3 3 0 0 0-5.9-.6A3 3 0 0 0 4 9a3 3 0 0 0 0 6 3 3 0 0 0 2.5 4.5A3 3 0 0 0 12 19z",
                               "M12 5a3 3 0 0 1 5.9-.6A3 3 0 0 1 20 9a3 3 0 0 1 0 6 3 3 0 0 1-2.5 4.5A3 3 0 0 1 12 19z", "M12 5v14"]),
         SubjectIcon(id: "philosophy",
-                    keywords: MatchTerms.subjectKeywords("philosophy"),
+                    keywords: subjectKeywords("philosophy"),
                     sfFallback: "lightbulb",
                     strokes: ["M10 21h4", "M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V17h5v-1.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"]),
         SubjectIcon(id: "economics",
-                    keywords: MatchTerms.subjectKeywords("economics"),
+                    keywords: subjectKeywords("economics"),
                     sfFallback: "chart.line.uptrend.xyaxis", strokes: ["M3 17l6-6 4 4 8-8M15 7h6v6"]),
         SubjectIcon(id: "accounting",
-                    keywords: MatchTerms.subjectKeywords("accounting"),
-                    exact: MatchTerms.subjectExact("accounting"),
+                    keywords: subjectKeywords("accounting"),
+                    exact: subjectExact("accounting"),
                     sfFallback: "yensign.circle", strokes: ["E12 12 9 9 0", "M9 7.5l3 4 3-4M12 11.5V17M9.5 13h5"]),
         SubjectIcon(id: "law",
-                    keywords: MatchTerms.subjectKeywords("law"),
+                    keywords: subjectKeywords("law"),
                     sfFallback: "scalemass",
                     strokes: ["M12 4v16M8 20h8M5 7h14", "M5 7l-2.5 6a2.5 2.5 0 0 0 5 0zM19 7l-2.5 6a2.5 2.5 0 0 0 5 0z"]),
         SubjectIcon(id: "medicine",
-                    keywords: MatchTerms.subjectKeywords("medicine"),
+                    keywords: subjectKeywords("medicine"),
                     sfFallback: "cross", strokes: ["M12 5v14M5 12h14"]),
     ]
 

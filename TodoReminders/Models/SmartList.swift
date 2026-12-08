@@ -43,6 +43,17 @@ enum SmartListKind: String, CaseIterable, Identifiable, Hashable {
         return values.map { Color(argb: $0) }
     }
 
+    var cardArgb: UInt32 {
+        switch self {
+        case .today: 0xFF7AC6FC
+        case .scheduled: 0xFFF59C9C
+        case .all: 0xFF686D73
+        case .flagged: 0xFFF8CA97
+        case .urgent: 0xFFF193B4
+        case .completed: 0xFFA8B0B7
+        }
+    }
+
     /// Closest SF Symbol to SmartListGlyph, for places that need a symbol name
     /// (pixel skin, empty states). The home cards and list icons draw SmartListGlyph instead.
     var systemImage: String {

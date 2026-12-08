@@ -51,9 +51,10 @@ jobs:
           set -o pipefail
           xcodebuild build \
             -project TodoReminders.xcodeproj \
-            -target TodoReminders \
-            -sdk iphonesimulator \
+            -scheme TodoReminders \
+            -destination 'generic/platform=iOS Simulator' \
             -configuration Debug \
+            -derivedDataPath "$PWD/dd" \
             CODE_SIGNING_ALLOWED=NO \
             ONLY_ACTIVE_ARCH=NO \
             | tee build.log | grep -E "error:|warning: .*deprecated|BUILD (SUCCEEDED|FAILED)" || true
@@ -109,9 +110,10 @@ jobs:
           set -o pipefail
           xcodebuild build \
             -project TodoReminders.xcodeproj \
-            -target TodoReminders \
-            -sdk iphoneos \
+            -scheme TodoReminders \
+            -destination 'generic/platform=iOS' \
             -configuration Release \
+            -derivedDataPath "$PWD/build/dd" \
             COMPILATION_CACHE_ENABLE_CACHING=YES \
             SYMROOT="$PWD/build" \
             CODE_SIGNING_ALLOWED=NO \
@@ -135,9 +137,15 @@ jobs:
           if [ -d "$EXT" ]; then
             codesign --force --sign - --entitlements "$RUNNER_TEMP/widget.entitlements" --generate-entitlement-der "$EXT"
           fi
+          # Embedded Watch app: Watch Connectivity only pairs a Watch app shipped inside its iPhone app.
+          # Nested code must be signed before the app that contains it.
+          WATCH="$APP/Watch/ChronoWatch.app"
+          test -f "$WATCH/ChronoWatch"
+          codesign --force --sign - "$WATCH"
           codesign --force --sign - --entitlements "$RUNNER_TEMP/app.entitlements" --generate-entitlement-der "$APP"
           codesign -d --entitlements - "$APP"
           codesign -d --entitlements - "$EXT"
+          /usr/libexec/PlistBuddy -c "Print :WKCompanionAppBundleIdentifier" "$WATCH/Info.plist"
           zip -qry TodoReminders.ipa Payload
           ls -lh TodoReminders.ipa
 
