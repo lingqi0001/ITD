@@ -69,7 +69,7 @@ enum WatchTimerMode: String, CaseIterable, Hashable, Identifiable {
     var symbol: String {
         switch self {
         case .stopwatch: "stopwatch"
-        case .countdown: "timer"
+        case .countdown: "hourglass"
         case .interval: "arrow.triangle.2.circlepath"
         }
     }

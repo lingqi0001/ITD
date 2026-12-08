@@ -38,7 +38,9 @@ struct PixelAlarmTimerFace: View {
         let setup = ctx.phase == .setup
         let ringing = ctx.phase == .done
         let col = PxaColors(palette: ctx.palette, dark: ctx.dark)
-        let w = max(min(ctx.availableWidth - 40, ctx.dialSize * 1.18), 180)
+        // Never wider than the space it is given: a fixed 180pt floor made small previews (skin cards,
+        // Watch picker tiles, the Watch timer page) draw the device far larger than its slot.
+        let w = min(ctx.dialSize * 1.18, max(ctx.availableWidth - 40, ctx.dialSize))
         let h = w * 0.8
         let animating = setup || ringing || recentChange
 

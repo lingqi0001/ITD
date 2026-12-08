@@ -94,11 +94,13 @@ struct WatchQuadrantView: View {
                         .font(.system(size: 17, weight: .bold))
                         .monospacedDigit()
                 }
-                // As many whole lines as the cell has room for (never a half-cut line).
-                ViewThatFits(in: .vertical) {
-                    ForEach([5, 4, 3, 2, 1], id: \.self) { limit in
-                        itemLines(Array(open.prefix(limit)))
-                    }
+                // As many whole lines as the cell really has room for, measured from its height
+                // (ViewThatFits was offered too little height and kept falling back to two).
+                GeometryReader { geo in
+                    let lineHeight: CGFloat = 18
+                    let fit = max(1, Int((geo.size.height + 2) / lineHeight))
+                    itemLines(Array(open.prefix(fit)))
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
             }
             .padding(.horizontal, 8)

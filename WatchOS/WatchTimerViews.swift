@@ -83,13 +83,27 @@ struct WatchTimerHomeView: View {
         .navigationTitle("Timers")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                ForEach(WatchTimerMode.allCases) { mode in
-                    Button { open(mode) } label: {
-                        Image(systemName: mode.symbol)
+            // watchOS keeps one item beside the back button, so the three modes share one capsule:
+            // back · [stopwatch | countdown | interval] · time.
+            ToolbarItem(placement: .topBarTrailing) {
+                HStack(spacing: 0) {
+                    ForEach(Array(WatchTimerMode.allCases.enumerated()), id: \.element.id) { index, mode in
+                        if index > 0 {
+                            Rectangle().fill(Color.white.opacity(0.18)).frame(width: 0.5, height: 20)
+                        }
+                        Button { open(mode) } label: {
+                            WatchTimerModeIcon(mode: mode)
+                                .frame(width: 31, height: 34)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text(mode.title))
                     }
-                    .accessibilityLabel(Text(mode.title))
                 }
+                .padding(.horizontal, 2)
+                .foregroundStyle(.white)
+                .background(Color.white.opacity(0.16), in: Capsule())
+                .overlay { Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5) }
             }
         }
         .tint(store.palette.accent)
@@ -197,6 +211,32 @@ private struct WatchIntervalSummaryCard: View {
     private func segment(_ color: Color, minutes: Int, width: CGFloat, total: Int) -> some View {
         Capsule().fill(color)
             .frame(width: max(width * CGFloat(minutes) / CGFloat(max(total, 1)) - 2, minutes > 0 ? 5 : 0))
+    }
+}
+
+/// Mode icons for the Timers header: stopwatch (unchanged), hourglass for countdown, and a ring cut into
+/// three segments with a centre dot for interval ("work, rest, repeat").
+struct WatchTimerModeIcon: View {
+    let mode: WatchTimerMode
+
+    var body: some View {
+        switch mode {
+        case .stopwatch:
+            Image(systemName: "stopwatch").font(.system(size: 16, weight: .semibold))
+        case .countdown:
+            Image(systemName: "hourglass").font(.system(size: 16, weight: .semibold))
+        case .interval:
+            ZStack {
+                ForEach(0..<3) { i in
+                    Circle()
+                        .trim(from: CGFloat(i) / 3 + 0.04, to: CGFloat(i + 1) / 3 - 0.04)
+                        .stroke(style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
+                        .rotationEffect(.degrees(-80))
+                }
+                Circle().frame(width: 3.6, height: 3.6)
+            }
+            .frame(width: 15, height: 15)
+        }
     }
 }
 
@@ -706,7 +746,8 @@ private struct WatchTimerFacePickerView: View {
         let selected = store.selectedStyle == face
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         let ctx = TimerFaceContext(
-            dialSize: renderSize, availableWidth: renderSize, phase: .paused,
+            // Leave room for rims/rings/device bodies that draw outside dialSize, so every face fits its tile.
+            dialSize: renderSize / 1.2, availableWidth: renderSize, phase: .paused,
             progress: 0.68, runGeneration: 0, restartedFromDone: false,
             remainingMs: 17 * 60 * 1_000, configuredSeconds: 25 * 60, animated: false,
             seconds: 17 * 60, palette: store.palette, pageColor: .black, dark: true
@@ -767,8 +808,10 @@ struct WatchTimerRunView: View {
             let compact = viewport.size.width < 190 || viewport.size.height < 200
             let controlSize: CGFloat = mode == .interval ? (compact ? 34 : 38) : (compact ? 40 : 44)
             let statusHeight: CGFloat = mode == .stopwatch ? 0 : 16
+            // Faces draw their rim/ring about 16% outside dialSize, so leave that room; otherwise the ring
+            // runs up under the title and the readout pushes into the buttons.
             let dialSize = min(viewport.size.width - 20,
-                               max(92, viewport.size.height - statusHeight - controlSize - (compact ? 14 : 18)))
+                               max(84, viewport.size.height - statusHeight - controlSize - (compact ? 14 : 18))) / 1.18
 
             TimelineView(.periodic(from: .now, by: 0.25)) { timeline in
                 let page = VStack(spacing: 4) {

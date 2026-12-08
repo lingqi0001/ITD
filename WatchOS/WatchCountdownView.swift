@@ -266,13 +266,14 @@ struct WatchCountdownPreviewView: View {
     private func previewContent(_ item: WatchCountdown) -> some View {
         let display = WatchCountdownDisplay(item: item, now: now, isChinese: isChinese)
 
-        ZStack(alignment: .bottom) {
-            previewBackground(display)
-                .ignoresSafeArea()
-
+        // The text decides the layout and is pinned to the bottom of the screen; the photo only fills behind it.
+        // (With the photo inside a ZStack, scaledToFill made the stack taller than the screen and the
+        // "bottom" text landed near the middle.)
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
             VStack(spacing: 0) {
                 Text(item.title)
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.system(size: 15, weight: .bold))
                     .lineLimit(1)
                     .truncationMode(.tail)
 
@@ -308,9 +309,13 @@ struct WatchCountdownPreviewView: View {
             .padding(.horizontal, 12)
             // Sit lower, nearer the bottom edge of the screen, rather than above the bottom safe area.
             .padding(.bottom, 16)
-            .ignoresSafeArea(edges: .bottom)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .ignoresSafeArea(edges: .bottom)
+        .background {
+            previewBackground(display)
+                .ignoresSafeArea()
+        }
         .accessibilityElement(children: .combine)
     }
 

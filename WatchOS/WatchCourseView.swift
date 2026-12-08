@@ -42,8 +42,7 @@ struct WatchCourseView: View {
         let dayCourses = store.courses(on: dayDate, now: now)
         let focusID = dayOffset == 0 ? Self.initialFocusID(in: dayCourses, now: now) : nil
 
-        VStack(spacing: 0) {
-            HStack(spacing: 6) {
+        let header = HStack(spacing: 6) {
                 Text(dayLabel)
                     .font(.system(size: 17, weight: .bold))
                     .foregroundStyle(.white)
@@ -74,10 +73,11 @@ struct WatchCourseView: View {
                 .accessibilityLabel(Text(isChinese ? "后一天" : "Next day"))
             }
             .padding(.horizontal, 14)
-            .padding(.top, 2)
-            .padding(.bottom, 4)
+            .frame(maxHeight: .infinity, alignment: .center)
 
+        VStack(spacing: 0) {
             if dayCourses.isEmpty {
+                header.frame(height: 32)
                 VStack(spacing: 6) {
                     Text(isChinese ? "这一天没有课程" : "No classes")
                         .font(.headline)
@@ -97,7 +97,8 @@ struct WatchCourseView: View {
                     isToday: dayOffset == 0,
                     isChinese: isChinese,
                     initialScrollID: focusID,
-                    snapshotVersion: store.snapshot?.version
+                    snapshotVersion: store.snapshot?.version,
+                    header: AnyView(header)
                 )
                 .id(dayOffset)
             }
@@ -120,11 +121,14 @@ private struct WatchCourseDayStack: View {
     let isToday: Bool
     let isChinese: Bool
     let snapshotVersion: UInt64?
+    /// Day title and previous/next buttons; scrolls up with the cards instead of staying pinned.
+    let header: AnyView
 
     @State private var scrollID: String?
 
     init(courses: [WatchCourseOccurrence], now: Date, isToday: Bool, isChinese: Bool,
-         initialScrollID: String?, snapshotVersion: UInt64?) {
+         initialScrollID: String?, snapshotVersion: UInt64?, header: AnyView) {
+        self.header = header
         self.courses = courses
         self.now = now
         self.isToday = isToday
@@ -151,10 +155,13 @@ private struct WatchCourseDayStack: View {
             fullCards: 2,
             peekFraction: 0.08,
             allowsTopAlignmentForLastCard: true,
-            scrollPosition: $scrollID
+            scrollPosition: $scrollID,
+            headerHeight: 32,
+            header: header
         ) { layout in
             ForEach(courses) { course in
-                WatchCourseCard(course: course, tag: tag(for: course))
+                // Short slots (42 mm) get a two-line card so nothing spills past the card.
+                WatchCourseCard(course: course, tag: tag(for: course), compact: layout.cardHeight < 62)
                     .frame(maxWidth: .infinity)
                     .frame(minHeight: layout.cardHeight, maxHeight: layout.largeText ? nil : layout.cardHeight)
                     .watchCardScrollEffect(layout)
@@ -177,6 +184,7 @@ private struct WatchCourseDayStack: View {
 private struct WatchCourseCard: View {
     let course: WatchCourseOccurrence
     let tag: String
+    var compact = false
 
     private static let timeFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -221,12 +229,22 @@ private struct WatchCourseCard: View {
                 }
             }
 
-            Text(timeRange)
-                .font(.system(size: 13, weight: .semibold))
-                .monospacedDigit()
-                .lineLimit(1)
+            if compact {
+                // Time and room share one line.
+                Text([timeRange, course.room.trimmingCharacters(in: .whitespacesAndNewlines)]
+                        .filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(.system(size: 12, weight: .semibold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            } else {
+                Text(timeRange)
+                    .font(.system(size: 13, weight: .semibold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+            }
 
-            if !placeText.isEmpty {
+            if !compact && !placeText.isEmpty {
                 Text(placeText)
                     .font(.system(size: 12))
                     .opacity(0.75)
