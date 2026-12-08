@@ -354,9 +354,11 @@ private struct WatchCalendarCountdownCard: View {
     }
 }
 
+#if DEBUG
 #Preview("Calendar · 46 mm") {
     NavigationStack { WatchCalendarView(showsPreviewData: true) }
         .environmentObject(WatchListStore(preview: .designPreview))
         .environment(\.locale, Locale(identifier: "zh-Hans"))
         .preferredColorScheme(.dark)
 }
+#endif

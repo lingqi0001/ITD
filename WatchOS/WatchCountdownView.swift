@@ -236,9 +236,11 @@ private struct WatchCountdownCard: View {
     }
 }
 
+#if DEBUG
 #Preview("Countdown · 46 mm") {
     NavigationStack { WatchCountdownView(showsPreviewData: true) }
         .environmentObject(WatchListStore(preview: .designPreview))
         .environment(\.locale, Locale(identifier: "zh-Hans"))
         .preferredColorScheme(.dark)
 }
+#endif

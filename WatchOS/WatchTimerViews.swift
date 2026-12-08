@@ -527,7 +527,7 @@ private struct WatchIntervalStageEditor: View {
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $picker) { field in
             NavigationStack {
-                WatchMinuteWheel(title: field.title, value: binding(for: field), range: 0...180)
+                WatchMinuteWheel(value: binding(for: field), title: field.title, range: 0...180)
             }
         }
     }
