@@ -292,14 +292,156 @@ final class WatchTimerStore: ObservableObject {
         }
     }
 
+    var onLocalStateChanged: ((WatchTimerSyncState) -> Void)?
+    private var lastSyncedAtMs: Int64 = 0
+    private var isApplyingRemote = false
+
+    private func notifySync() {
+        guard !isApplyingRemote else { return }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        lastSyncedAtMs = nowMs
+        onLocalStateChanged?(exportSyncState(nowMs: nowMs))
+    }
+
+    func exportSyncState(nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) -> WatchTimerSyncState {
+        let phaseStr: String = switch countdownPhase {
+        case .setup: "setup"
+        case .running: "running"
+        case .paused: "paused"
+        case .done: "done"
+        }
+        let cdRemainingMs = Int64(currentCountdownSeconds) * 1000
+        let cdEndMs = countdownEnd.map { Int64($0.timeIntervalSince1970 * 1000) } ?? 0
+        let ivRemainingMs = Int64(intervalRemainingSeconds) * 1000
+        let ivEndMs = intervalEnd.map { Int64($0.timeIntervalSince1970 * 1000) } ?? 0
+        return WatchTimerSyncState(
+            updatedAtMs: max(lastSyncedAtMs, nowMs),
+            styleID: selectedStyle.rawValue,
+            paletteID: selectedPaletteID,
+            countdownPhase: phaseStr,
+            countdownTitle: selectedCountdownTitle,
+            countdownConfiguredSeconds: countdownPhase == .setup ? selectedSeconds : countdownTotal,
+            countdownRemainingMs: cdRemainingMs,
+            countdownEndAtMs: cdEndMs,
+            stopwatchRunning: stopwatchRunning,
+            stopwatchBaseMs: stopwatchBase,
+            stopwatchStartedAtMs: stopwatchStartedAt.map { Int64($0.timeIntervalSince1970 * 1000) },
+            stopwatchLapsMs: stopwatchLaps,
+            intervalStatus: intervalStatus.rawValue,
+            intervalTitle: activeIntervalTitle,
+            intervalSegments: intervalSegments.map {
+                WatchIntervalSegmentPayload(title: $0.title, seconds: $0.seconds, kindRaw: $0.kind.rawValue)
+            },
+            intervalIndex: intervalIndex,
+            intervalRemainingMs: ivRemainingMs,
+            intervalEndAtMs: ivEndMs
+        )
+    }
+
+    func applyRemoteState(_ state: WatchTimerSyncState) {
+        guard state.updatedAtMs > lastSyncedAtMs else { return }
+        lastSyncedAtMs = state.updatedAtMs
+        isApplyingRemote = true
+        defer { isApplyingRemote = false }
+
+        if let style = TimerDialStyle(rawValue: state.styleID), selectedStyle != style {
+            selectedStyle = style
+            defaults.set(style.rawValue, forKey: "watch.timer.face")
+        }
+        if !state.paletteID.isEmpty, selectedPaletteID != state.paletteID {
+            selectedPaletteID = state.paletteID
+            defaults.set(state.paletteID, forKey: "watch.timer.palette")
+        }
+
+        if let presets = state.countdownPresets, !presets.isEmpty {
+            let mapped = presets.map {
+                WatchCountdownPreset(id: $0.id, title: $0.title, seconds: $0.seconds, icon: $0.icon)
+            }
+            if countdownPresets != mapped {
+                countdownPresets = mapped
+                persist(mapped, key: "watch.timer.countdownPresets")
+            }
+        }
+
+        if !state.countdownTitle.isEmpty {
+            selectedCountdownTitle = state.countdownTitle
+        }
+        let secs = max(state.countdownConfiguredSeconds, 1)
+        countdownTotal = secs
+        switch state.countdownPhase {
+        case "running":
+            let endDate = Date(timeIntervalSince1970: TimeInterval(state.countdownEndAtMs) / 1000)
+            if endDate <= Date() {
+                countdownEnd = nil
+                countdownPaused = 0
+                countdownPhase = .done
+            } else {
+                countdownEnd = endDate
+                countdownPaused = 0
+                countdownPhase = .running
+            }
+        case "paused":
+            countdownEnd = nil
+            countdownPaused = max(Int(ceil(Double(state.countdownRemainingMs) / 1000)), 0)
+            countdownPhase = .paused
+        case "done":
+            countdownEnd = nil
+            countdownPaused = 0
+            countdownPhase = .done
+        default:
+            countdownEnd = nil
+            countdownPaused = 0
+            countdownPhase = .setup
+            selectedSeconds = secs
+        }
+
+        stopwatchRunning = state.stopwatchRunning
+        stopwatchBase = state.stopwatchBaseMs
+        stopwatchStartedAt = state.stopwatchStartedAtMs.map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) }
+        stopwatchLaps = state.stopwatchLapsMs
+
+        if let ivStatus = IntervalRunStatus(rawValue: state.intervalStatus) {
+            intervalStatus = ivStatus
+            if !state.intervalTitle.isEmpty { activeIntervalTitle = state.intervalTitle }
+            if !state.intervalSegments.isEmpty {
+                intervalSegments = state.intervalSegments.enumerated().map { idx, seg in
+                    WatchIntervalSegment(
+                        title: seg.title,
+                        seconds: seg.seconds,
+                        kind: IntervalKind(rawValue: seg.kindRaw) ?? .focus,
+                        stage: 1,
+                        round: idx + 1,
+                        rounds: state.intervalSegments.count
+                    )
+                }
+            }
+            intervalIndex = max(0, min(state.intervalIndex, max(intervalSegments.count - 1, 0)))
+            if ivStatus == .running {
+                intervalEnd = Date(timeIntervalSince1970: TimeInterval(state.intervalEndAtMs) / 1000)
+                intervalPaused = max(Int(ceil(Double(state.intervalRemainingMs) / 1000)), 0)
+            } else {
+                intervalEnd = nil
+                intervalPaused = max(Int(ceil(Double(state.intervalRemainingMs) / 1000)), 0)
+            }
+        }
+
+        if countdownPhase == .running || stopwatchRunning || intervalStatus == .running {
+            startTicker()
+        } else {
+            stopTickerIfIdle()
+        }
+    }
+
     func setFace(_ face: TimerDialStyle) {
         selectedStyle = face
         defaults.set(face.rawValue, forKey: "watch.timer.face")
+        notifySync()
     }
 
     func setPalette(_ palette: TimerPalette) {
         selectedPaletteID = palette.id
         defaults.set(palette.id, forKey: "watch.timer.palette")
+        notifySync()
     }
 
     func startCountdown() {
@@ -309,6 +451,7 @@ final class WatchTimerStore: ObservableObject {
         countdownPhase = .running
         WKInterfaceDevice.current().play(.start)
         startTicker()
+        notifySync()
     }
 
     func toggleCountdown() {
@@ -325,7 +468,9 @@ final class WatchTimerStore: ObservableObject {
             startTicker()
         } else {
             startCountdown()
+            return
         }
+        notifySync()
     }
 
     func resetCountdown() {
@@ -334,6 +479,7 @@ final class WatchTimerStore: ObservableObject {
         countdownPhase = .setup
         WKInterfaceDevice.current().play(.stop)
         stopTickerIfIdle()
+        notifySync()
     }
 
     func toggleStopwatch() {
@@ -349,6 +495,7 @@ final class WatchTimerStore: ObservableObject {
             startTicker()
         }
         stopTickerIfIdle()
+        notifySync()
     }
 
     func lapOrResetStopwatch() {
@@ -362,6 +509,7 @@ final class WatchTimerStore: ObservableObject {
             WKInterfaceDevice.current().play(.stop)
         }
         stopTickerIfIdle()
+        notifySync()
     }
 
     func startInterval(_ preset: WatchIntervalPreset? = nil) {
@@ -377,6 +525,7 @@ final class WatchTimerStore: ObservableObject {
         intervalStatus = .running
         WKInterfaceDevice.current().play(.start)
         startTicker()
+        notifySync()
     }
 
     func toggleInterval() {
@@ -394,14 +543,20 @@ final class WatchTimerStore: ObservableObject {
             startTicker()
         case .waiting:
             advanceInterval()
+            return
         case .finished:
             startInterval()
+            return
         case .idle:
-            break
+            return
         }
+        notifySync()
     }
 
-    func skipInterval() { advanceInterval() }
+    func skipInterval() {
+        advanceInterval()
+        notifySync()
+    }
 
     /// Back to the start of the current phase, or to the previous one when it has barely begun.
     func previousInterval() {

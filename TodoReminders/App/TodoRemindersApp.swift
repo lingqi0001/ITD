@@ -45,7 +45,7 @@ struct TodoRemindersApp: App {
         AppleCalendarExport.shared.configure(calendar: calendars, countdowns: countdowns, timer: timer)
         _store = StateObject(wrappedValue: reminders)
         #if os(iOS) && !targetEnvironment(macCatalyst)
-        watchReminders = WatchReminderPublisher(store: reminders, countdowns: countdowns, calendar: calendars, courses: courses)
+        watchReminders = WatchReminderPublisher(store: reminders, countdowns: countdowns, calendar: calendars, courses: courses, timer: timer)
         #endif
         _countdownStore = StateObject(wrappedValue: countdowns)
         _calendarStore = StateObject(wrappedValue: calendars)
@@ -230,6 +230,10 @@ struct RootTabView: View {
     @AppStorage("navigation.courses") private var showCourses = true
     @AppStorage("navigation.order") private var navigationOrder = ""
     @AppStorage("startup.tab") private var startupTab = "reminders"
+    #if targetEnvironment(macCatalyst)
+    @AppStorage("mac.restoreLastPage") private var macRestoreLastPage = true
+    @AppStorage("mac.lastPage") private var macLastPage = ""
+    #endif
     @AppStorage("startup.timerMode") private var startupTimerMode = "countdown"
     /// Tablet sidebar width, dragged on its trailing divider (280–400pt, UIKit's column bounds).
     @AppStorage("app.sidebarWidth") private var sidebarWidth: Double = 360
@@ -358,7 +362,12 @@ struct RootTabView: View {
         }
         .onAppear {
             appliedNavigationOrder = navigationOrder
-            let restored = AppTab(rawValue: startupTab) ?? .reminders
+            #if targetEnvironment(macCatalyst)
+            let preferredTab = macRestoreLastPage && !macLastPage.isEmpty ? macLastPage : startupTab
+            #else
+            let preferredTab = startupTab
+            #endif
+            let restored = AppTab(rawValue: preferredTab) ?? .reminders
             chrome.tab = tabs.contains(restored) ? restored : (tabs.first ?? .reminders)
             if chrome.tab == .timer, let timerStore, timerStore.restoredMode == nil,
                let mode = TimerMode(rawValue: startupTimerMode) { timerStore.mode = mode }
@@ -373,6 +382,9 @@ struct RootTabView: View {
         }
         .onChange(of: chrome.tab) { _, tab in
             storedTab = tab.rawValue
+            #if targetEnvironment(macCatalyst)
+            macLastPage = tab.rawValue
+            #endif
             utility = nil
             if tab == .timer, CrossScreenDrag.shared.active != nil, let timerStore, timerStore.mode == .interval {
                 timerStore.mode = .countdown
@@ -715,12 +727,10 @@ struct RootTabView: View {
         .animation(.easeInOut(duration: 0.22), value: bottomBarHidden)
     }
 
+    /// Off: the Mac uses the system tab bar again, as in 1.0.3. The app-drawn top bar (1.0.4) stretched
+    /// across the whole content width and dragging its glass moved the window.
     private var usesMacTopTabBar: Bool {
-        #if targetEnvironment(macCatalyst)
-        sizeClass == .regular && skin == .liquid
-        #else
         false
-        #endif
     }
 
     private var usesCustomTabBar: Bool {

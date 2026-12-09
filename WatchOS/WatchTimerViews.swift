@@ -863,8 +863,8 @@ struct WatchTimerRunView: View {
             .background(Color.black.ignoresSafeArea())
         }
         .ignoresSafeArea(edges: .bottom)
-        // System navigation bar: native back button, clock and title.
-        .navigationTitle(runTitle)
+        // System navigation bar: native back button and clock; omit title on countdown so it doesn't truncate beside the palette icon.
+        .navigationTitle(mode == .countdown ? "" : runTitle)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if mode == .countdown {

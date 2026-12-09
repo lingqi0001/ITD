@@ -13,6 +13,8 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
     private let countdownStore: CountdownStore
     private let calendarStore: CalendarStore
     private let courseStore: CourseStore
+    private let timerStore: TimerStore?
+    private weak static var sharedTimerStore: TimerStore?
     private let session: WCSession?
     private var changes: AnyCancellable?
     private var foreground: AnyCancellable?
@@ -20,15 +22,21 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
     private var lastCountdowns: [WatchCountdown]?
     private var lastCalendarEntries: [WatchCalendarEntry]?
     private var lastCourses: [WatchCourseOccurrence]?
+    private var lastTimerState: WatchTimerSyncState?
     private var inlineSnapshot: Data?
 
-    init(store: ReminderStore, countdowns: CountdownStore, calendar: CalendarStore, courses: CourseStore) {
+    init(store: ReminderStore, countdowns: CountdownStore, calendar: CalendarStore, courses: CourseStore, timer: TimerStore? = nil) {
         self.store = store
         self.countdownStore = countdowns
         calendarStore = calendar
         courseStore = courses
+        timerStore = timer
+        Self.sharedTimerStore = timer
         session = WCSession.isSupported() ? .default : nil
         super.init()
+        timer?.onWatchSyncNeeded = { [weak self] in
+            self?.publish(force: true)
+        }
         guard let session else { return }
         session.delegate = self
         session.activate()
@@ -305,10 +313,12 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
         let calendarEntries = Self.watchCalendarEntries(calendar: calendarStore, reminders: store,
                                                         countdowns: countdownStore, window: window)
         let courses = Self.watchCourses(courses: courseStore, calendar: calendarStore)
+        let timerState = timerStore?.exportWatchTimerState()
         guard force || lists != lastLists || countdowns != lastCountdowns
-                || calendarEntries != lastCalendarEntries || courses != lastCourses else { return }
+                || calendarEntries != lastCalendarEntries || courses != lastCourses
+                || timerState != lastTimerState else { return }
         let snapshot = Self.snapshot(lists, countdowns: countdowns, calendarEntries: calendarEntries,
-                                     calendarWindow: window, courses: courses)
+                                     calendarWindow: window, courses: courses, timerState: timerState)
 
         do {
             let data = try JSONEncoder().encode(snapshot)
@@ -329,6 +339,7 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
             lastCountdowns = countdowns
             lastCalendarEntries = calendarEntries
             lastCourses = courses
+            lastTimerState = timerState
         } catch {
             Self.lastPublishStatus = "failed: \(error.localizedDescription)"
             NSLog("Could not transfer Chrono lists to Apple Watch: %@", error.localizedDescription)
@@ -345,14 +356,15 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
     private static func snapshot(_ lists: [WatchReminderList], countdowns: [WatchCountdown],
                                  calendarEntries: [WatchCalendarEntry],
                                  calendarWindow: WatchCalendarWindow? = nil,
-                                 courses: [WatchCourseOccurrence]? = nil) -> WatchListsSnapshot {
+                                 courses: [WatchCourseOccurrence]? = nil,
+                                 timerState: WatchTimerSyncState? = nil) -> WatchListsSnapshot {
         let defaults = UserDefaults.standard
         let timestamp = Int(Date().timeIntervalSince1970 * 1_000)
         let version = max(timestamp, defaults.integer(forKey: versionKey) + 1)
         defaults.set(version, forKey: versionKey)
         return WatchListsSnapshot(version: UInt64(version), lists: lists, countdowns: countdowns,
                                   calendarEntries: calendarEntries, calendarWindow: calendarWindow,
-                                  courses: courses)
+                                  courses: courses, timerState: timerState ?? sharedTimerStore?.exportWatchTimerState())
     }
 
     static func respondToLAN(_ request: WatchLANWire.Request, store: ReminderStore,
@@ -373,6 +385,11 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
 
     private static func apply(_ request: WatchListRequest, to store: ReminderStore) -> Bool {
         if request.action == .refresh { return true }
+        if request.action == .timerSync {
+            guard let timerState = request.timerState, let timerStore = sharedTimerStore else { return false }
+            timerStore.applyWatchTimerState(timerState)
+            return true
+        }
         guard let listID = request.listID, let row = request.row else { return false }
 
         if listID.hasPrefix("smart:") {
@@ -420,6 +437,8 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
                 return applyIndent(row, targetParentID: request.targetParentID, to: store)
             case .outdent:
                 return applyOutdent(row, to: store)
+            case .timerSync:
+                return false
             }
         }
 
@@ -458,6 +477,8 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
             return applyIndent(row, targetParentID: request.targetParentID, to: store)
         case .outdent:
             return applyOutdent(row, to: store)
+        case .timerSync:
+            return false
         }
         return true
     }

@@ -11,6 +11,17 @@ struct ChronoWatchApp: App {
                 .environmentObject(lists)
                 .environmentObject(timers)
                 .preferredColorScheme(.dark)
+                .task {
+                    lists.onTimerStateReceived = { [weak timers] state in
+                        timers?.applyRemoteState(state)
+                    }
+                    timers.onLocalStateChanged = { [weak lists] state in
+                        lists?.sendTimerState(state)
+                    }
+                    if let cachedTimer = lists.snapshot?.timerState {
+                        timers.applyRemoteState(cachedTimer)
+                    }
+                }
         }
     }
 }

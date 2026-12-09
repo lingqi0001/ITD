@@ -496,6 +496,20 @@ struct IntervalRunState: Codable, Equatable {
         remainingMs = left
         return changed
     }
+
+    mutating func applyWatchSync(
+        status: IntervalRunStatus,
+        segments: [IntervalSegment],
+        index: Int,
+        remainingMs: Int64,
+        endAt: Int64
+    ) {
+        self.status = status
+        if !segments.isEmpty { self.segments = segments }
+        self.index = max(0, min(index, max(self.segments.count - 1, 0)))
+        self.remainingMs = max(0, remainingMs)
+        self.endAt = endAt
+    }
 }
 
 // MARK: - Stopwatch
@@ -529,6 +543,14 @@ struct StopwatchState: Codable, Equatable {
 
     mutating func tick(now: Int64 = TimerClock.nowMs()) {
         if running { elapsedMs = baseMs + (now - startedAt) }
+    }
+
+    mutating func applyWatchSync(running: Bool, baseMs: Int64, startedAt: Int64, laps: [Int64], now: Int64 = TimerClock.nowMs()) {
+        self.running = running
+        self.baseMs = max(0, baseMs)
+        self.startedAt = startedAt
+        self.laps = laps
+        self.elapsedMs = running ? max(0, self.baseMs + (now - startedAt)) : self.baseMs
     }
 
     mutating func lap(now: Int64 = TimerClock.nowMs()) {

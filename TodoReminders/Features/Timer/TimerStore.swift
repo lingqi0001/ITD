@@ -10,8 +10,18 @@ import Combine
 final class TimerStore: ObservableObject {
     // MARK: Appearance
 
-    @Published var style: TimerDialStyle { didSet { defaults.set(style.rawValue, forKey: Keys.style) } }
-    @Published var paletteId: String { didSet { defaults.set(paletteId, forKey: Keys.palette) } }
+    @Published var style: TimerDialStyle {
+        didSet {
+            defaults.set(style.rawValue, forKey: Keys.style)
+            notifyWatchSync()
+        }
+    }
+    @Published var paletteId: String {
+        didSet {
+            defaults.set(paletteId, forKey: Keys.palette)
+            notifyWatchSync()
+        }
+    }
     /// The user's last custom pairing, so the "Custom" chip remembers it.
     @Published var customPaletteId: String { didSet { defaults.set(customPaletteId, forKey: Keys.customPalette) } }
     @Published var mode: TimerMode { didSet { defaults.set(mode.rawValue, forKey: Keys.mode) } }
@@ -608,10 +618,157 @@ final class TimerStore: ObservableObject {
         phase == .running || stopwatch.running || interval.status == .running
     }
 
+    var onWatchSyncNeeded: (() -> Void)?
+    private var isApplyingWatchSync = false
+    private var lastWatchSyncUpdatedAtMs: Int64 = 0
+
+    private func notifyWatchSync() {
+        guard !isApplyingWatchSync else { return }
+        lastWatchSyncUpdatedAtMs = TimerClock.nowMs()
+        onWatchSyncNeeded?()
+    }
+
+    func exportWatchTimerState(now: Int64 = TimerClock.nowMs()) -> WatchTimerSyncState {
+        let phaseStr: String = switch phase {
+        case .setup: "setup"
+        case .running: "running"
+        case .paused: "paused"
+        case .done: "done"
+        }
+        let cdRemaining: Int64 = phase == .running ? max(0, endAtMs - now) : remainingMs
+        let presetPayloads = presets.map {
+            WatchTimerPresetPayload(
+                id: $0.id,
+                title: $0.title.isEmpty ? TimerFormat.clock($0.seconds) : $0.title,
+                seconds: $0.seconds,
+                icon: $0.icon,
+                paletteID: $0.paletteId,
+                dialStyleID: $0.dialStyleId
+            )
+        }
+        let intervalPayloads = sequences.map { seq in
+            WatchIntervalPresetPayload(
+                id: seq.id,
+                title: seq.title,
+                segments: seq.segments.map {
+                    WatchIntervalSegmentPayload(title: $0.stageName.isEmpty ? $0.kind.title : $0.stageName,
+                                                seconds: $0.seconds, kindRaw: $0.kind.rawValue)
+                }
+            )
+        }
+        let ivRemaining: Int64 = interval.status == .running ? max(0, interval.endAt - now) : interval.remainingMs
+        return WatchTimerSyncState(
+            updatedAtMs: max(lastWatchSyncUpdatedAtMs, now),
+            styleID: activeStyle.rawValue,
+            paletteID: activePreset?.paletteId ?? paletteId,
+            countdownPresets: presetPayloads,
+            intervalPresets: intervalPayloads,
+            countdownPhase: phaseStr,
+            countdownTitle: activePreset?.title ?? "",
+            countdownConfiguredSeconds: phase == .setup ? model.totalSeconds : configuredSeconds,
+            countdownRemainingMs: cdRemaining,
+            countdownEndAtMs: endAtMs,
+            stopwatchRunning: stopwatch.running,
+            stopwatchBaseMs: stopwatch.baseMs,
+            stopwatchStartedAtMs: stopwatch.running ? stopwatch.startedAt : nil,
+            stopwatchLapsMs: stopwatch.laps,
+            intervalStatus: interval.status.rawValue,
+            intervalTitle: interval.sequence?.title ?? "",
+            intervalSegments: interval.segments.map {
+                WatchIntervalSegmentPayload(title: $0.stageName.isEmpty ? $0.kind.title : $0.stageName,
+                                            seconds: $0.seconds, kindRaw: $0.kind.rawValue)
+            },
+            intervalIndex: interval.index,
+            intervalRemainingMs: ivRemaining,
+            intervalEndAtMs: interval.endAt
+        )
+    }
+
+    func applyWatchTimerState(_ state: WatchTimerSyncState, now: Int64 = TimerClock.nowMs()) {
+        guard state.updatedAtMs >= lastWatchSyncUpdatedAtMs else { return }
+        lastWatchSyncUpdatedAtMs = state.updatedAtMs
+        isApplyingWatchSync = true
+        defer { isApplyingWatchSync = false }
+
+        if let s = TimerDialStyle(rawValue: state.styleID), style != s {
+            style = s
+        }
+        if !state.paletteID.isEmpty, paletteId != state.paletteID {
+            paletteId = state.paletteID
+        }
+
+        let targetPhase: TimerPhase = switch state.countdownPhase {
+        case "running": .running
+        case "paused": .paused
+        case "done": .done
+        default: .setup
+        }
+        let secs = min(max(state.countdownConfiguredSeconds, TimerLimits.minSeconds), TimerLimits.maxSeconds)
+        configuredSeconds = secs
+        if targetPhase == .setup {
+            phase = .setup
+            remainingMs = 0
+            endAtMs = 0
+            doneAlertPending = false
+            model.setTotal(secs)
+        } else if targetPhase == .running {
+            let left = max(0, state.countdownEndAtMs - now)
+            if left == 0 {
+                phase = .done
+                remainingMs = 0
+                endAtMs = 0
+            } else {
+                phase = .running
+                remainingMs = left
+                endAtMs = state.countdownEndAtMs
+                runGeneration += 1
+            }
+        } else if targetPhase == .paused {
+            phase = .paused
+            remainingMs = max(0, state.countdownRemainingMs)
+            endAtMs = 0
+        } else {
+            phase = .done
+            remainingMs = 0
+            endAtMs = 0
+        }
+
+        stopwatch.applyWatchSync(
+            running: state.stopwatchRunning,
+            baseMs: state.stopwatchBaseMs,
+            startedAt: state.stopwatchStartedAtMs ?? now,
+            laps: state.stopwatchLapsMs,
+            now: now
+        )
+
+        if let ivStatus = IntervalRunStatus(rawValue: state.intervalStatus) {
+            let segs = state.intervalSegments.map {
+                IntervalSegment(
+                    kind: IntervalKind(rawValue: $0.kindRaw) ?? .focus,
+                    seconds: $0.seconds,
+                    stageName: $0.title
+                )
+            }
+            let ivLeft = ivStatus == .running ? max(0, state.intervalEndAtMs - now) : state.intervalRemainingMs
+            interval.applyWatchSync(
+                status: ivStatus,
+                segments: segs,
+                index: state.intervalIndex,
+                remainingMs: max(0, ivLeft),
+                endAt: state.intervalEndAtMs
+            )
+        }
+
+        saveActive()
+        updateTicker()
+        if isForeground { cancelNotifications() } else { scheduleNotifications() }
+    }
+
     private func afterChange() {
         saveActive()
         updateTicker()
         if isForeground { cancelNotifications() } else { scheduleNotifications() }
+        notifyWatchSync()
     }
 
     private func updateTicker() {

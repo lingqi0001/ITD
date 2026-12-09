@@ -8,6 +8,54 @@ struct WatchListsSnapshot: Codable, Sendable {
     var calendarEntries: [WatchCalendarEntry]? = nil
     var calendarWindow: WatchCalendarWindow? = nil
     var courses: [WatchCourseOccurrence]? = nil
+    var timerState: WatchTimerSyncState? = nil
+}
+
+struct WatchTimerPresetPayload: Codable, Identifiable, Equatable, Hashable, Sendable {
+    var id: String
+    var title: String
+    var seconds: Int
+    var icon: String
+    var paletteID: String? = nil
+    var dialStyleID: String? = nil
+}
+
+struct WatchIntervalSegmentPayload: Codable, Equatable, Hashable, Sendable {
+    var title: String
+    var seconds: Int
+    var kindRaw: String
+}
+
+struct WatchIntervalPresetPayload: Codable, Identifiable, Equatable, Hashable, Sendable {
+    var id: String
+    var title: String
+    var segments: [WatchIntervalSegmentPayload]
+}
+
+struct WatchTimerSyncState: Codable, Equatable, Sendable {
+    var updatedAtMs: Int64
+    var styleID: String
+    var paletteID: String
+    var countdownPresets: [WatchTimerPresetPayload]? = nil
+    var intervalPresets: [WatchIntervalPresetPayload]? = nil
+
+    var countdownPhase: String
+    var countdownTitle: String
+    var countdownConfiguredSeconds: Int
+    var countdownRemainingMs: Int64
+    var countdownEndAtMs: Int64
+
+    var stopwatchRunning: Bool
+    var stopwatchBaseMs: Int64
+    var stopwatchStartedAtMs: Int64? = nil
+    var stopwatchLapsMs: [Int64] = []
+
+    var intervalStatus: String
+    var intervalTitle: String
+    var intervalSegments: [WatchIntervalSegmentPayload] = []
+    var intervalIndex: Int = 0
+    var intervalRemainingMs: Int64 = 0
+    var intervalEndAtMs: Int64 = 0
 }
 
 struct WatchCourseOccurrence: Codable, Identifiable, Equatable, Sendable {
@@ -129,7 +177,7 @@ struct WatchReminderRow: Codable, Identifiable, Equatable, Hashable, Sendable {
 }
 
 struct WatchListRequest: Codable, Sendable {
-    enum Action: String, Codable, Sendable { case refresh, add, toggle, update, addSubtask, delete, indent, outdent }
+    enum Action: String, Codable, Sendable { case refresh, add, toggle, update, addSubtask, delete, indent, outdent, timerSync }
 
     var action: Action
     var calendarMonth: Date? = nil
@@ -137,6 +185,7 @@ struct WatchListRequest: Codable, Sendable {
     var targetListID: String? = nil
     var targetParentID: String? = nil
     var row: WatchReminderRow? = nil
+    var timerState: WatchTimerSyncState? = nil
 }
 
 enum WatchListsMessage {

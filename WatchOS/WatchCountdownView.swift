@@ -135,6 +135,22 @@ struct WatchCountdownView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Color.black.ignoresSafeArea())
+        .navigationBarBackButtonHidden(showsFilterSheet)
+        .toolbar {
+            if showsFilterSheet {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        withAnimation(.spring(response: 0.22, dampingFraction: 0.88)) {
+                            showsFilterSheet = false
+                        }
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 14, weight: .semibold))
+                    }
+                    .accessibilityLabel(Text(isChinese ? "返回" : "Back"))
+                }
+            }
+        }
         .overlay {
             if showsFilterSheet {
                 filterMenuOverlay

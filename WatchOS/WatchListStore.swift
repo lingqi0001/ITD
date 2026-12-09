@@ -67,6 +67,8 @@ final class WatchListStore: NSObject, ObservableObject, WCSessionDelegate {
     /// Real reminders deleted on the Watch whose deletion hasn't been confirmed yet.
     @Published private var pendingDeletes: Set<String> = []
 
+    var onTimerStateReceived: ((WatchTimerSyncState) -> Void)?
+
     var lists: [WatchReminderList] {
         var real = snapshot?.lists ?? Self.defaultSmartLists
         if !pendingToggles.isEmpty || !pendingUpdates.isEmpty || !pendingDeletes.isEmpty {
@@ -256,6 +258,10 @@ final class WatchListStore: NSObject, ObservableObject, WCSessionDelegate {
         return window.start <= month && window.end >= next
     }
 
+    func sendTimerState(_ state: WatchTimerSyncState) {
+        Task { _ = await submit(WatchListRequest(action: .timerSync, timerState: state)) }
+    }
+
     func refresh(calendarMonth: Date? = nil) {
         Task { _ = await submit(WatchListRequest(action: .refresh, calendarMonth: calendarMonth)) }
     }
@@ -416,6 +422,7 @@ final class WatchListStore: NSObject, ObservableObject, WCSessionDelegate {
     private func receiveLAN(_ incoming: WatchListsSnapshot, replacing: Bool = false) {
         guard replacing || (snapshot.map { incoming.version > $0.version } ?? true) else { return }
         snapshot = incoming
+        if let timerState = incoming.timerState { onTimerStateReceived?(timerState) }
         if let data = try? JSONEncoder().encode(incoming) { try? data.write(to: cacheURL, options: .atomic) }
     }
 
@@ -450,6 +457,7 @@ final class WatchListStore: NSObject, ObservableObject, WCSessionDelegate {
         guard let incoming = Self.decodeSnapshot(data),
               snapshot.map({ incoming.version > $0.version }) ?? true else { return }
         snapshot = incoming
+        if let timerState = incoming.timerState { onTimerStateReceived?(timerState) }
         try? data.write(to: cacheURL, options: .atomic)
     }
 
