@@ -79,8 +79,7 @@ struct WatchTimerHomeView: View {
         }
         .scrollIndicators(.hidden)
         .background(Color.black.ignoresSafeArea())
-        // System navigation bar: native back button and clock; the three modes sit in the toolbar.
-        .navigationTitle("Timers")
+        // System navigation bar: native back button and the three modes in the toolbar.
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             // watchOS keeps one item beside the back button, so the three modes share one capsule:
@@ -780,11 +779,29 @@ private struct WatchTimerFacePickerView: View {
     private func swatch(_ palette: TimerPalette) -> some View {
         let selected = palette.id == store.selectedPaletteID
         return Button { store.setPalette(palette) } label: {
-            Circle()
-                .fill(palette.accent)
-                .padding(3)
-                .overlay { Circle().strokeBorder(selected ? Color.white : .clear, lineWidth: 2) }
-                .frame(width: 26, height: 26)
+            Canvas { gc, size in
+                let r = min(size.width, size.height) / 2
+                let c = CGPoint(x: size.width / 2, y: size.height / 2)
+                func circle(_ rad: CGFloat) -> Path {
+                    Path(ellipseIn: CGRect(x: c.x - rad, y: c.y - rad, width: rad * 2, height: rad * 2))
+                }
+                if selected {
+                    gc.stroke(circle(r - 1), with: .color(Color.white.opacity(0.92)), lineWidth: 1.8)
+                }
+                let inner = r - 3.5
+                let faceCol = (palette.solid ? palette.disc : nil) ?? Color(argb: 0xFFDCE6F7)
+                gc.fill(circle(inner), with: .linearGradient(
+                    Gradient(colors: [Color.lerp(faceCol, .white, 0.25), faceCol, Color.lerp(faceCol, .black, 0.18)]),
+                    startPoint: CGPoint(x: c.x - inner, y: c.y - inner),
+                    endPoint: CGPoint(x: c.x + inner, y: c.y + inner)))
+                var arc = Path()
+                arc.addArc(center: c, radius: inner * 0.78, startAngle: .degrees(-20), endAngle: .degrees(130), clockwise: false)
+                gc.stroke(arc, with: .color(palette.accent), style: StrokeStyle(lineWidth: inner * 0.22, lineCap: .round))
+                gc.stroke(circle(inner), with: .color(Color.white.opacity(0.14)), lineWidth: 0.6)
+            }
+            .frame(width: 28, height: 28)
+            .scaleEffect(selected ? 1 : 0.92)
+            .animation(.spring(response: 0.3, dampingFraction: 0.6), value: selected)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(palette.displayName))
@@ -807,14 +824,13 @@ struct WatchTimerRunView: View {
         GeometryReader { viewport in
             let compact = viewport.size.width < 190 || viewport.size.height < 200
             let controlSize: CGFloat = mode == .interval ? (compact ? 34 : 38) : (compact ? 40 : 44)
-            let statusHeight: CGFloat = mode == .stopwatch ? 0 : 16
-            // Faces draw their rim/ring about 16% outside dialSize, so leave that room; otherwise the ring
-            // runs up under the title and the readout pushes into the buttons.
-            let dialSize = min(viewport.size.width - 20,
-                               max(84, viewport.size.height - statusHeight - controlSize - (compact ? 14 : 18))) / 1.18
+            let statusHeight: CGFloat = mode == .interval ? 16 : 0
+            // Leave just enough margin for the outer rim/ring while maximizing dial size.
+            let dialSize = min(viewport.size.width - 8,
+                               max(96, viewport.size.height - statusHeight - controlSize - (compact ? 6 : 8))) / 1.04
 
             TimelineView(.periodic(from: .now, by: 0.25)) { timeline in
-                let page = VStack(spacing: 4) {
+                let page = VStack(spacing: 6) {
                     Spacer(minLength: 0)
                     switch mode {
                     case .countdown:
@@ -824,7 +840,6 @@ struct WatchTimerRunView: View {
                     case .interval:
                         intervalRun(at: timeline.date, dialSize: dialSize, availableWidth: viewport.size.width - 16, controlSize: controlSize, compact: compact)
                     }
-                    Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 8)
                 .padding(.bottom, compact ? 4 : 6)
@@ -847,6 +862,7 @@ struct WatchTimerRunView: View {
             }
             .background(Color.black.ignoresSafeArea())
         }
+        .ignoresSafeArea(edges: .bottom)
         // System navigation bar: native back button, clock and title.
         .navigationTitle(runTitle)
         .navigationBarTitleDisplayMode(.inline)
@@ -956,9 +972,6 @@ struct WatchTimerRunView: View {
                       })
             .frame(width: dialSize, height: dialSize)
 
-        countdownStatusLine(phase: phase, remaining: remaining, at: date)
-            .frame(height: 16)
-
         HStack(spacing: 18) {
             circleControlButton(
                 icon: phase == .done ? "arrow.counterclockwise" : (phase == .running ? "pause.fill" : "play.fill"),
@@ -1011,9 +1024,7 @@ struct WatchTimerRunView: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(store.palette.accent)
         case .setup:
-            Text("Ready")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(watchTimerMuted)
+            Color.clear
         }
     }
 

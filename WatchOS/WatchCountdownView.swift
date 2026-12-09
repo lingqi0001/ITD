@@ -204,7 +204,8 @@ struct WatchCountdownView: View {
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 6)
-            .padding(.top, 4)
+            .padding(.top, 6)
+            .padding(.bottom, 2)
     }
 
     private func countdownCardLink(_ item: WatchCountdown, layout: WatchCardLayout) -> some View {
@@ -212,6 +213,7 @@ struct WatchCountdownView: View {
             WatchCountdownCard(item: item, now: now, isChinese: isChinese)
                 .frame(maxWidth: .infinity)
                 .frame(minHeight: layout.cardHeight, maxHeight: layout.largeText ? nil : layout.cardHeight)
+                .clipShape(RoundedRectangle(cornerRadius: WatchCardLayout.cornerRadius, style: .continuous))
         }
         .buttonStyle(.plain)
         .watchCardScrollEffect(layout)
@@ -334,7 +336,7 @@ private struct WatchCountdownCard: View {
                             .opacity(0.9)
                     }
                     Text(display.valueText)
-                        .font(.system(size: display.isToday ? 24 : 30, weight: .bold))
+                        .font(.system(size: display.isToday ? 20 : 25, weight: .bold))
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
@@ -346,7 +348,7 @@ private struct WatchCountdownCard: View {
             }
             .foregroundStyle(display.foregroundColor)
             .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .padding(.vertical, 6)
             // Take exactly the slot the card stack gives (not the content's own height), so the picture,
             // the clip and the text all stay inside the card instead of spilling onto the next one.
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

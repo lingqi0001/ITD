@@ -84,7 +84,8 @@ struct WatchCardLayout: Sendable {
         let availableHeight = viewportHeight - topPadding
         let visibleCards = fullCards + peekFraction
 
-        spacing = min(6, max(2, (availableHeight - minimumCardHeight * visibleCards) / fullCards))
+        let maxSpacing: CGFloat = fullCards <= 2.2 ? 10 : 6
+        spacing = min(maxSpacing, max(3, (availableHeight - minimumCardHeight * visibleCards) / fullCards))
         let fittedCardHeight = max(1, (availableHeight - fullCards * spacing) / visibleCards)
         cardHeight = largeText ? max(minimumCardHeight, fittedCardHeight) : fittedCardHeight
         if allowsTopAlignmentForLastCard {

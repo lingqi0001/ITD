@@ -24,11 +24,11 @@ struct KnobTimerFace: View {
 
     var body: some View {
         let dialSize = ctx.dialSize
-        let faceSize = dialSize * 0.86
+        let faceSize = dialSize * 0.88
         let setup = ctx.phase == .setup
         let colors = ctx.colors
         let dark = ctx.dark
-        VStack(spacing: dialSize * 0.04) {
+        VStack(spacing: dialSize * 0.03) {
             TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !onScreen || scenePhase != .active)) { timeline in
                 let f = anim.advance(to: timeline.date, KnobDialAnimator.Inputs(
                     setup: setup, phase: ctx.phase, restAngle: model.restAngle, dragging: dragging, progress: ctx.progress
@@ -46,7 +46,7 @@ struct KnobTimerFace: View {
             .gesture(dialGesture(size: faceSize), including: setup ? .all : .subviews)
 
             KnobFaceReadout(
-                phase: ctx.phase, seconds: ctx.seconds, fontSize: dialSize * 0.10,
+                phase: ctx.phase, seconds: ctx.seconds, fontSize: dialSize * 0.14,
                 color: Color.primary, model: model, onTick: onTick
             )
         }
