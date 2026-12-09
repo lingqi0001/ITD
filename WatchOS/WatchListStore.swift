@@ -3,6 +3,16 @@ import CryptoKit
 import Foundation
 import WatchConnectivity
 
+struct WatchExternalAccountGroup: Identifiable, Hashable {
+    let id: String
+    let title: String
+    var lists: [WatchReminderList]
+
+    var openCount: Int {
+        lists.reduce(0) { $0 + $1.incompleteCount }
+    }
+}
+
 @MainActor
 final class WatchListStore: NSObject, ObservableObject, WCSessionDelegate {
     @Published private(set) var snapshot: WatchListsSnapshot?
@@ -25,18 +35,48 @@ final class WatchListStore: NSObject, ObservableObject, WCSessionDelegate {
     @Published private var demoToggled: Set<String> = []
     /// Reminders added to demo lists on the Watch; kept in memory only.
     @Published private var demoAdded: [String: [WatchReminderRow]] = [:]
+    /// Reminders edited in demo lists on the Watch; kept in memory only.
+    @Published private var demoUpdated: [String: WatchReminderRow] = [:]
+    /// Demo reminders moved to another demo list (`rowID -> destinationListID`).
+    @Published private var demoMoved: [String: String] = [:]
+    /// Subtasks added to demo reminders (`parentID -> subtasks`).
+    @Published private var demoSubtasks: [String: [WatchReminderRow]] = [:]
+    /// Demo reminders or subtasks deleted on the Watch; kept in memory only.
+    @Published private var demoDeleted: Set<String> = []
+    /// Demo top-level reminders indented into a parent (`rowID -> parentID`).
+    @Published private var demoIndented: [String: String] = [:]
+    /// Built-in demo subtasks that were outdented to top-level.
+    @Published private var demoOutdented: Set<String> = []
+
+    func resetDemoData() {
+        demoToggled.removeAll()
+        demoAdded.removeAll()
+        demoUpdated.removeAll()
+        demoMoved.removeAll()
+        demoSubtasks.removeAll()
+        demoDeleted.removeAll()
+        demoIndented.removeAll()
+        demoOutdented.removeAll()
+    }
 
     /// Real reminders ticked on the Watch whose change the iPhone hasn't confirmed yet. Shown flipped right away
     /// so a tap answers instantly; dropped when the iPhone replies (its snapshot then carries the real state).
     @Published private var pendingToggles: Set<String> = []
+    /// Real reminders edited on the Watch whose update hasn't been confirmed yet.
+    @Published private var pendingUpdates: [String: WatchReminderRow] = [:]
+    /// Real reminders deleted on the Watch whose deletion hasn't been confirmed yet.
+    @Published private var pendingDeletes: Set<String> = []
 
     var lists: [WatchReminderList] {
         var real = snapshot?.lists ?? Self.defaultSmartLists
-        if !pendingToggles.isEmpty {
+        if !pendingToggles.isEmpty || !pendingUpdates.isEmpty || !pendingDeletes.isEmpty {
             real = real.map { list in
                 var list = list
-                list.rows = list.rows.map { row in
-                    var row = row
+                list.rows = list.rows.compactMap { rawRow in
+                    if pendingDeletes.contains(rawRow.id) || pendingDeletes.contains(rawRow.parentID ?? "") {
+                        return nil
+                    }
+                    var row = pendingUpdates[rawRow.id] ?? rawRow
                     if pendingToggles.contains(row.id) { row.completed.toggle() }
                     return row
                 }
@@ -44,15 +84,96 @@ final class WatchListStore: NSObject, ObservableObject, WCSessionDelegate {
             }
         }
         guard demoDataEnabled else { return real }
-        return real + WatchDemoData.lists().map { list in
+        let rawDemo = WatchDemoData.lists() + WatchDemoData.externalLists()
+        let movedInto: [String: [WatchReminderRow]] = rawDemo.reduce(into: [:]) { acc, list in
+            for row in list.rows + demoAdded[list.id, default: []] {
+                if let dest = demoMoved[row.id], dest != list.id {
+                    var copy = demoUpdated[row.id] ?? row
+                    copy.sourceListID = dest
+                    acc[dest, default: []].append(copy)
+                }
+            }
+        }
+        return real + rawDemo.map { list in
             var list = list
-            list.rows = (list.rows + demoAdded[list.id, default: []]).map { row in
-                var row = row
+            let baseRows = (list.rows + demoAdded[list.id, default: []]).filter {
+                guard !demoDeleted.contains($0.id) else { return false }
+                let dest = demoMoved[$0.id]
+                return dest == nil || dest == list.id
+            } + movedInto[list.id, default: []]
+
+            // Separate rows indented into a parent within this list.
+            var indentedUnder: [String: [WatchReminderRow]] = [:]
+            var topRows: [WatchReminderRow] = []
+            for rawRow in baseRows {
+                if let newParent = demoIndented[rawRow.id] {
+                    var child = demoUpdated[rawRow.id] ?? rawRow
+                    child.parentID = newParent
+                    child.completed = demoToggled.contains(child.id)
+                    indentedUnder[newParent, default: []].append(child)
+                } else {
+                    var copy = rawRow
+                    if demoOutdented.contains(copy.id) { copy.parentID = nil }
+                    topRows.append(copy)
+                }
+            }
+
+            list.rows = topRows.flatMap { rawRow -> [WatchReminderRow] in
+                var row = demoUpdated[rawRow.id] ?? rawRow
                 row.completed = demoToggled.contains(row.id)
-                return row
+                let subs = (demoSubtasks[row.id, default: []] + indentedUnder[row.id, default: []])
+                    .filter { !demoDeleted.contains($0.id) }
+                    .map { sub in
+                        var sub = demoUpdated[sub.id] ?? sub
+                        sub.completed = demoToggled.contains(sub.id)
+                        return sub
+                    }
+                return [row] + subs
             }
             return list
         }
+    }
+
+    /// All non-smart lists (for moving a reminder to another list).
+    var regularLists: [WatchReminderList] {
+        lists.filter { !$0.isSmartList }
+    }
+
+    /// All unique tags currently present across lists.
+    var allTags: [String] {
+        var seen = Set<String>()
+        var ordered: [String] = []
+        for list in lists where !list.isSmartList {
+            for row in list.rows {
+                for tag in row.tags ?? [] where seen.insert(tag).inserted {
+                    ordered.append(tag)
+                }
+            }
+        }
+        return ordered
+    }
+
+    /// Local Chrono lists + smart lists (shown under My Lists).
+    var myLists: [WatchReminderList] {
+        lists.filter { !$0.isExternal }
+    }
+
+    /// External Apple Reminders accounts ("List From iCloud", "List From Exchange"...), sorted with iCloud first.
+    var externalAccountGroups: [WatchExternalAccountGroup] {
+        var order: [String] = []
+        var byAccount: [String: WatchExternalAccountGroup] = [:]
+        for list in lists where list.isExternal {
+            guard let title = list.externalAccountTitle, !title.isEmpty else { continue }
+            // Merge demo iCloud lists into the real iCloud group if one already exists, otherwise key by accountID.
+            let existingSameTitle = byAccount.values.first { $0.title == title }?.id
+            let key = existingSameTitle ?? list.externalAccountID ?? title
+            if byAccount[key] == nil {
+                order.append(key)
+                byAccount[key] = WatchExternalAccountGroup(id: key, title: title, lists: [])
+            }
+            byAccount[key]?.lists.append(list)
+        }
+        return order.compactMap { byAccount[$0] }.sorted { ($0.title == "iCloud" ? 0 : 1) < ($1.title == "iCloud" ? 0 : 1) }
     }
     var countdowns: [WatchCountdown] {
         (snapshot?.countdowns ?? []) + (demoDataEnabled ? WatchDemoData.countdowns() : [])
@@ -141,18 +262,68 @@ final class WatchListStore: NSObject, ObservableObject, WCSessionDelegate {
 
     func submit(_ request: WatchListRequest) async -> Bool {
         if WatchDemoData.isDemo(request.listID) || WatchDemoData.isDemo(request.row?.sourceListID) {
-            // Demo lists live on the Watch only: tick locally, never send to the iPhone.
-            if request.action == .toggle, let id = request.row?.id {
-                if demoToggled.contains(id) { demoToggled.remove(id) } else { demoToggled.insert(id) }
-            } else if request.action == .add, let listID = request.listID, var row = request.row {
-                row.sourceListID = listID
-                demoAdded[listID, default: []].append(row)
+            // Demo lists live on the Watch only: mutate locally, never send to the iPhone.
+            switch request.action {
+            case .refresh:
+                break
+            case .toggle:
+                if let id = request.row?.id {
+                    if demoToggled.contains(id) { demoToggled.remove(id) } else { demoToggled.insert(id) }
+                }
+            case .add:
+                if let listID = request.listID, var row = request.row {
+                    row.sourceListID = listID
+                    demoAdded[listID, default: []].append(row)
+                }
+            case .update:
+                if var row = request.row {
+                    if let targetListID = request.targetListID, WatchDemoData.isDemo(targetListID) {
+                        demoMoved[row.id] = targetListID
+                        row.sourceListID = targetListID
+                    }
+                    demoUpdated[row.id] = row
+                }
+            case .addSubtask:
+                if let row = request.row, let parentID = row.parentID {
+                    demoSubtasks[parentID, default: []].append(row)
+                }
+            case .delete:
+                if let id = request.row?.id {
+                    demoDeleted.insert(id)
+                }
+            case .indent:
+                if let id = request.row?.id, let targetParentID = request.targetParentID {
+                    demoIndented[id] = targetParentID
+                }
+            case .outdent:
+                if let row = request.row, let parentID = row.parentID {
+                    if demoIndented[row.id] != nil {
+                        demoIndented.removeValue(forKey: row.id)
+                    } else if var listSubs = demoSubtasks[parentID],
+                              let idx = listSubs.firstIndex(where: { $0.id == row.id }) {
+                        var promoted = listSubs.remove(at: idx)
+                        promoted.parentID = nil
+                        demoSubtasks[parentID] = listSubs
+                        let destListID = row.sourceListID ?? request.listID ?? ""
+                        demoAdded[destListID, default: []].append(promoted)
+                    } else {
+                        demoOutdented.insert(row.id)
+                    }
+                }
             }
             return true
         }
-        let pendingID = request.action == .toggle ? request.row?.id : nil
-        if let pendingID { pendingToggles.insert(pendingID) }
-        defer { if let pendingID { pendingToggles.remove(pendingID) } }
+        let pendingToggleID = request.action == .toggle ? request.row?.id : nil
+        let pendingUpdateRow = request.action == .update ? request.row : nil
+        let pendingDeleteID = request.action == .delete ? request.row?.id : nil
+        if let pendingToggleID { pendingToggles.insert(pendingToggleID) }
+        if let pendingUpdateRow { pendingUpdates[pendingUpdateRow.id] = pendingUpdateRow }
+        if let pendingDeleteID { pendingDeletes.insert(pendingDeleteID) }
+        defer {
+            if let pendingToggleID { pendingToggles.remove(pendingToggleID) }
+            if let pendingUpdateRow { pendingUpdates.removeValue(forKey: pendingUpdateRow.id) }
+            if let pendingDeleteID { pendingDeletes.remove(pendingDeleteID) }
+        }
         if let lan {
             do {
                 let reply = try await exchange(request, using: lan)

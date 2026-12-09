@@ -14,17 +14,36 @@ enum WatchDemoData {
             let day = calendar.date(byAdding: .day, value: dayOffset, to: calendar.startOfDay(for: now)) ?? now
             return calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day)
         }
+        var work = list("work", "工作", color: 0xFF007AFF, icon: "briefcase.fill",
+                        sections: [
+                            WatchListSection(id: "demo-sec-focus", title: "本周重点"),
+                            WatchListSection(id: "demo-sec-routine", title: "常规待办")
+                        ],
+                        rows: [
+                            ("提交周报", "importantUrgent", at(0, 12)),
+                            ("准备周三评审", "importantUrgent", at(2, 10)),
+                            ("回复客户邮件", "urgentNotImportant", at(0, 17)),
+                            ("预订会议室", "urgentNotImportant", at(1, 9)),
+                            ("更新项目文档", "importantNotUrgent", nil),
+                            ("约下周一对一", "importantNotUrgent", nil),
+                            ("发出反馈", "neither", nil),
+                            ("检查设计稿", "importantUrgent", at(0, 15))
+                        ])
+        if !work.rows.isEmpty {
+            work.rows[0].notes = "汇总本周进度、风险点与下周计划。"
+            work.rows[0].url = "https://chrono.app/weekly"
+            work.rows[0].tags = ["工作", "周报"]
+            work.rows[0].flagged = true
+            work.rows[0].urgent = true
+            work.rows[0].priority = 3
+            work.rows[0].sectionID = "demo-sec-focus"
+            let firstID = work.rows[0].id
+            let sub = WatchReminderRow(id: "\(firstID)-sub-0", parentID: firstID, sourceListID: work.id,
+                                       title: "整理本周数据指标", completed: false)
+            work.rows.insert(sub, at: 1)
+        }
         return [
-            list("work", "工作", color: 0xFF007AFF, icon: "briefcase.fill", rows: [
-                ("提交周报", "importantUrgent", at(0, 12)),
-                ("准备周三评审", "importantUrgent", at(2, 10)),
-                ("回复客户邮件", "urgentNotImportant", at(0, 17)),
-                ("预订会议室", "urgentNotImportant", at(1, 9)),
-                ("更新项目文档", "importantNotUrgent", nil),
-                ("约下周一对一", "importantNotUrgent", nil),
-                ("发出反馈", "neither", nil),
-                ("检查设计稿", "importantUrgent", at(0, 15))
-            ]),
+            work,
             list("groceries", "买菜", color: 0xFF34C759, icon: "cart.fill", rows: [
                 ("牛奶", "neither", nil), ("鸡蛋", "neither", nil),
                 ("面包", "neither", nil), ("水果", "neither", nil)
@@ -41,6 +60,26 @@ enum WatchDemoData {
         ]
     }
 
+    static func externalLists(now: Date = Date()) -> [WatchReminderList] {
+        let calendar = Calendar.current
+        func at(_ dayOffset: Int, _ hour: Int, _ minute: Int = 0) -> Date? {
+            let day = calendar.date(byAdding: .day, value: dayOffset, to: calendar.startOfDay(for: now)) ?? now
+            return calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day)
+        }
+        return [
+            list("icloud-reminders", "提醒事项", color: 0xFF007AFF, icon: "list.bullet",
+                 accountID: "demo-account-icloud", accountTitle: "iCloud", rows: [
+                     ("交水电费", "importantUrgent", at(0, 20)),
+                     ("取快递", "urgentNotImportant", at(0, 18))
+                 ]),
+            list("icloud-family", "家庭", color: 0xFF34C759, icon: "house.fill",
+                 accountID: "demo-account-icloud", accountTitle: "iCloud", rows: [
+                     ("周末大扫除", "importantNotUrgent", at(2, 10)),
+                     ("给绿植浇水", "neither", nil)
+                 ])
+        ]
+    }
+
     static func countdowns(now: Date = Date()) -> [WatchCountdown] {
         let calendar = Calendar.current
         let year = calendar.component(.year, from: now) + 1
@@ -50,10 +89,12 @@ enum WatchDemoData {
         let gaokao = gaokaoCandidate <= now
             ? gaokaoCandidate
             : (calendar.date(byAdding: .year, value: -1, to: gaokaoCandidate) ?? gaokaoCandidate)
+        let springTrip = calendar.date(byAdding: .day, value: 45, to: now) ?? now
         return [
-            countdown("countdown-new-year", "\(year)", target: newYear, ended: false, color: 0xFFFFA000, icon: "sparkles"),
-            countdown("countdown-first-meet", "初次见面", target: firstMeet, ended: true, color: 0xFF8BA446, icon: "heart.fill"),
-            countdown("countdown-gaokao", "高考结束", target: gaokao, ended: true, color: 0xFF34C759, icon: "graduationcap.fill")
+            countdown("countdown-new-year", "\(year)", target: newYear, ended: false, color: 0xFFFFA000, icon: "sparkles", pinned: true),
+            countdown("countdown-spring-trip", "春游旅行", target: springTrip, ended: false, color: 0xFF007AFF, icon: "airplane", pinned: false),
+            countdown("countdown-first-meet", "初次见面", target: firstMeet, ended: true, color: 0xFF8BA446, icon: "heart.fill", pinned: true),
+            countdown("countdown-gaokao", "高考结束", target: gaokao, ended: true, color: 0xFF34C759, icon: "graduationcap.fill", pinned: false)
         ]
     }
 
@@ -62,6 +103,7 @@ enum WatchDemoData {
         let today = calendar.startOfDay(for: now)
         func day(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: offset, to: today) ?? today }
         var entries = [
+            WatchCalendarEntry(id: "demo-cal-meeting", day: day(0), kind: .event, title: "项目例会", meta: "10:30 - 11:30"),
             WatchCalendarEntry(id: "demo-cal-weekly-report", day: day(0), kind: .reminder, title: "提交周报", meta: "12:00"),
             WatchCalendarEntry(id: "demo-cal-physics", day: day(0), kind: .reminder, title: "交物理作业", meta: "18:00"),
             WatchCalendarEntry(id: "demo-cal-room", day: day(1), kind: .reminder, title: "预订会议室", meta: ""),
@@ -176,18 +218,24 @@ enum WatchDemoData {
     }
 
     private static func list(_ key: String, _ name: String, color: UInt32, icon: String,
+                             accountID: String? = nil, accountTitle: String? = nil,
+                             sections: [WatchListSection]? = nil,
                              rows: [(String, String, Date?)]) -> WatchReminderList {
         let listID = idPrefix + "list-" + key
         return WatchReminderList(
             id: listID, name: name, colorArgb: color, icon: icon, showCompleted: true,
             rows: rows.enumerated().map { index, row in
                 WatchReminderRow(id: "\(listID)-\(index)", sourceListID: listID, title: row.0,
-                                 completed: false, dueAt: row.2, quadrant: row.1)
-            })
+                                 completed: false, dueAt: row.2, quadrant: row.1,
+                                 dateEnabled: row.2 != nil, timeEnabled: row.2 != nil)
+            },
+            externalAccountID: accountID,
+            externalAccountTitle: accountTitle,
+            sections: sections)
     }
 
     private static func countdown(_ key: String, _ title: String, target: Date, ended: Bool,
-                                  color: UInt32, icon: String) -> WatchCountdown {
+                                  color: UInt32, icon: String, pinned: Bool = false) -> WatchCountdown {
         let zone = TimeZone.current
         var calendar = Calendar.current
         calendar.timeZone = zone
@@ -203,6 +251,7 @@ enum WatchDemoData {
         return WatchCountdown(id: idPrefix + key, title: title, targetDate: target, ended: ended,
                               timeEnabled: false, timeZoneIdentifier: zone.identifier, colorArgb: color,
                               icon: icon, dateLabel: dateLabel,
-                              yearWeekdayLabel: yearWeekdayLabel, coverData: nil)
+                              yearWeekdayLabel: yearWeekdayLabel, coverData: nil,
+                              pinned: pinned ? true : nil)
     }
 }

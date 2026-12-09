@@ -1,12 +1,21 @@
 import SwiftUI
+import WatchKit
 
 struct WatchSettingsView: View {
     @EnvironmentObject private var store: WatchListStore
+    @State private var showsResetDone = false
 
     var body: some View {
         List {
             Section {
                 Toggle("Demo Data", isOn: $store.demoDataEnabled)
+                if store.demoDataEnabled {
+                    Button("Reset Demo Data", role: .destructive) {
+                        WKInterfaceDevice.current().play(.click)
+                        store.resetDemoData()
+                        showsResetDone = true
+                    }
+                }
             } footer: {
                 Text("Shows sample lists, countdowns and events alongside your iPhone data.")
             }
@@ -18,6 +27,9 @@ struct WatchSettingsView: View {
             }
         }
         .navigationTitle("Settings")
+        .alert("Demo Data Reset", isPresented: $showsResetDone) {
+            Button("OK", role: .cancel) {}
+        }
     }
 }
 

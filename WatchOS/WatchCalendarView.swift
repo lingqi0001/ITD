@@ -1,6 +1,12 @@
 import ImageIO
 import SwiftUI
 
+private enum WatchCalendarRoute: Hashable {
+    case reminder(listID: String, rowID: String)
+    case event(WatchCalendarEntry)
+    case countdown(String)
+}
+
 struct WatchCalendarView: View {
     @EnvironmentObject private var store: WatchListStore
     @Environment(\.locale) private var locale
@@ -109,14 +115,29 @@ struct WatchCalendarView: View {
                 } else {
                     ForEach(selectedEntries) { entry in
                         if entry.kind == .countdown {
-                            WatchCalendarCountdownCard(
-                                entry: entry,
-                                countdown: entry.countdownID.flatMap { countdownsByID[$0] },
-                                now: now,
-                                isChinese: isChinese
-                            )
+                            if let countdownID = entry.countdownID {
+                                NavigationLink(value: WatchCalendarRoute.countdown(countdownID)) {
+                                    WatchCalendarCountdownCard(
+                                        entry: entry,
+                                        countdown: countdownsByID[countdownID],
+                                        now: now,
+                                        isChinese: isChinese
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                            } else {
+                                WatchCalendarCountdownCard(
+                                    entry: entry,
+                                    countdown: nil,
+                                    now: now,
+                                    isChinese: isChinese
+                                )
+                            }
                         } else {
-                            WatchCalendarEntryRow(entry: entry)
+                            NavigationLink(value: route(for: entry)) {
+                                WatchCalendarEntryRow(entry: entry)
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
@@ -127,6 +148,16 @@ struct WatchCalendarView: View {
         }
         .scrollIndicators(.hidden)
         .background(Color.black.ignoresSafeArea())
+        .navigationDestination(for: WatchCalendarRoute.self) { route in
+            switch route {
+            case .reminder(let listID, let rowID):
+                WatchReminderDetailView(listID: listID, rowID: rowID)
+            case .event(let entry):
+                WatchCalendarEventDetailView(entry: entry, isChinese: isChinese)
+            case .countdown(let id):
+                WatchCountdownPreviewView(countdownID: id)
+            }
+        }
         .simultaneousGesture(
             DragGesture(minimumDistance: 30).onEnded { value in
                 let dx = value.translation.width
@@ -151,6 +182,22 @@ struct WatchCalendarView: View {
                 now = Date()
             }
         }
+    }
+
+    private func route(for entry: WatchCalendarEntry) -> WatchCalendarRoute {
+        if entry.kind == .reminder {
+            let candidateID = entry.id.hasPrefix("reminder:")
+                ? String(entry.id.dropFirst("reminder:".count))
+                : entry.id
+            if let list = store.regularLists.first(where: { $0.rows.contains { $0.id == candidateID && $0.parentID == nil } }) {
+                return .reminder(listID: list.id, rowID: candidateID)
+            }
+            if let list = store.regularLists.first(where: { $0.rows.contains { $0.title == entry.title && $0.parentID == nil } }),
+               let row = list.rows.first(where: { $0.title == entry.title && $0.parentID == nil }) {
+                return .reminder(listID: list.id, rowID: row.id)
+            }
+        }
+        return .event(entry)
     }
 
     private var weekdayLabels: [String] {
@@ -193,7 +240,7 @@ private struct WatchCalendarEntryRow: View {
         HStack(spacing: 6) {
             Text(entry.title)
                 .font(.system(size: 12))
-                .lineLimit(1)
+                .lineLimit(2)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if !entry.meta.isEmpty {
@@ -301,6 +348,62 @@ private struct WatchCalendarCountdownCard: View {
                                     Color(argb: entry.calendarColorArgb).opacity(0.94)],
                            startPoint: .topLeading, endPoint: .bottomTrailing)
         }
+    }
+}
+
+private struct WatchCalendarEventDetailView: View {
+    let entry: WatchCalendarEntry
+    let isChinese: Bool
+
+    private var tint: Color { Color(argb: entry.calendarColorArgb) }
+
+    private var dayText: String {
+        if isChinese {
+            let cal = Calendar.current
+            return "\(cal.component(.year, from: entry.day))年\(cal.component(.month, from: entry.day))月\(cal.component(.day, from: entry.day))日"
+        }
+        return entry.day.formatted(date: .abbreviated, time: .omitted)
+    }
+
+    var body: some View {
+        WatchCardStack(minimumTop: 28) { layout in
+            detailCard(icon: "calendar", title: isChinese ? "标题" : "Title", value: entry.title, layout: layout)
+            detailCard(icon: "clock", title: isChinese ? "日期与时间" : "Date & Time",
+                       value: entry.meta.isEmpty ? dayText : "\(dayText) · \(entry.meta)",
+                       layout: layout)
+            if entry.kind == .reminder {
+                detailCard(icon: entry.isCompleted ? "checkmark.circle.fill" : "circle",
+                           title: isChinese ? "状态" : "Status",
+                           value: entry.isCompleted ? (isChinese ? "已完成" : "Completed") : (isChinese ? "未完成" : "Incomplete"),
+                           layout: layout)
+            }
+        }
+        .background(Color.black.ignoresSafeArea())
+        .navigationTitle(isChinese ? "详细信息" : "Details")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func detailCard(icon: String, title: String, value: String, layout: WatchCardLayout) -> some View {
+        let shape = RoundedRectangle(cornerRadius: WatchCardLayout.cornerRadius, style: .continuous)
+        return HStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: 22)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                Text(value)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.primary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .watchCardSize(layout)
+        .background(WatchCardLayout.surface, in: shape)
+        .contentShape(shape)
+        .watchCardScrollEffect(layout)
     }
 }
 

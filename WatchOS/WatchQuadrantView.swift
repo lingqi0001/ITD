@@ -159,8 +159,7 @@ struct WatchQuadrantDetailView: View {
             // The title scrolls up with the cards rather than staying pinned, like the list pages.
             WatchCardStack(headerHeight: 30, header: AnyView(header)) { layout in
                 ForEach(items) { item in
-                    Button { toggle(item) } label: { card(item, layout: layout) }
-                        .buttonStyle(.plain)
+                    card(item, layout: layout)
                         .watchCardScrollEffect(layout)
                 }
             }
@@ -168,43 +167,56 @@ struct WatchQuadrantDetailView: View {
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Color.black.ignoresSafeArea())
+        .navigationDestination(for: WatchReminderDetailRoute.self) { route in
+            WatchReminderDetailView(listID: route.listID, rowID: route.rowID)
+        }
         .alert("Couldn’t reach iPhone", isPresented: $showsError) { Button("OK", role: .cancel) {} }
     }
 
     private func card(_ item: WatchQuadrantItem, layout: WatchCardLayout) -> some View {
         let shape = RoundedRectangle(cornerRadius: WatchCardLayout.cornerRadius)
+        let isReadOnly = store.regularLists.first(where: { $0.id == item.listID })?.isReadOnly == true
         return HStack(spacing: 8) {
-            ZStack {
-                if item.completed {
-                    Circle().fill(quadrant.accent)
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(.black)
-                } else {
-                    Circle().strokeBorder(quadrant.accent, lineWidth: 2)
+            Button { toggle(item) } label: {
+                ZStack {
+                    if item.completed {
+                        Circle().fill(quadrant.accent)
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(.black)
+                    } else {
+                        Circle().strokeBorder(quadrant.accent, lineWidth: 2)
+                    }
                 }
+                .frame(width: 22, height: 22)
+                .frame(width: 28, height: 32)
+                .contentShape(Rectangle())
             }
-            .frame(width: 22, height: 22)
+            .buttonStyle(.plain)
+            .disabled(isReadOnly)
 
-            VStack(alignment: .leading, spacing: 1) {
-                Text(item.row.title)
-                    .font(.system(size: 15))
-                    .foregroundStyle(item.completed ? Color(argb: 0xFF8E8E93) : .white)
-                    .lineLimit(1)
-                Text(subline(item))
-                    .font(.system(size: 12))
-                    .foregroundStyle(Color(argb: 0xFFA1A1A6))
-                    .lineLimit(1)
+            NavigationLink(value: WatchReminderDetailRoute(listID: item.listID, rowID: item.id)) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.row.title)
+                        .font(.system(size: 15))
+                        .foregroundStyle(item.completed ? Color(argb: 0xFF8E8E93) : .white)
+                        .lineLimit(2)
+                        .truncationMode(.tail)
+                    Text(subline(item))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color(argb: 0xFFA1A1A6))
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .buttonStyle(.plain)
         }
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
         .background(WatchCardLayout.surface, in: shape)
         .contentShape(shape)
-        .accessibilityElement(children: .combine)
         .animation(.snappy(duration: 0.2), value: item.completed)
-        .accessibilityAddTraits(item.completed ? .isSelected : [])
     }
 
     /// 「今天 12:00 · 工作」, or just the list name when there is no due date.

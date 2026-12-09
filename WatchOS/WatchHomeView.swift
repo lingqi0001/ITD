@@ -1,5 +1,10 @@
 import SwiftUI
 
+struct WatchExternalAccountRoute: Hashable {
+    let id: String
+    let title: String
+}
+
 struct WatchHomeView: View {
     @EnvironmentObject private var listStore: WatchListStore
 
@@ -9,15 +14,41 @@ struct WatchHomeView: View {
     var body: some View {
         NavigationStack {
             WatchCardStack(minimumTop: 32) { layout in
-                ForEach(WatchHomeSection.allCases) { section in
+                NavigationLink(value: WatchHomeSection.lists) {
+                    card(title: Text(WatchHomeSection.lists.title),
+                         subtitle: subtitle(for: .lists),
+                         symbol: WatchHomeSection.lists.symbol,
+                         layout: layout)
+                }
+                .buttonStyle(.plain)
+                .watchCardScrollEffect(layout)
+
+                ForEach(listStore.externalAccountGroups) { group in
+                    NavigationLink(value: WatchExternalAccountRoute(id: group.id, title: group.title)) {
+                        card(title: Text("List From \(group.title)"),
+                             subtitle: Text("\(group.lists.count) lists · \(group.openCount) open"),
+                             symbol: AppTab.reminders.symbol,
+                             layout: layout)
+                    }
+                    .buttonStyle(.plain)
+                    .watchCardScrollEffect(layout)
+                }
+
+                ForEach(WatchHomeSection.trailingCases) { section in
                     NavigationLink(value: section) {
-                        card(for: section, layout: layout)
+                        card(title: Text(section.title),
+                             subtitle: subtitle(for: section),
+                             symbol: section.symbol,
+                             layout: layout)
                     }
                     .buttonStyle(.plain)
                     .watchCardScrollEffect(layout)
                 }
             }
             .background(Color.black.ignoresSafeArea())
+            .navigationDestination(for: WatchExternalAccountRoute.self) { route in
+                WatchExternalListsView(accountID: route.id, title: route.title)
+            }
             .navigationDestination(for: WatchHomeSection.self) { section in
                 if section == .lists {
                     WatchMyListsView()
@@ -33,29 +64,27 @@ struct WatchHomeView: View {
                     WatchCourseView()
                 } else if section == .settings {
                     WatchSettingsView()
-                } else {
-                    WatchSectionPlaceholder(section: section, accent: accent)
                 }
             }
         }
         .tint(accent)
     }
 
-    private func card(for section: WatchHomeSection, layout: WatchCardLayout) -> some View {
+    private func card(title: Text, subtitle: Text, symbol: String, layout: WatchCardLayout) -> some View {
         let shape = RoundedRectangle(cornerRadius: WatchCardLayout.cornerRadius)
 
         return HStack(spacing: 10) {
-            Image(systemName: section.symbol)
+            Image(systemName: symbol)
                 .font(.system(size: 20, weight: .semibold))
                 .foregroundStyle(accent)
                 .frame(width: 26)
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 1) {
-                Text(section.title)
+                title
                     .font(.headline)
                     .foregroundStyle(.white)
-                subtitle(for: section)
+                subtitle
                     .font(.caption2)
                     .foregroundStyle(subtitleColor)
             }
@@ -71,8 +100,8 @@ struct WatchHomeView: View {
     }
     private func subtitle(for section: WatchHomeSection) -> Text {
         if section == .lists {
-            let lists = listStore.lists.count
-            let reminders = listStore.lists.filter { !$0.isSmartList }
+            let lists = listStore.myLists.count
+            let reminders = listStore.myLists.filter { !$0.isSmartList }
                 .reduce(0) { $0 + $1.incompleteCount }
             return Text("\(lists) lists · \(reminders) open")
         }
@@ -111,40 +140,16 @@ struct WatchHomeView: View {
     }
 }
 
-private struct WatchSectionPlaceholder: View {
-    let section: WatchHomeSection
-    let accent: Color
-
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 8) {
-                Image(systemName: section.symbol)
-                    .font(.title2)
-                    .foregroundStyle(accent)
-                    .accessibilityHidden(true)
-                Text(section.title)
-                    .font(.headline)
-                Text("Coming to Apple Watch")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
-            .padding()
-        }
-        .background(Color.black.ignoresSafeArea())
-    }
-}
-
 private enum WatchHomeSection: String, CaseIterable, Identifiable {
-    case lists, iCloudLists, calendar, countdown, timers, quadrant, courses, settings
+    case lists, calendar, countdown, timers, quadrant, courses, settings
+
+    static let trailingCases: [WatchHomeSection] = [.calendar, .countdown, .timers, .quadrant, .courses, .settings]
 
     var id: Self { self }
 
     var title: LocalizedStringKey {
         switch self {
         case .lists: "My Lists"
-        case .iCloudLists: "List From iCloud"
         case .calendar: "Calendar"
         case .countdown: "Countdown"
         case .timers: "Timers"
@@ -157,7 +162,6 @@ private enum WatchHomeSection: String, CaseIterable, Identifiable {
     var subtitle: LocalizedStringKey {
         switch self {
         case .lists: "Reminders and lists"
-        case .iCloudLists: "Apple Reminders"
         case .calendar: "Upcoming events"
         case .countdown: "Upcoming dates"
         case .timers: "Stopwatch, timer, interval"
@@ -169,7 +173,7 @@ private enum WatchHomeSection: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
-        case .lists, .iCloudLists: AppTab.reminders.symbol
+        case .lists: AppTab.reminders.symbol
         case .calendar: AppTab.calendar.symbol
         case .countdown: AppTab.countdown.symbol
         case .timers: AppTab.timer.symbol

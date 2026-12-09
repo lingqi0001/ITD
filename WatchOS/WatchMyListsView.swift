@@ -6,7 +6,7 @@ struct WatchMyListsView: View {
 
     var body: some View {
         Group {
-            if store.lists.isEmpty {
+            if store.myLists.isEmpty {
                 WatchListEmptyState(
                     title: store.snapshot == nil ? "Waiting for iPhone" : "No lists yet",
                     message: store.snapshot == nil ? "Open Chrono on your paired iPhone to sync your lists." : "Create a list in Chrono on your iPhone.",
@@ -14,7 +14,7 @@ struct WatchMyListsView: View {
                 )
             } else {
                 WatchCardStack(minimumTop: 32) { layout in
-                    ForEach(store.lists) { list in
+                    ForEach(store.myLists) { list in
                         NavigationLink(value: list.id) {
                             WatchListCard(list: list, layout: layout)
                         }
@@ -27,6 +27,46 @@ struct WatchMyListsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Color.black.ignoresSafeArea())
         .navigationTitle("My Lists")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(for: String.self) { listID in
+            WatchListDetailView(listID: listID)
+        }
+        .onAppear { if store.snapshot == nil || store.lanConnected { store.refresh() } }
+    }
+}
+
+struct WatchExternalListsView: View {
+    let accountID: String
+    let title: String
+
+    @EnvironmentObject private var store: WatchListStore
+
+    private var lists: [WatchReminderList] {
+        store.externalAccountGroups.first { $0.id == accountID }?.lists ?? []
+    }
+
+    var body: some View {
+        Group {
+            if lists.isEmpty {
+                WatchListEmptyState(
+                    title: "No lists yet",
+                    message: "This account has no synced lists on your iPhone."
+                )
+            } else {
+                WatchCardStack(minimumTop: 32) { layout in
+                    ForEach(lists) { list in
+                        NavigationLink(value: list.id) {
+                            WatchListCard(list: list, layout: layout)
+                        }
+                        .buttonStyle(.plain)
+                        .watchCardScrollEffect(layout)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Color.black.ignoresSafeArea())
+        .navigationTitle(Text("List From \(title)"))
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(for: String.self) { listID in
             WatchListDetailView(listID: listID)
@@ -76,6 +116,11 @@ private struct WatchListCard: View {
     }
 }
 
+struct WatchReminderDetailRoute: Hashable {
+    let listID: String
+    let rowID: String
+}
+
 struct WatchListDetailView: View {
     let listID: String
 
@@ -86,6 +131,8 @@ struct WatchListDetailView: View {
     @State private var showsCompleted: Bool?
     /// Rows just ticked while completed ones are hidden: they stay put briefly so a mis-tap can be undone.
     @State private var lingering: Set<String> = []
+    @State private var activeSwipeID: String? = nil
+    @State private var pendingDelete: WatchReminderRow? = nil
 
     var body: some View {
         Group {
@@ -96,6 +143,25 @@ struct WatchListDetailView: View {
             }
         }
         .background(Color.black.ignoresSafeArea())
+        .navigationDestination(for: WatchReminderDetailRoute.self) { route in
+            WatchReminderDetailView(listID: route.listID, rowID: route.rowID)
+        }
+        .alert("Delete Reminder?", isPresented: Binding(
+            get: { pendingDelete != nil },
+            set: { if !$0 { pendingDelete = nil } }
+        )) {
+            Button("Delete", role: .destructive) {
+                if let row = pendingDelete {
+                    pendingDelete = nil
+                    performDelete(row)
+                }
+            }
+            Button("Cancel", role: .cancel) { pendingDelete = nil }
+        } message: {
+            if let row = pendingDelete {
+                Text(row.title)
+            }
+        }
         .alert("Couldn’t update reminder", isPresented: $showsError) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -118,12 +184,25 @@ struct WatchListDetailView: View {
                            header: AnyView(WatchListHeader(title: Text(list.name), count: list.displayedCount, tint: tint)
                                .frame(maxHeight: .infinity, alignment: .bottom))) { layout in
                 ForEach(visibleRows) { row in
-                    Button {
-                        toggle(row)
-                    } label: {
-                        reminderCard(row, tint: tint, layout: layout)
+                    WatchSwipeRow(
+                        rowID: row.id,
+                        activeID: $activeSwipeID,
+                        disabled: list.isReadOnly,
+                        leading: leadingSwipeAction(for: row, in: visibleRows, list: list),
+                        trailing: trailingSwipeActions(for: row, list: list)
+                    ) {
+                        if row.parentID != nil {
+                            Button {
+                                toggle(row)
+                            } label: {
+                                reminderCard(row, list: list, tint: tint, layout: layout)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(list.isReadOnly)
+                        } else {
+                            reminderRowCard(row, list: list, tint: tint, layout: layout)
+                        }
                     }
-                    .buttonStyle(.plain)
                     .watchCardScrollEffect(layout)
                     .transition(.asymmetric(insertion: .opacity,
                                             removal: .opacity.combined(with: .scale(scale: 0.88))))
@@ -135,7 +214,7 @@ struct WatchListDetailView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
                 }
-                if !list.isCompletedSmartList {
+                if !list.isCompletedSmartList && !list.isReadOnly {
                     Button {
                         showsAddReminder = true
                     } label: {
@@ -169,7 +248,51 @@ struct WatchListDetailView: View {
         }
     }
 
-    private func reminderCard(_ row: WatchReminderRow, tint: Color, layout: WatchCardLayout) -> some View {
+    private func reminderRowCard(_ row: WatchReminderRow, list: WatchReminderList, tint: Color, layout: WatchCardLayout) -> some View {
+        let shape = RoundedRectangle(cornerRadius: WatchCardLayout.cornerRadius, style: .continuous)
+        let ownerListID = row.sourceListID ?? list.id
+
+        return HStack(spacing: 8) {
+            Button {
+                toggle(row)
+            } label: {
+                ZStack {
+                    if row.completed {
+                        Circle().fill(tint)
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(.black)
+                    } else {
+                        Circle().strokeBorder(tint, lineWidth: 2)
+                    }
+                }
+                .frame(width: 21, height: 21)
+                .frame(width: 28, height: 32)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(list.isReadOnly)
+            .accessibilityLabel(row.completed ? Text("Completed") : Text("Incomplete"))
+
+            NavigationLink(value: WatchReminderDetailRoute(listID: ownerListID, rowID: row.id)) {
+                Text(row.title)
+                    .font(.body)
+                    .foregroundStyle(row.completed ? .secondary : .primary)
+                    .lineLimit(2)
+                    .truncationMode(.tail)
+                    .minimumScaleFactor(0.85)
+                    .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .watchCardSize(layout)
+        .background(WatchCardLayout.surface, in: shape)
+        .contentShape(shape)
+        .animation(.snappy(duration: 0.2), value: row.completed)
+    }
+
+    private func reminderCard(_ row: WatchReminderRow, list: WatchReminderList, tint: Color, layout: WatchCardLayout) -> some View {
         let child = row.parentID != nil
         let shape = RoundedRectangle(cornerRadius: WatchCardLayout.cornerRadius, style: .continuous)
 
@@ -190,8 +313,9 @@ struct WatchListDetailView: View {
             Text(row.title)
                 .font(child ? .subheadline : .body)
                 .foregroundStyle(row.completed ? .secondary : .primary)
-                .lineLimit(layout.largeText ? nil : (layout.cardHeight < 44 ? 1 : 2))
-                .minimumScaleFactor(0.8)
+                .lineLimit(2)
+                .truncationMode(.tail)
+                .minimumScaleFactor(0.85)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .watchCardSize(layout)
@@ -238,6 +362,87 @@ struct WatchListDetailView: View {
         }
         Task {
             let accepted = await store.submit(.init(action: .toggle, listID: listID, row: row))
+            if !accepted { showsError = true }
+        }
+    }
+
+    private func leadingSwipeAction(for row: WatchReminderRow, in visibleRows: [WatchReminderRow],
+                                    list: WatchReminderList) -> WatchSwipeAction? {
+        guard !list.isSmartList, !list.isReadOnly else { return nil }
+        let brown = Color(argb: 0xFFA2845E)
+        if row.parentID != nil {
+            return WatchSwipeAction(title: "Outdent", systemImage: "decrease.indent", tint: brown) {
+                performOutdent(row)
+            }
+        }
+        guard let idx = visibleRows.firstIndex(where: { $0.id == row.id }),
+              let prevParent = visibleRows[..<idx].last(where: { $0.parentID == nil }) else {
+            return nil
+        }
+        return WatchSwipeAction(title: "Indent", systemImage: "increase.indent", tint: brown) {
+            performIndent(row, into: prevParent.id)
+        }
+    }
+
+    private func trailingSwipeActions(for row: WatchReminderRow, list: WatchReminderList) -> [WatchSwipeAction] {
+        guard !list.isReadOnly else { return [] }
+        var actions: [WatchSwipeAction] = []
+        if row.parentID == nil {
+            let pinned = row.flagged ?? false
+            actions.append(WatchSwipeAction(
+                title: pinned ? "Unpin" : "Pin",
+                systemImage: pinned ? "pin.slash.fill" : "pin.fill",
+                tint: Color(argb: 0xFFFF9500)
+            ) {
+                performTogglePin(row)
+            })
+        }
+        actions.append(WatchSwipeAction(
+            title: "Delete",
+            systemImage: "trash.fill",
+            tint: Color(argb: 0xFFFF453A),
+            isDestructive: true
+        ) {
+            pendingDelete = row
+        })
+        return actions
+    }
+
+    private func performTogglePin(_ row: WatchReminderRow) {
+        WKInterfaceDevice.current().play(.click)
+        var updated = row
+        updated.flagged = !(row.flagged ?? false)
+        let ownerListID = row.sourceListID ?? listID
+        Task {
+            let accepted = await store.submit(.init(action: .update, listID: ownerListID, row: updated))
+            if !accepted { showsError = true }
+        }
+    }
+
+    private func performDelete(_ row: WatchReminderRow) {
+        WKInterfaceDevice.current().play(.click)
+        let ownerListID = row.sourceListID ?? listID
+        Task {
+            let accepted = await store.submit(.init(action: .delete, listID: ownerListID, row: row))
+            if !accepted { showsError = true }
+        }
+    }
+
+    private func performIndent(_ row: WatchReminderRow, into parentID: String) {
+        WKInterfaceDevice.current().play(.click)
+        let ownerListID = row.sourceListID ?? listID
+        Task {
+            let accepted = await store.submit(.init(action: .indent, listID: ownerListID,
+                                                    targetParentID: parentID, row: row))
+            if !accepted { showsError = true }
+        }
+    }
+
+    private func performOutdent(_ row: WatchReminderRow) {
+        WKInterfaceDevice.current().play(.click)
+        let ownerListID = row.sourceListID ?? listID
+        Task {
+            let accepted = await store.submit(.init(action: .outdent, listID: ownerListID, row: row))
             if !accepted { showsError = true }
         }
     }

@@ -5,11 +5,26 @@ private struct WatchCountdownPreviewRoute: Hashable {
     let id: String
 }
 
+private enum WatchCountdownFilter: String, CaseIterable, Identifiable {
+    case all, countdown, countup
+    var id: String { rawValue }
+
+    func title(isChinese: Bool) -> String {
+        switch self {
+        case .all: isChinese ? "全部" : "All"
+        case .countdown: isChinese ? "倒数日" : "Countdowns"
+        case .countup: isChinese ? "正数日" : "Count-ups"
+        }
+    }
+}
+
 struct WatchCountdownView: View {
     @EnvironmentObject private var store: WatchListStore
     @Environment(\.locale) private var locale
 
     @State private var now = Date()
+    @State private var filter: WatchCountdownFilter = .all
+    @State private var showsFilterSheet = false
 
     private var items: [WatchCountdown] {
         store.countdowns
@@ -17,7 +32,52 @@ struct WatchCountdownView: View {
 
     private var isChinese: Bool { locale.identifier.lowercased().hasPrefix("zh") }
 
+    private func isCountup(_ item: WatchCountdown) -> Bool {
+        WatchCountdownDisplay(item: item, now: now, isChinese: isChinese).isPast
+    }
+
+    private var filteredItems: [WatchCountdown] {
+        switch filter {
+        case .all: items
+        case .countdown: items.filter { !isCountup($0) }
+        case .countup: items.filter { isCountup($0) }
+        }
+    }
+
+    private var pinnedItems: [WatchCountdown] {
+        filteredItems.filter { $0.pinned == true }
+    }
+
+    private var unpinnedCountdowns: [WatchCountdown] {
+        guard filter != .countup else { return [] }
+        return filteredItems.filter { $0.pinned != true && !isCountup($0) }
+    }
+
+    private var unpinnedCountups: [WatchCountdown] {
+        guard filter != .countdown else { return [] }
+        return filteredItems.filter { $0.pinned != true && isCountup($0) }
+    }
+
     var body: some View {
+        let header = Button {
+            withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                showsFilterSheet = true
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(filter.title(isChinese: isChinese))
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(.white)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+
         Group {
             if items.isEmpty {
                 VStack(spacing: 6) {
@@ -34,22 +94,53 @@ struct WatchCountdownView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(12)
+            } else if filteredItems.isEmpty {
+                VStack(spacing: 0) {
+                    header.frame(height: 30)
+                    VStack(spacing: 6) {
+                        Text(filter == .countdown
+                             ? (isChinese ? "没有倒数日" : "No Countdowns")
+                             : (isChinese ? "没有正数日" : "No Count-ups"))
+                            .font(.headline)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(12)
+                }
             } else {
-                WatchCardStack(fullCards: 2, peekFraction: 0.08) { layout in
-                    ForEach(items) { item in
-                        NavigationLink(value: WatchCountdownPreviewRoute(id: item.id)) {
-                            WatchCountdownCard(item: item, now: now, isChinese: isChinese)
-                                .frame(maxWidth: .infinity)
-                                .frame(minHeight: layout.cardHeight, maxHeight: layout.largeText ? nil : layout.cardHeight)
+                WatchCardStack(fullCards: 2, peekFraction: 0.08, headerHeight: 30, header: AnyView(header)) { layout in
+                    if !pinnedItems.isEmpty {
+                        sectionHeader(isChinese ? "置顶" : "Pinned")
+                        ForEach(pinnedItems) { item in
+                            countdownCardLink(item, layout: layout)
                         }
-                        .buttonStyle(.plain)
-                        .watchCardScrollEffect(layout)
+                    }
+                    if !unpinnedCountdowns.isEmpty {
+                        if !pinnedItems.isEmpty || !unpinnedCountups.isEmpty {
+                            sectionHeader(isChinese ? "倒数日" : "Countdowns")
+                        }
+                        ForEach(unpinnedCountdowns) { item in
+                            countdownCardLink(item, layout: layout)
+                        }
+                    }
+                    if !unpinnedCountups.isEmpty {
+                        if !pinnedItems.isEmpty || !unpinnedCountdowns.isEmpty {
+                            sectionHeader(isChinese ? "正数日" : "Count-ups")
+                        }
+                        ForEach(unpinnedCountups) { item in
+                            countdownCardLink(item, layout: layout)
+                        }
                     }
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Color.black.ignoresSafeArea())
+        .overlay {
+            if showsFilterSheet {
+                filterMenuOverlay
+                    .transition(.opacity.combined(with: .scale(scale: 0.94)))
+            }
+        }
         .navigationDestination(for: WatchCountdownPreviewRoute.self) { route in
             WatchCountdownPreviewView(countdownID: route.id)
         }
@@ -60,6 +151,70 @@ struct WatchCountdownView: View {
                 now = Date()
             }
         }
+    }
+
+    private var filterMenuOverlay: some View {
+        ZStack {
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .ignoresSafeArea()
+                .onTapGesture {
+                    withAnimation(.spring(response: 0.22, dampingFraction: 0.88)) {
+                        showsFilterSheet = false
+                    }
+                }
+
+            VStack(spacing: 8) {
+                ForEach(WatchCountdownFilter.allCases) { option in
+                    Button {
+                        withAnimation(.spring(response: 0.22, dampingFraction: 0.88)) {
+                            filter = option
+                            showsFilterSheet = false
+                        }
+                    } label: {
+                        HStack {
+                            Spacer(minLength: 18)
+                            Text(option.title(isChinese: isChinese))
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(.white)
+                            Spacer(minLength: 4)
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(.green)
+                                .opacity(filter == option ? 1 : 0)
+                                .frame(width: 18)
+                        }
+                        .padding(.horizontal, 12)
+                        .frame(maxWidth: .infinity, minHeight: 40)
+                        .background(Color(argb: 0xFF3A3A3C).opacity(0.92), in: Capsule())
+                        .overlay {
+                            Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 12)
+        }
+    }
+
+    private func sectionHeader(_ title: String) -> some View {
+        Text(title)
+            .font(.caption.weight(.bold))
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 6)
+            .padding(.top, 4)
+    }
+
+    private func countdownCardLink(_ item: WatchCountdown, layout: WatchCardLayout) -> some View {
+        NavigationLink(value: WatchCountdownPreviewRoute(id: item.id)) {
+            WatchCountdownCard(item: item, now: now, isChinese: isChinese)
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: layout.cardHeight, maxHeight: layout.largeText ? nil : layout.cardHeight)
+        }
+        .buttonStyle(.plain)
+        .watchCardScrollEffect(layout)
     }
 }
 

@@ -40,6 +40,9 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
             calendar.$events.dropFirst().map { _ in () }.eraseToAnyPublisher(),
             calendar.$calendars.dropFirst().map { _ in () }.eraseToAnyPublisher(),
             courses.$book.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+                .map { _ in () }
+                .eraseToAnyPublisher(),
         ]
         changes = Publishers.MergeMany(publishers)
             .debounce(for: .milliseconds(250), scheduler: RunLoop.main)
@@ -65,35 +68,86 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
             + " · reachable \(mark(session.isReachable)) · last \(lastPublishStatus)"
     }
 
-    private static func watchLists(in store: ReminderStore) -> [WatchReminderList] {
-        let regularLists = store.reminderLists.filter { !$0.isExternal }.map { list in
-            let rows = list.sortedReminders.flatMap { reminder in
-                [WatchReminderRow(id: reminder.id, sourceListID: list.id, title: reminder.title,
-                                  completed: reminder.completed, dueAt: reminder.dueAt,
-                                  quadrant: Quadrant.of(reminder).rawValue)]
-                + reminder.subtasks.map { subtask in
-                    WatchReminderRow(id: subtask.id, parentID: reminder.id, sourceListID: list.id,
-                                     title: subtask.title, completed: subtask.completed)
-                }
+    private static func watchRow(from reminder: Reminder, listID: String) -> WatchReminderRow {
+        WatchReminderRow(
+            id: reminder.id,
+            sourceListID: listID,
+            title: reminder.title,
+            completed: reminder.completed,
+            dueAt: reminder.effectiveDueAt ?? reminder.dueAt,
+            quadrant: Quadrant.of(reminder).rawValue,
+            notes: reminder.notes.isEmpty ? nil : reminder.notes,
+            url: reminder.url.isEmpty ? nil : reminder.url,
+            dateEnabled: reminder.dateEnabled,
+            timeEnabled: reminder.timeEnabled,
+            flagged: reminder.flagged,
+            urgent: reminder.urgent,
+            priority: reminder.priority,
+            sectionID: reminder.sectionId,
+            tags: reminder.tags.isEmpty ? nil : reminder.tags
+        )
+    }
+
+    private static func watchList(from list: ReminderList) -> WatchReminderList {
+        let rows = list.sortedReminders.flatMap { reminder in
+            [watchRow(from: reminder, listID: list.id)]
+            + reminder.subtasks.map { subtask in
+                WatchReminderRow(id: subtask.id, parentID: reminder.id, sourceListID: list.id,
+                                 title: subtask.title, completed: subtask.completed)
             }
-            return WatchReminderList(id: list.id, name: list.name, colorArgb: list.colorArgb, icon: list.icon,
-                                     showCompleted: list.showCompleted, rows: rows)
         }
-        let smartLists = store.orderedSmartLists
-            .filter { store.isSmartListVisible($0) }
-            .map { kind in
-                let rows = store.reminders(for: kind).map { ref in
-                    WatchReminderRow(id: ref.reminder.id, sourceListID: ref.listId,
-                                     title: ref.reminder.title, completed: ref.reminder.completed,
-                                     dueAt: ref.reminder.dueAt,
-                                     quadrant: Quadrant.of(ref.reminder).rawValue)
+        let sections = list.sections.isEmpty ? nil : list.sections.map { WatchListSection(id: $0.id, title: $0.title) }
+        return WatchReminderList(id: list.id, name: list.name, colorArgb: list.colorArgb, icon: list.icon,
+                                 showCompleted: list.showCompleted, rows: rows,
+                                 externalAccountID: list.externalSource?.accountId,
+                                 externalAccountTitle: list.externalSource?.accountTitle,
+                                 isAppleReadOnly: list.isAppleReadOnly ? true : nil,
+                                 sections: sections)
+    }
+
+    private static func watchSmartList(for kind: SmartListKind, in store: ReminderStore) -> WatchReminderList {
+        let rows = store.reminders(for: kind).map { ref in
+            watchRow(from: ref.reminder, listID: ref.listId)
+        }
+        return WatchReminderList(id: "smart:\(kind.rawValue)", name: kind.title,
+                                 colorArgb: kind.cardArgb, icon: kind.systemImage,
+                                 showCompleted: kind == .completed, rows: rows,
+                                 smartListKind: kind.rawValue)
+    }
+
+    private static func watchLists(in store: ReminderStore) -> [WatchReminderList] {
+        let hidden = Set(HomeCardAnchorStore.decodeHidden(
+            UserDefaults.standard.string(forKey: HomeCardAnchorStore.hiddenKey) ?? ""
+        ))
+        var result: [WatchReminderList] = []
+        var includedListIDs = Set<String>()
+
+        // 1. Top card grid (left-to-right, top-to-bottom): visible non-hidden smart lists + pinned lists.
+        for cardID in store.orderedHomeCardIds {
+            if let kind = SmartListKind(rawValue: cardID) {
+                if store.isSmartListVisible(kind) && !hidden.contains(cardID) {
+                    result.append(watchSmartList(for: kind, in: store))
                 }
-                return WatchReminderList(id: "smart:\(kind.rawValue)", name: kind.title,
-                                         colorArgb: kind.cardArgb, icon: kind.systemImage,
-                                         showCompleted: kind == .completed, rows: rows,
-                                         smartListKind: kind.rawValue)
+            } else if cardID.hasPrefix("pinned:") {
+                let listID = String(cardID.dropFirst(7))
+                if let list = store.list(id: listID), !list.isGroup, !list.isSmartList,
+                   includedListIDs.insert(list.id).inserted {
+                    result.append(watchList(from: list))
+                }
             }
-        return regularLists + smartLists
+        }
+
+        // 2. Smart lists moved into My Lists (not hidden).
+        for kind in store.orderedSmartLists where !store.isSmartListVisible(kind) && !hidden.contains(kind.rawValue) {
+            result.append(watchSmartList(for: kind, in: store))
+        }
+
+        // 3. Remaining My Lists, then external lists ("List From xxx"), in iPhone order.
+        let localLists = store.reminderLists.filter { !$0.isExternal && !includedListIDs.contains($0.id) }
+        let externalLists = store.reminderLists.filter { $0.isExternal && !includedListIDs.contains($0.id) }
+        result.append(contentsOf: localLists.map(watchList(from:)))
+        result.append(contentsOf: externalLists.map(watchList(from:)))
+        return result
     }
 
     private static func watchCountdowns(in store: CountdownStore, now: Date = Date()) -> [WatchCountdown] {
@@ -114,7 +168,8 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
                 icon: item.icon,
                 dateLabel: lines.0,
                 yearWeekdayLabel: lines.1,
-                coverData: image
+                coverData: image,
+                pinned: item.pinned ? true : nil
             )
         }
     }
@@ -351,14 +406,24 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
             case .toggle:
                 guard row.parentID == nil, let ref = store.reminder(id: row.id),
                       row.sourceListID == nil || row.sourceListID == ref.listId,
-                      store.list(id: ref.listId)?.isExternal != true else { return false }
+                      store.list(id: ref.listId)?.isAppleReadOnly != true else { return false }
                 guard ref.reminder.completed == row.completed else { return true }
                 store.toggleCompleted(row.id)
                 return true
+            case .update:
+                return applyUpdate(row, targetListID: request.targetListID, to: store)
+            case .addSubtask:
+                return applyAddSubtask(row, to: store)
+            case .delete:
+                return applyDelete(row, to: store)
+            case .indent:
+                return applyIndent(row, targetParentID: request.targetParentID, to: store)
+            case .outdent:
+                return applyOutdent(row, to: store)
             }
         }
 
-        guard let list = store.list(id: listID), !list.isExternal, !list.isGroup, !list.isSmartList else {
+        guard let list = store.list(id: listID), !list.isAppleReadOnly, !list.isGroup, !list.isSmartList else {
             return false
         }
 
@@ -383,6 +448,92 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
                       let current = list.reminders.first(where: { $0.id == row.id }) else { return false }
                 if current.completed == row.completed && current.dueAt == row.dueAt { store.toggleCompleted(row.id) }
             }
+        case .update:
+            return applyUpdate(row, targetListID: request.targetListID, to: store)
+        case .addSubtask:
+            return applyAddSubtask(row, to: store)
+        case .delete:
+            return applyDelete(row, to: store)
+        case .indent:
+            return applyIndent(row, targetParentID: request.targetParentID, to: store)
+        case .outdent:
+            return applyOutdent(row, to: store)
+        }
+        return true
+    }
+
+    private static func applyDelete(_ row: WatchReminderRow, to store: ReminderStore) -> Bool {
+        if let parentID = row.parentID {
+            guard let ref = store.reminder(id: parentID),
+                  store.list(id: ref.listId)?.isAppleReadOnly != true else { return false }
+            store.deleteSubtask(row.id, from: parentID)
+            return true
+        }
+        guard let ref = store.reminder(id: row.id),
+              store.list(id: ref.listId)?.isAppleReadOnly != true else { return false }
+        store.deleteReminder(row.id)
+        return true
+    }
+
+    private static func applyIndent(_ row: WatchReminderRow, targetParentID: String?, to store: ReminderStore) -> Bool {
+        guard row.parentID == nil, let targetParentID,
+              let ref = store.reminder(id: row.id),
+              store.list(id: ref.listId)?.isAppleReadOnly != true else { return false }
+        store.indentReminder(row.id, into: targetParentID)
+        return true
+    }
+
+    private static func applyOutdent(_ row: WatchReminderRow, to store: ReminderStore) -> Bool {
+        guard let parentID = row.parentID,
+              let ref = store.reminder(id: parentID),
+              store.list(id: ref.listId)?.isAppleReadOnly != true else { return false }
+        store.outdentSubtask(row.id, from: parentID)
+        return true
+    }
+
+    private static func applyUpdate(_ row: WatchReminderRow, targetListID: String?, to store: ReminderStore) -> Bool {
+        guard row.parentID == nil, let ref = store.reminder(id: row.id),
+              store.list(id: ref.listId)?.isAppleReadOnly != true else { return false }
+        let title = row.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return false }
+        var updated = ref.reminder
+        updated.title = title
+        updated.notes = row.notes ?? ""
+        updated.url = row.url ?? ""
+        if let dateEnabled = row.dateEnabled {
+            updated.dateEnabled = dateEnabled
+            updated.dueAt = dateEnabled ? row.dueAt : nil
+        }
+        if let timeEnabled = row.timeEnabled {
+            updated.timeEnabled = updated.dateEnabled ? timeEnabled : false
+        }
+        if let flagged = row.flagged { updated.flagged = flagged }
+        if let urgent = row.urgent { updated.urgent = urgent }
+        if let priority = row.priority { updated.priority = priority }
+        updated.sectionId = row.sectionID
+        updated.tags = row.tags ?? []
+
+        let destinationID: String
+        if let targetListID,
+           let target = store.list(id: targetListID),
+           !target.isAppleReadOnly, !target.isGroup, !target.isSmartList {
+            destinationID = targetListID
+        } else {
+            destinationID = ref.listId
+        }
+        store.updateReminder(updated, in: destinationID)
+        return true
+    }
+
+    private static func applyAddSubtask(_ row: WatchReminderRow, to store: ReminderStore) -> Bool {
+        guard let parentID = row.parentID, let ref = store.reminder(id: parentID),
+              store.list(id: ref.listId)?.isAppleReadOnly != true else { return false }
+        let title = row.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return false }
+        var updated = ref.reminder
+        if !updated.subtasks.contains(where: { $0.id == row.id }) {
+            updated.subtasks.append(ReminderSubtask(id: row.id, title: title, completed: false))
+            store.updateReminder(updated, in: ref.listId)
         }
         return true
     }

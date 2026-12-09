@@ -40,13 +40,14 @@ struct WatchCountdown: Codable, Identifiable, Equatable, Sendable {
     var dateLabel: String
     var yearWeekdayLabel: String
     var coverData: Data?
+    var pinned: Bool? = nil
 }
 
-enum WatchCalendarEntryKind: String, Codable, Equatable, Sendable {
+enum WatchCalendarEntryKind: String, Codable, Equatable, Hashable, Sendable {
     case event, reminder, countdown
 }
 
-struct WatchCalendarEntry: Codable, Identifiable, Equatable, Sendable {
+struct WatchCalendarEntry: Codable, Identifiable, Equatable, Hashable, Sendable {
     var id: String
     /// Start of the local day on which this entry appears.
     var day: Date
@@ -58,6 +59,11 @@ struct WatchCalendarEntry: Codable, Identifiable, Equatable, Sendable {
     var countdownID: String? = nil
 }
 
+struct WatchListSection: Codable, Identifiable, Equatable, Hashable, Sendable {
+    var id: String
+    var title: String
+}
+
 struct WatchReminderList: Codable, Identifiable, Equatable, Sendable {
     var id: String
     var name: String
@@ -67,9 +73,16 @@ struct WatchReminderList: Codable, Identifiable, Equatable, Sendable {
     var rows: [WatchReminderRow]
     /// Built-in smart-list kind; nil for a regular reminder list.
     var smartListKind: String? = nil
+    /// Non-nil when this list mirrors an external Apple Reminders account (e.g. "iCloud", "Exchange").
+    var externalAccountID: String? = nil
+    var externalAccountTitle: String? = nil
+    var isAppleReadOnly: Bool? = nil
+    var sections: [WatchListSection]? = nil
 
     var isSmartList: Bool { smartListKind != nil }
     var isCompletedSmartList: Bool { smartListKind == "completed" }
+    var isExternal: Bool { externalAccountTitle != nil }
+    var isReadOnly: Bool { isAppleReadOnly == true }
 
     var incompleteCount: Int { rows.filter { $0.parentID == nil && !$0.completed }.count }
     var displayedCount: Int { isCompletedSmartList ? rows.filter { $0.completed }.count : incompleteCount }
@@ -104,14 +117,25 @@ struct WatchReminderRow: Codable, Identifiable, Equatable, Sendable {
     /// `Quadrant.rawValue` on the iPhone (importantUrgent, importantNotUrgent, urgentNotImportant, neither).
     /// Optional so snapshots cached by earlier Watch builds remain readable.
     var quadrant: String? = nil
+    var notes: String? = nil
+    var url: String? = nil
+    var dateEnabled: Bool? = nil
+    var timeEnabled: Bool? = nil
+    var flagged: Bool? = nil
+    var urgent: Bool? = nil
+    var priority: Int? = nil
+    var sectionID: String? = nil
+    var tags: [String]? = nil
 }
 
 struct WatchListRequest: Codable, Sendable {
-    enum Action: String, Codable, Sendable { case refresh, add, toggle }
+    enum Action: String, Codable, Sendable { case refresh, add, toggle, update, addSubtask, delete, indent, outdent }
 
     var action: Action
     var calendarMonth: Date? = nil
     var listID: String? = nil
+    var targetListID: String? = nil
+    var targetParentID: String? = nil
     var row: WatchReminderRow? = nil
 }
 
