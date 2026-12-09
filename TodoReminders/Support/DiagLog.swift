@@ -181,8 +181,7 @@ final class DiagLog: @unchecked Sendable {
         for url in [Self.oldFileURL, Self.fileURL] {
             if let data = try? Data(contentsOf: url), !data.isEmpty { parts.append(String(decoding: data, as: UTF8.self)) }
         }
-        return parts.joined(separator: "
-")
+        return parts.joined(separator: "\n")
     }
 
     func clear() {
