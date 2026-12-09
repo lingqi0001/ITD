@@ -268,7 +268,11 @@ struct TimerRootView: View {
                     }
                     .pixelHidesGlass()
                 }
-                #if compiler(>=6.2)
+                #if targetEnvironment(macCatalyst)
+                // The Mac title bar clips the one-item custom glass bar to its first button (only the
+                // palette showed, the fullscreen button was unreachable); system items lay out in full.
+                legacyTrailingToolbar
+                #elseif compiler(>=6.2)
                 if #available(iOS 26.0, *) {
                     // Keep the trailing bar as one stable ToolbarItem with shared background hidden so
                     // UINavigationBar never runs Liquid Glass platter morphing across the left pill and
