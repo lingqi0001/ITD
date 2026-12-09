@@ -28,7 +28,7 @@ struct WatchCalendarWindow: Codable, Equatable, Sendable {
     var end: Date
 }
 
-struct WatchCountdown: Codable, Identifiable, Equatable, Sendable {
+struct WatchCountdown: Codable, Identifiable, Equatable, Hashable, Sendable {
     var id: String
     var title: String
     var targetDate: Date?
@@ -64,7 +64,7 @@ struct WatchListSection: Codable, Identifiable, Equatable, Hashable, Sendable {
     var title: String
 }
 
-struct WatchReminderList: Codable, Identifiable, Equatable, Sendable {
+struct WatchReminderList: Codable, Identifiable, Equatable, Hashable, Sendable {
     var id: String
     var name: String
     var colorArgb: UInt32
@@ -106,7 +106,7 @@ struct WatchReminderList: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
-struct WatchReminderRow: Codable, Identifiable, Equatable, Sendable {
+struct WatchReminderRow: Codable, Identifiable, Equatable, Hashable, Sendable {
     var id: String
     var parentID: String? = nil
     /// The real iPhone list that owns this reminder when shown in a smart list.
