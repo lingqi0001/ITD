@@ -309,6 +309,7 @@ struct RootTabView: View {
             if sizeClass == .regular && chrome.sidebarExpanded {
                 // Android/UIKit preferred primary column: 360pt by default, user-resizable 280–400pt.
                 AppSidebar(widgetZoom: sidebarWidgetZoom, openWidget: { sidebarWidget = $0 })
+                    .equatable()
                     .frame(width: CGFloat(min(max(sidebarWidth, 280), 400)))
                     .transition(.move(edge: .leading).combined(with: .opacity))
                 Divider()
@@ -337,10 +338,10 @@ struct RootTabView: View {
         }
         .environmentObject(chrome)
         .environment(\.appChrome, chrome)
-        .environment(\.openAppUtility, { item in
+        .environment(\.openAppUtility, OpenAppUtilityAction { item in
             if item == .timerSkin { showTimerSkin = true } else { utility = item }
         })
-        .environment(\.openCourse, { courseRoute = $0 })
+        .environment(\.openCourse, OpenCourseAction { courseRoute = $0 })
         .environment(\.locale, selectedLocale)
         .onAppear {
             AppCommandCenter.shared.attach(chrome: chrome) { item in
@@ -476,7 +477,8 @@ struct RootTabView: View {
         tabContent(tab)
             .tint(tab == .timer ? timerNavTint : Color.accentColor)
             .chromeSuppressed(tab, "utility-page", chrome.tab == tab && utility != nil)
-            .environment(\.appUtilityDestination, Binding(
+            .environment(\.appUtilityDestination, AppUtilityDestination(
+                chrome.tab == tab ? utility : nil,
                 get: { chrome.tab == tab ? utility : nil },
                 set: { if chrome.tab == tab { utility = $0 } }
             ))

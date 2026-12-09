@@ -21,4 +21,9 @@ enum MacGlass {
 
     /// Interactive glass follows the pointer, so on a Mac it re-renders on every mouse move.
     static var interactive: Bool { !isMac }
+
+    /// TEMPORARY test switch (Settings > Diagnostics, Mac only, off by default): lays out the Timer page's
+    /// trailing toolbar strip at its full content width. On the Mac only its first button (the palette)
+    /// showed; this checks whether the title bar was squeezing it. Off keeps the original layout.
+    static let timerToolbarFitKey = "mac.timerToolbarFit"
 }

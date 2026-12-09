@@ -14,8 +14,8 @@ struct LinkedTimerPresentation: View {
             // not replace the main Timer tab's pop handler, depth or suppression reasons.
             .environment(\.appChrome, nil)
             .environment(\.chromeBottomReserve, 0)
-            .environment(\.appUtilityDestination, $utility)
-            .environment(\.openAppUtility, { item in
+            .environment(\.appUtilityDestination, AppUtilityDestination($utility))
+            .environment(\.openAppUtility, OpenAppUtilityAction { item in
                 if item == .timerSkin { showTimerSkin = true }
                 else { utility = item }
             })

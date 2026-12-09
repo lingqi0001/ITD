@@ -21,10 +21,10 @@ struct SidebarHomeView: View {
             } else {
                 NavigationSplitView(preferredCompactColumn: $compactColumn) {
                     HomeView(sidebarOpen: { select($0) }, ownsNavigationStack: false)
-                        .environment(\.openAppUtility) { item in
+                        .environment(\.openAppUtility, OpenAppUtilityAction { item in
                             compactColumn = .detail
                             openUtility(item)
-                        }
+                        })
                 } detail: {
                     detailStack
                 }

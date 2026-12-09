@@ -957,7 +957,7 @@ struct CountdownRootView: View {
                         canEdit: canEditList,
                         importBirthdays: { showingBirthdayImport = true },
                         editCountdowns: { withAnimation(.easeOut(duration: 0.2)) { editMode = .active } },
-                        openUtility: openUtility)
+                        openUtility: { openUtility($0) })
                 }
                 Button {
                     searchPresented = true

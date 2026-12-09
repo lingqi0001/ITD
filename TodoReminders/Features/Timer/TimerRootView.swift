@@ -268,11 +268,7 @@ struct TimerRootView: View {
                     }
                     .pixelHidesGlass()
                 }
-                #if targetEnvironment(macCatalyst)
-                // The Mac title bar clips the one-item custom glass bar to its first button (only the
-                // palette showed, the fullscreen button was unreachable); system items lay out in full.
-                legacyTrailingToolbar
-                #elseif compiler(>=6.2)
+                #if compiler(>=6.2)
                 if #available(iOS 26.0, *) {
                     // Keep the trailing bar as one stable ToolbarItem with shared background hidden so
                     // UINavigationBar never runs Liquid Glass platter morphing across the left pill and
@@ -289,6 +285,7 @@ struct TimerRootView: View {
                             onAdd: performAddAction,
                             onFullscreen: { isFullscreen = true }
                         )
+                        .modifier(MacTimerToolbarFit())
                     }
                     .sharedBackgroundVisibility(.hidden)
                 } else {
@@ -453,6 +450,21 @@ struct TimerModeSwitch: View {
 }
 
 #if compiler(>=6.2)
+/// Mac test switch (`MacGlass.timerToolbarFitKey`): when on, the strip keeps its full content width instead
+/// of taking whatever width the title bar offers. Off, and on iPhone / iPad, nothing changes.
+private struct MacTimerToolbarFit: ViewModifier {
+    @AppStorage(MacGlass.timerToolbarFitKey) private var fit = false
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if MacGlass.isMac && fit {
+            content.fixedSize()
+        } else {
+            content
+        }
+    }
+}
+
 /// Self-contained iOS 26 trailing toolbar: keeps the left action pill and the fullscreen button in
 /// separate glass layers so adding/removing "+" smoothly expands the left pill without merging across the gap.
 @available(iOS 26.0, *)

@@ -574,10 +574,15 @@ extension View {
 
 /// Persistent tablet sidebar, as on Android: the reminders home page itself (smart list cards,
 /// My Lists, tags). Picking a list opens it on the Reminders tab; the tab bar stays the system one.
-struct AppSidebar: View {
-    @EnvironmentObject private var chrome: AppChrome
+struct AppSidebar: View, Equatable {
+    // Not observed: the body never reads chrome. Observing it re-ran the whole sidebar home page (and its
+    // widget data) on every tab switch. Actions read the current tab when they run.
+    @Environment(\.appChrome) private var chrome
     let widgetZoom: Namespace.ID
     let openWidget: (HomeWidgetRoute) -> Void
+
+    /// `openWidget` is a fresh closure from the root view on every render, but it always does the same thing.
+    nonisolated static func == (lhs: AppSidebar, rhs: AppSidebar) -> Bool { lhs.widgetZoom == rhs.widgetZoom }
 
     var body: some View {
         let _ = DiagLog.shared.count("AppSidebar.body")
@@ -590,7 +595,7 @@ struct AppSidebar: View {
             openWidget(widgetRoute)
             return
         }
-        if chrome.tab != .reminders { chrome.select(.reminders) }
+        if let chrome, chrome.tab != .reminders { chrome.select(.reminders) }
         // Let the Reminders tab come on screen before it receives the route.
         DispatchQueue.main.async { NotificationCenter.default.post(name: .openHomeRoute, object: route) }
     }

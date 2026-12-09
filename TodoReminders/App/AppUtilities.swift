@@ -49,20 +49,52 @@ enum AppUtility: String, Identifiable {
     var id: String { rawValue }
 }
 
+/// Opens a utility page (Settings, Sync…). The root view re-creates this on every render; as a bare closure
+/// each new copy counted as an environment change, so every tab's page re-ran on each tab switch (250–900 ms
+/// stalls on Mac). It always does the same thing, so all instances compare equal.
+struct OpenAppUtilityAction: Equatable {
+    private let action: (AppUtility) -> Void
+    init(_ action: @escaping (AppUtility) -> Void) { self.action = action }
+    func callAsFunction(_ item: AppUtility) { action(item) }
+    static func == (lhs: Self, rhs: Self) -> Bool { true }
+}
+
+/// The utility page pushed on a tab's stack. Compares by the page shown, so re-creating it on every root
+/// render only refreshes the tab whose page actually changed.
+struct AppUtilityDestination: Equatable {
+    let wrappedValue: AppUtility?
+    private let get: () -> AppUtility?
+    private let set: (AppUtility?) -> Void
+
+    init(_ value: AppUtility?, get: @escaping () -> AppUtility?, set: @escaping (AppUtility?) -> Void) {
+        wrappedValue = value
+        self.get = get
+        self.set = set
+    }
+
+    init(_ binding: Binding<AppUtility?>) {
+        self.init(binding.wrappedValue, get: { binding.wrappedValue }, set: { binding.wrappedValue = $0 })
+    }
+
+    var binding: Binding<AppUtility?> { Binding(get: get, set: set) }
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.wrappedValue == rhs.wrappedValue }
+}
+
 private struct OpenAppUtilityKey: EnvironmentKey {
-    static let defaultValue: (AppUtility) -> Void = { _ in }
+    static let defaultValue = OpenAppUtilityAction { _ in }
 }
 
 private struct AppUtilityDestinationKey: EnvironmentKey {
-    static let defaultValue: Binding<AppUtility?> = .constant(nil)
+    static let defaultValue = AppUtilityDestination(.constant(nil))
 }
 
 extension EnvironmentValues {
-    var appUtilityDestination: Binding<AppUtility?> {
+    var appUtilityDestination: AppUtilityDestination {
         get { self[AppUtilityDestinationKey.self] }
         set { self[AppUtilityDestinationKey.self] = newValue }
     }
-    var openAppUtility: (AppUtility) -> Void {
+    var openAppUtility: OpenAppUtilityAction {
         get { self[OpenAppUtilityKey.self] }
         set { self[OpenAppUtilityKey.self] = newValue }
     }
@@ -72,7 +104,7 @@ private struct AppUtilityNavigation: ViewModifier {
     @Environment(\.appUtilityDestination) private var destination
 
     func body(content: Content) -> some View {
-        content.navigationDestination(item: destination) { item in
+        content.navigationDestination(item: destination.binding) { item in
             Group {
                 switch item {
                 case .settings: AppSettingsSheet()
@@ -107,6 +139,7 @@ struct AppSettingsSheet: View {
     @Environment(\.isPixel) private var isPixel
     @AppStorage("app.appearance") private var appearance = "system"
     @AppStorage(MacGlass.storageKey) private var macGlassStyle = MacGlass.liquid
+    @AppStorage(MacGlass.timerToolbarFitKey) private var macTimerToolbarFit = false
     @AppStorage("app.language") private var appLanguage = "system"
     @AppStorage("navigation.reminders") private var showReminders = true
     @AppStorage("navigation.calendar") private var showCalendar = true
@@ -243,6 +276,9 @@ struct AppSettingsSheet: View {
                 Section {
                     PerfRecordingButton()
                     DiagExportButton()
+                    if MacGlass.isMac {
+                        Toggle("Timer Toolbar: Full Width (Test)", isOn: $macTimerToolbarFit)
+                    }
                     NavigationLink("Add Widget Log") { DiagLogView() }
                     NavigationLink("Service Availability") { CloudServiceRegionDiagnosticsView() }
                 } header: {

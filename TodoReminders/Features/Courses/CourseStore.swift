@@ -224,13 +224,22 @@ enum CourseLinkKind: String, Hashable {
     }
 }
 
+/// Presents the course sheet. All instances compare equal for the same reason as `OpenAppUtilityAction`:
+/// a fresh closure from the root view on every render re-ran every page on each tab switch.
+struct OpenCourseAction: Equatable {
+    private let action: (CourseRoute) -> Void
+    init(_ action: @escaping (CourseRoute) -> Void) { self.action = action }
+    func callAsFunction(_ route: CourseRoute) { action(route) }
+    static func == (lhs: Self, rhs: Self) -> Bool { true }
+}
+
 private struct OpenCourseKey: EnvironmentKey {
-    static let defaultValue: (CourseRoute) -> Void = { _ in }
+    static let defaultValue = OpenCourseAction { _ in }
 }
 
 extension EnvironmentValues {
     /// Presents the course sheet at a route (calendar toolbar, event menu, timer link).
-    var openCourse: (CourseRoute) -> Void {
+    var openCourse: OpenCourseAction {
         get { self[OpenCourseKey.self] }
         set { self[OpenCourseKey.self] = newValue }
     }

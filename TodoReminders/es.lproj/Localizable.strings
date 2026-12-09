@@ -1605,3 +1605,4 @@
 "Performance recording runs for 60 seconds: close Settings, use the app where it stutters, then come back and export the log." = "El registro dura 60 segundos: cierra Ajustes, usa la app donde se traba y luego vuelve aquí para exportar el registro.";
 "Export Diagnostic Log (.txt)" = "Exportar registro de diagnóstico (.txt)";
 "No log yet. Start a performance recording first." = "Aún no hay registros. Primero inicia un registro de rendimiento.";
+"Timer Toolbar: Full Width (Test)" = "Barra del temporizador: ancho completo (prueba)";

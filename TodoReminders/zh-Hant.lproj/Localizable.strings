@@ -1605,3 +1605,4 @@
 "Performance recording runs for 60 seconds: close Settings, use the app where it stutters, then come back and export the log." = "效能記錄持續 60 秒：關閉設定，到卡頓的地方操作幾次，再回到這裡匯出日誌。";
 "Export Diagnostic Log (.txt)" = "匯出診斷日誌（.txt）";
 "No log yet. Start a performance recording first." = "尚無日誌，請先開始效能記錄。";
+"Timer Toolbar: Full Width (Test)" = "計時器工具列：完整寬度（測試）";

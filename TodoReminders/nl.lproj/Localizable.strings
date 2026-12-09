@@ -1605,3 +1605,4 @@
 "Performance recording runs for 60 seconds: close Settings, use the app where it stutters, then come back and export the log." = "De prestatieopname duurt 60 seconden: sluit Instellingen, gebruik de app waar hij hapert en kom dan hier terug om het logboek te exporteren.";
 "Export Diagnostic Log (.txt)" = "Diagnoselogboek exporteren (.txt)";
 "No log yet. Start a performance recording first." = "Nog geen logboek. Start eerst een prestatieopname.";
+"Timer Toolbar: Full Width (Test)" = "Timerwerkbalk: volledige breedte (test)";
