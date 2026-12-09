@@ -289,7 +289,7 @@ struct GlassTabNavigation: View {
         } else if let style, style.iconOffsets.indices.contains(column), style.labelOffsets.indices.contains(column) {
             // Placed from the system bar's measured item, so swapping bars moves nothing.
             ZStack {
-                Image(systemName: symbol(for: slot))
+                icon(for: slot)
                     .symbolVariant(.fill)
                     .font(.system(size: style.iconPointSize, weight: .medium))
                     .imageScale(.large)
@@ -308,7 +308,7 @@ struct GlassTabNavigation: View {
 
     private func defaultItem(for slot: Slot, labelMaxWidth: CGFloat) -> some View {
         VStack(spacing: 1) {
-            Image(systemName: symbol(for: slot))
+            icon(for: slot)
                 // The system tab bar draws every item with the fill variant, selected or not.
                 .symbolVariant(.fill)
                 .font(.system(size: 18, weight: .medium))
@@ -483,6 +483,7 @@ struct GlassTabNavigation: View {
                 guard let start = slot(at: value.startLocation, in: size) else { return }
                 if bottomRow.contains(start) {
                     let dragged = isDrag(value)
+                    FramePacingProbe.shared.burst("glass bar \(dragged ? "drag" : "tap") released")
                     guard let target = dragged ? nearestBottomSlot(to: value.location.x, in: size) : start
                     else { return }
                     if dragged && target == lensSlot {
@@ -629,10 +630,11 @@ struct GlassTabNavigation: View {
         slot == selectedSlot || slot == .tab(shownSelection)
     }
 
-    private func symbol(for slot: Slot) -> String {
+    private func icon(for slot: Slot) -> Image {
         switch slot {
-        case .tab(let tab): tab.symbol
-        case .more: "ellipsis"
+        case .tab(.calendar): CalendarTabIcon.image(day: todayClock.day)
+        case .tab(let tab): Image(systemName: tab.symbol)
+        case .more: Image(systemName: "ellipsis")
         }
     }
 

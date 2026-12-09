@@ -1673,3 +1673,8 @@
 "Share Connection Link" = "分享连接链接";
 "Connect this iPhone to Wi-Fi and allow Local Network access for Chrono." = "请将 iPhone 连接到 Wi-Fi，并允许 Chrono 访问局域网。";
 "Keep this screen open. Paste the entire connection link into Local Network Sync on your Watch. The link gives access to your reminder lists until you stop sharing." = "请保持此页面打开，把完整链接粘贴到手表的「局域网同步」页面。停止共享之前，持有此链接的人可以访问你的提醒清单。";
+"Start Performance Recording" = "开始性能记录";
+"Recording…" = "正在记录…";
+"Performance recording runs for 60 seconds: close Settings, use the app where it stutters, then come back and export the log." = "性能记录持续 60 秒：关闭设置，到卡顿的地方操作几次，再回到这里导出日志。";
+"Export Diagnostic Log (.txt)" = "导出诊断日志（.txt）";
+"No log yet. Start a performance recording first." = "还没有日志，请先开始性能记录。";

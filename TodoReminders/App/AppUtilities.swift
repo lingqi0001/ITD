@@ -241,12 +241,14 @@ struct AppSettingsSheet: View {
                     NavigationLink("Open Source Licenses") { OpenSourceLicensesView() }
                 }.pixelFormSection()
                 Section {
+                    PerfRecordingButton()
+                    DiagExportButton()
                     NavigationLink("Add Widget Log") { DiagLogView() }
                     NavigationLink("Service Availability") { CloudServiceRegionDiagnosticsView() }
                 } header: {
                     Text("Diagnostics")
                 } footer: {
-                    Text("Records what the app does while the add-widget sheet opens, even if the app freezes or quits.")
+                    Text("Performance recording runs for 60 seconds: close Settings, use the app where it stutters, then come back and export the log.")
                 }.pixelFormSection()
             }
             .navigationTitle("Settings")

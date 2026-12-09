@@ -44,6 +44,10 @@ final class DiagLog: @unchecked Sendable {
         return dir.appendingPathComponent("add-widget.log")
     }
 
+    static var oldFileURL: URL {
+        fileURL.deletingLastPathComponent().appendingPathComponent("add-widget.old.log")
+    }
+
     private var lock = NSLock()
     private var handle: FileHandle?
     private var sessionStart = Date()
@@ -55,8 +59,8 @@ final class DiagLog: @unchecked Sendable {
     private var counters: [String: Int] = [:]
     private var reported: [String: Int] = [:]
     private var linesThisSession = 0
-    private static let maxLinesPerSession = 6000
-    private static let maxFileBytes: UInt64 = 3_000_000
+    private static let maxLinesPerSession = 30000
+    private static let maxFileBytes: UInt64 = 8_000_000
 
     private init() {}
 
@@ -170,11 +174,23 @@ final class DiagLog: @unchecked Sendable {
         return String(decoding: tail, as: UTF8.self)
     }
 
+    /// Everything on disk (the rotated older file first), for the .txt export.
+    func exportText() -> String {
+        lock.lock(); defer { lock.unlock() }
+        var parts: [String] = []
+        for url in [Self.oldFileURL, Self.fileURL] {
+            if let data = try? Data(contentsOf: url), !data.isEmpty { parts.append(String(decoding: data, as: UTF8.self)) }
+        }
+        return parts.joined(separator: "
+")
+    }
+
     func clear() {
         lock.lock(); defer { lock.unlock() }
         try? handle?.close()
         handle = nil
         try? FileManager.default.removeItem(at: Self.fileURL)
+        try? FileManager.default.removeItem(at: Self.oldFileURL)
     }
 
     // MARK: Main-thread watcher
@@ -230,7 +246,7 @@ final class DiagLog: @unchecked Sendable {
         }
     }
 
-    private func currentMark() -> String {
+    func currentMark() -> String {
         lock.lock(); defer { lock.unlock() }
         return lastMark
     }
@@ -359,7 +375,7 @@ final class DiagLog: @unchecked Sendable {
         let url = Self.fileURL
         if let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.uint64Value,
            size > Self.maxFileBytes {
-            let old = url.deletingLastPathComponent().appendingPathComponent("add-widget.old.log")
+            let old = Self.oldFileURL
             try? FileManager.default.removeItem(at: old)
             try? FileManager.default.moveItem(at: url, to: old)
         }
@@ -404,11 +420,18 @@ final class DiagLog: @unchecked Sendable {
 }
 
 
-/// Counts rendered and late frames once a second (TEMPORARY, see `DiagLog.startPerfProbe`).
+
+
+/// Frame pacing for a performance recording (Settings › Diagnostics). Once a second: frames, late frames,
+/// worst frame, how long the main thread was busy, app and main-thread CPU, memory and thermal state. Every
+/// late frame gets its own line with the main-thread busy time inside it and the last view step, and for
+/// a second after a marked event (tab switch, glass-bar release) every frame is logged so the switch can
+/// be read frame by frame.
 @MainActor
 final class FramePacingProbe: NSObject {
     static let shared = FramePacingProbe()
     private var link: CADisplayLink?
+    private var observer: CFRunLoopObserver?
     private var until = Date.distantPast
     private var last: CFTimeInterval = 0
     private var windowStart: CFTimeInterval = 0
@@ -416,37 +439,167 @@ final class FramePacingProbe: NSObject {
     private var late = 0
     private var droppedFrames = 0
     private var worst: CFTimeInterval = 0
+    /// Main-thread busy time (run loop awake), for the current frame and the current second.
+    private var awakeSince: CFTimeInterval?
+    private var busyFrame: CFTimeInterval = 0
+    private var busySecond: CFTimeInterval = 0
+    private var burstUntil: CFTimeInterval = 0
+    private var burstLabel = ""
+    private var burstFrame = 0
     var extraStatus: (@MainActor () -> String)?
 
     func start(until: Date) {
         self.until = until
+        installObserver()
         guard link == nil else { return }
         let l = CADisplayLink(target: self, selector: #selector(tick(_:)))
         l.add(to: .main, forMode: .common)
         link = l
     }
 
+    /// Logs `label` and then every frame for `seconds`, so the frames right after an action can be read one by one.
+    func burst(_ label: String, seconds: CFTimeInterval = 1.0) {
+        guard link != nil else { return }
+        DiagLog.shared.log("▶︎ \(label) · last step: \(DiagLog.shared.currentMark())")
+        burstLabel = label
+        burstFrame = 0
+        burstUntil = CACurrentMediaTime() + seconds
+    }
+
+    private func installObserver() {
+        guard observer == nil else { return }
+        let activities = CFRunLoopActivity.afterWaiting.rawValue | CFRunLoopActivity.beforeWaiting.rawValue
+        let obs = CFRunLoopObserverCreateWithHandler(nil, activities, true, 0) { [weak self] _, activity in
+            MainActor.assumeIsolated { self?.runLoop(activity) }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), obs, .commonModes)
+        observer = obs
+    }
+
+    private func runLoop(_ activity: CFRunLoopActivity) {
+        let now = CACurrentMediaTime()
+        if activity == .afterWaiting {
+            awakeSince = now
+        } else if let since = awakeSince {
+            busyFrame += now - since
+            busySecond += now - since
+            awakeSince = nil
+        }
+    }
+
+    /// Busy time so far, counting the current awake stretch up to now.
+    private func takeBusyFrame(now: CFTimeInterval) -> CFTimeInterval {
+        if let since = awakeSince {
+            busyFrame += now - since
+            busySecond += now - since
+            awakeSince = now
+        }
+        defer { busyFrame = 0 }
+        return busyFrame
+    }
+
     @objc private func tick(_ l: CADisplayLink) {
         let now = l.timestamp
         let expected = max(l.targetTimestamp - l.timestamp, 1.0 / 120.0)
+        let busy = takeBusyFrame(now: CACurrentMediaTime())
         if last > 0 {
             let dt = now - last
             frames += 1
-            if dt > expected * 1.5 {
+            let isLate = dt > expected * 1.5
+            if isLate {
                 late += 1
                 droppedFrames += max(Int((dt / expected).rounded()) - 1, 1)
             }
             worst = max(worst, dt)
+            if now < burstUntil {
+                burstFrame += 1
+                DiagLog.shared.log(String(format: "  frame %d after %@: %.1f ms · main busy %.1f ms%@",
+                                          burstFrame, burstLabel, dt * 1000, busy * 1000,
+                                          isLate ? " · LATE · last step: \(DiagLog.shared.currentMark())" : ""))
+            } else if isLate {
+                DiagLog.shared.log(String(format: "  late frame %.1f ms (~%d dropped) · main busy %.1f ms · last step: %@",
+                                          dt * 1000, max(Int((dt / expected).rounded()) - 1, 1), busy * 1000,
+                                          DiagLog.shared.currentMark()))
+            }
         } else {
             windowStart = now
         }
         last = now
         if now - windowStart >= 1 {
+            let span = now - windowStart
+            let cpu = ProcessStats.cpu()
             let status = extraStatus?() ?? ""
-            DiagLog.shared.log(String(format: "frames %d · late %d · dropped ~%d · worst %.0f ms · target %.0f Hz %@",
-                                      frames, late, droppedFrames, worst * 1000, 1 / expected, status))
-            frames = 0; late = 0; droppedFrames = 0; worst = 0; windowStart = now
+            DiagLog.shared.log(String(format: "frames %d · late %d · dropped ~%d · worst %.0f ms · target %.0f Hz · main busy %.0f%% · cpu app %.0f%% main %.0f%% · mem %d MB · thermal %@ %@",
+                                      frames, late, droppedFrames, worst * 1000, 1 / expected,
+                                      min(busySecond / span, 1) * 100, cpu.app, cpu.main,
+                                      ProcessStats.footprintMB(), ProcessStats.thermal(), status))
+            frames = 0; late = 0; droppedFrames = 0; worst = 0; busySecond = 0; windowStart = now
         }
-        if Date() > until { l.invalidate(); link = nil }
+        if Date() > until {
+            l.invalidate(); link = nil; last = 0
+            if let observer { CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes) }
+            observer = nil; awakeSince = nil
+        }
+    }
+}
+
+/// CPU, memory and thermal readings for the performance recording.
+enum ProcessStats {
+    /// CPU use of the whole app and of the main thread (the task's first thread), in percent of one core.
+    static func cpu() -> (app: Double, main: Double) {
+        var threads: thread_act_array_t?
+        var count: mach_msg_type_number_t = 0
+        guard task_threads(mach_task_self_, &threads, &count) == KERN_SUCCESS, let threads else { return (-1, -1) }
+        defer {
+            vm_deallocate(mach_task_self_, vm_address_t(UInt(bitPattern: threads)),
+                          vm_size_t(Int(count) * MemoryLayout<thread_t>.stride))
+        }
+        var app = 0.0
+        var main = 0.0
+        for i in 0..<Int(count) {
+            var info = thread_basic_info()
+            var size = mach_msg_type_number_t(MemoryLayout<thread_basic_info>.size / MemoryLayout<integer_t>.size)
+            let result = withUnsafeMutablePointer(to: &info) {
+                $0.withMemoryRebound(to: integer_t.self, capacity: Int(size)) {
+                    thread_info(threads[i], thread_flavor_t(THREAD_BASIC_INFO), $0, &size)
+                }
+            }
+            if result == KERN_SUCCESS, info.flags & TH_FLAGS_IDLE == 0 {
+                let percent = Double(info.cpu_usage) / Double(TH_USAGE_SCALE) * 100
+                app += percent
+                if i == 0 { main = percent }
+            }
+            mach_port_deallocate(mach_task_self_, threads[i])
+        }
+        return (app, main)
+    }
+
+    static func footprintMB() -> Int {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        return result == KERN_SUCCESS ? Int(info.phys_footprint / 1_048_576) : -1
+    }
+
+    static func thermal() -> String {
+        switch ProcessInfo.processInfo.thermalState {
+        case .nominal: return "nominal"
+        case .fair: return "fair"
+        case .serious: return "SERIOUS"
+        case .critical: return "CRITICAL"
+        @unknown default: return "?"
+        }
+    }
+
+    static func sysctlString(_ name: String) -> String {
+        var size = 0
+        guard sysctlbyname(name, nil, &size, nil, 0) == 0, size > 0 else { return "?" }
+        var buffer = [CChar](repeating: 0, count: size)
+        guard sysctlbyname(name, &buffer, &size, nil, 0) == 0 else { return "?" }
+        return String(cString: buffer)
     }
 }

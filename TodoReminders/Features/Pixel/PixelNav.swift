@@ -9,11 +9,13 @@ struct PixelNavItem<ID: Hashable>: Identifiable {
     var title: LocalizedStringKey
     /// SF Symbol name, rasterised onto the pixel grid.
     var symbol: String
+    var calendarDay: Int?
 
-    init(id: ID, title: LocalizedStringKey, symbol: String) {
+    init(id: ID, title: LocalizedStringKey, symbol: String, calendarDay: Int? = nil) {
         self.id = id
         self.title = title
         self.symbol = symbol
+        self.calendarDay = calendarDay
     }
 }
 
@@ -44,11 +46,12 @@ struct PixelNavBar<ID: Hashable>: View {
                     let item = items[i]
                     let selected = i == index
                     let ink = selected ? px.onAccent : px.ink
+                    let icon = item.calendarDay.map { CalendarTabIcon.image(day: $0) } ?? Image(systemName: item.symbol)
                     Button {
                         onSelect(item.id)
                     } label: {
                         VStack(spacing: 3) {
-                            Image(systemName: item.symbol)
+                            icon
                                 .symbolVariant(.fill)
                                 .font(.system(size: 18, weight: .medium))
                                 .foregroundStyle(ink)
@@ -132,7 +135,8 @@ struct PixelTabNavigation: View {
     }
 
     private func item(_ tab: AppTab) -> PixelNavItem<String> {
-        PixelNavItem(id: tab.rawValue, title: tab.title, symbol: tab.symbol)
+        PixelNavItem(id: tab.rawValue, title: tab.title, symbol: tab.symbol,
+                     calendarDay: tab == .calendar ? todayClock.day : nil)
     }
 
     private func primaryItems(primary: [AppTab], extra: [AppTab]) -> [PixelNavItem<String>] {

@@ -9,29 +9,6 @@ import UIKit
 // (`\.appChrome`), so registering an action or reporting depth never invalidates the pages
 // themselves. Only the small "+" host view observes AppChrome.
 
-/// Publishes when the calendar day changes so tab bars redraw the dated Calendar icon.
-@MainActor
-final class TodayClock: ObservableObject {
-    static let shared = TodayClock()
-    @Published private(set) var day = Calendar.current.component(.day, from: Date())
-    private var observers: [NSObjectProtocol] = []
-
-    private init() {
-        let names: [Notification.Name] = [.NSCalendarDayChanged, UIApplication.significantTimeChangeNotification,
-                                          UIApplication.didBecomeActiveNotification]
-        observers = names.map { name in
-            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
-                MainActor.assumeIsolated { TodayClock.shared.refresh() }
-            }
-        }
-    }
-
-    private func refresh() {
-        let now = Calendar.current.component(.day, from: Date())
-        if now != day { day = now }
-    }
-}
-
 @MainActor
 final class AppChrome: ObservableObject {
     struct AddAction {
@@ -44,7 +21,10 @@ final class AppChrome: ObservableObject {
         let perform: () -> Void
     }
 
-    @Published var tab: AppTab = .reminders
+    @Published var tab: AppTab = .reminders {
+        // Lines up dropped frames in a performance recording with the moment the tab changed.
+        didSet { if oldValue != tab { FramePacingProbe.shared.burst("tab switch \(oldValue) → \(tab)") } }
+    }
     /// Android adaptiveNavigation.sidebarExpanded: the tablet sidebar, remembered between launches.
     @Published var sidebarExpanded: Bool = UserDefaults.standard.bool(forKey: "app.sidebarExpanded") {
         didSet { UserDefaults.standard.set(sidebarExpanded, forKey: "app.sidebarExpanded") }

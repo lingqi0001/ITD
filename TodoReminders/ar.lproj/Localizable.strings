@@ -1600,3 +1600,8 @@
 "%lld stages" = "%lld مرحلة";
 "%lld rounds" = "%lld جولة";
 "%lld Subtasks" = "%lld مهمة فرعية";
+"Start Performance Recording" = "بدء تسجيل الأداء";
+"Recording…" = "جارٍ التسجيل…";
+"Performance recording runs for 60 seconds: close Settings, use the app where it stutters, then come back and export the log." = "يستمر تسجيل الأداء 60 ثانية: أغلق الإعدادات، واستخدم التطبيق حيث يتقطّع، ثم عد إلى هنا وصدّر السجل.";
+"Export Diagnostic Log (.txt)" = "تصدير سجل التشخيص (.txt)";
+"No log yet. Start a performance recording first." = "لا يوجد سجل بعد. ابدأ تسجيل الأداء أولاً.";

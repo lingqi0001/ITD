@@ -1600,3 +1600,8 @@
 "%lld stages" = "%lld Phasen";
 "%lld rounds" = "%lld Runden";
 "%lld Subtasks" = "%lld Unteraufgaben";
+"Start Performance Recording" = "Leistungsaufzeichnung starten";
+"Recording…" = "Wird aufgezeichnet…";
+"Performance recording runs for 60 seconds: close Settings, use the app where it stutters, then come back and export the log." = "Die Leistungsaufzeichnung läuft 60 Sekunden: Schließe die Einstellungen, nutze die App dort, wo sie ruckelt, und exportiere dann hier das Protokoll.";
+"Export Diagnostic Log (.txt)" = "Diagnoseprotokoll exportieren (.txt)";
+"No log yet. Start a performance recording first." = "Noch kein Protokoll. Starte zuerst eine Leistungsaufzeichnung.";

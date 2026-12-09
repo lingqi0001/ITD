@@ -1600,3 +1600,8 @@
 "%lld stages" = "%lld ステージ";
 "%lld rounds" = "%lld ラウンド";
 "%lld Subtasks" = "%lld 件のサブタスク";
+"Start Performance Recording" = "パフォーマンス記録を開始";
+"Recording…" = "記録中…";
+"Performance recording runs for 60 seconds: close Settings, use the app where it stutters, then come back and export the log." = "パフォーマンス記録は 60 秒間続きます。設定を閉じ、カクつく操作を何度か行ってから、ここに戻ってログを書き出してください。";
+"Export Diagnostic Log (.txt)" = "診断ログを書き出す（.txt）";
+"No log yet. Start a performance recording first." = "ログはまだありません。先にパフォーマンス記録を開始してください。";

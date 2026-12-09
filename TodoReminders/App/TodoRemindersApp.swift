@@ -531,7 +531,13 @@ struct RootTabView: View {
                     tabHostPage(tab)
                         .toolbar(systemBarHidden(for: chrome.tab) ? .hidden : .automatic, for: .tabBar)
                         .background(SystemTabBarFade(hidden: systemBarCovered, toolbarHidden: { systemBarHidden(for: chrome.tab) }, primaryTabs: systemPrimaryTabs, hasMore: !systemOverflow.isEmpty, onSelect: { chrome.select($0) }, onMore: openSystemMore, onMeasure: recordNativeBar))
-                        .tabItem { Label(tab.title, systemImage: tab.symbol) }
+                        .tabItem {
+                            Label { Text(tab.title) } icon: {
+                                tab == .calendar
+                                    ? CalendarTabIcon.image(day: todayClock.day)
+                                    : Image(systemName: tab.symbol)
+                            }
+                        }
                         .tag(RootTabTag.tab(tab))
                 }
                 if !systemOverflow.isEmpty {
