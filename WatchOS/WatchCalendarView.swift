@@ -379,8 +379,7 @@ private struct WatchCalendarEventDetailView: View {
             }
         }
         .background(Color.black.ignoresSafeArea())
-        .navigationTitle(isChinese ? "详细信息" : "Details")
-        .navigationBarTitleDisplayMode(.inline)
+        .watchWhiteTitle(isChinese ? "详细信息" : "Details")
     }
 
     private func detailCard(icon: String, title: String, value: String, layout: WatchCardLayout) -> some View {
@@ -392,11 +391,11 @@ private struct WatchCalendarEventDetailView: View {
                 .frame(width: 22)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
                 Text(value)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.primary)
+                    .font(.caption)
+                    .foregroundStyle(Color(argb: 0xFFA1A1A6))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

@@ -74,6 +74,7 @@ struct WatchQuadrantView: View {
         .padding(.top, 2)
         .ignoresSafeArea(edges: .bottom)
         .background(Color.black.ignoresSafeArea())
+        .watchWhiteTitle("Quadrant")
         .navigationDestination(for: WatchQuadrant.self) { WatchQuadrantDetailView(quadrant: $0) }
         .task { if store.snapshot == nil || store.lanConnected { store.refresh() } }
     }
@@ -133,6 +134,8 @@ struct WatchQuadrantDetailView: View {
     @State private var showsError = false
     /// Items just ticked: they keep their place briefly (so a mis-tap is easy to undo), then slide down to the done group.
     @State private var lingering: Set<String> = []
+    @State private var activeSwipeID: String? = nil
+    @State private var pendingDelete: WatchQuadrantItem? = nil
 
     private var items: [WatchQuadrantItem] {
         let all = WatchQuadrantView.items(in: store.lists, quadrant: quadrant)
@@ -159,8 +162,17 @@ struct WatchQuadrantDetailView: View {
             // The title scrolls up with the cards rather than staying pinned, like the list pages.
             WatchCardStack(headerHeight: 30, header: AnyView(header)) { layout in
                 ForEach(items) { item in
-                    card(item, layout: layout)
-                        .watchCardScrollEffect(layout)
+                    let isReadOnly = store.regularLists.first(where: { $0.id == item.listID })?.isReadOnly == true
+                    WatchSwipeRow(
+                        rowID: item.id,
+                        activeID: $activeSwipeID,
+                        disabled: isReadOnly,
+                        leading: leadingSwipeAction(for: item, in: items),
+                        trailing: trailingSwipeActions(for: item)
+                    ) {
+                        card(item, layout: layout)
+                    }
+                    .watchCardScrollEffect(layout)
                 }
             }
             .animation(.snappy, value: items.map(\.id))
@@ -169,6 +181,22 @@ struct WatchQuadrantDetailView: View {
         .background(Color.black.ignoresSafeArea())
         .navigationDestination(for: WatchReminderDetailRoute.self) { route in
             WatchReminderDetailView(listID: route.listID, rowID: route.rowID)
+        }
+        .alert("Delete Reminder?", isPresented: Binding(
+            get: { pendingDelete != nil },
+            set: { if !$0 { pendingDelete = nil } }
+        )) {
+            Button("Delete", role: .destructive) {
+                if let item = pendingDelete {
+                    pendingDelete = nil
+                    performDelete(item)
+                }
+            }
+            Button("Cancel", role: .cancel) { pendingDelete = nil }
+        } message: {
+            if let item = pendingDelete {
+                Text(item.row.title)
+            }
         }
         .alert("Couldn’t reach iPhone", isPresented: $showsError) { Button("OK", role: .cancel) {} }
     }
@@ -246,6 +274,56 @@ struct WatchQuadrantDetailView: View {
         }
         Task {
             let accepted = await store.submit(.init(action: .toggle, listID: item.listID, row: item.row))
+            if !accepted { showsError = true }
+        }
+    }
+
+    private func leadingSwipeAction(for item: WatchQuadrantItem, in allItems: [WatchQuadrantItem]) -> WatchSwipeAction? {
+        guard let idx = allItems.firstIndex(where: { $0.id == item.id }),
+              let prevSameList = allItems[..<idx].last(where: { $0.listID == item.listID }) else {
+            return nil
+        }
+        return WatchSwipeAction(title: "Indent", systemImage: "increase.indent", tint: Color(argb: 0xFFA2845E)) {
+            WKInterfaceDevice.current().play(.click)
+            Task {
+                let accepted = await store.submit(.init(action: .indent, listID: item.listID,
+                                                        targetParentID: prevSameList.id, row: item.row))
+                if !accepted { showsError = true }
+            }
+        }
+    }
+
+    private func trailingSwipeActions(for item: WatchQuadrantItem) -> [WatchSwipeAction] {
+        let pinned = item.row.flagged ?? false
+        return [
+            WatchSwipeAction(
+                title: pinned ? "Unpin" : "Pin",
+                systemImage: pinned ? "pin.slash.fill" : "pin.fill",
+                tint: Color(argb: 0xFFFF9500)
+            ) {
+                WKInterfaceDevice.current().play(.click)
+                var updated = item.row
+                updated.flagged = !pinned
+                Task {
+                    let accepted = await store.submit(.init(action: .update, listID: item.listID, row: updated))
+                    if !accepted { showsError = true }
+                }
+            },
+            WatchSwipeAction(
+                title: "Delete",
+                systemImage: "trash.fill",
+                tint: Color(argb: 0xFFFF453A),
+                isDestructive: true
+            ) {
+                pendingDelete = item
+            }
+        ]
+    }
+
+    private func performDelete(_ item: WatchQuadrantItem) {
+        WKInterfaceDevice.current().play(.click)
+        Task {
+            let accepted = await store.submit(.init(action: .delete, listID: item.listID, row: item.row))
             if !accepted { showsError = true }
         }
     }

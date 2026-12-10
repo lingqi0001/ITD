@@ -26,7 +26,7 @@ struct WatchSettingsView: View {
                 Label("Local Network Sync", systemImage: "wifi")
             }
         }
-        .navigationTitle("Settings")
+        .watchWhiteTitle("Settings")
         .alert("Demo Data Reset", isPresented: $showsResetDone) {
             Button("OK", role: .cancel) {}
         }
@@ -75,7 +75,7 @@ struct WatchLANSettingsView: View {
                 }
             }
         }
-        .navigationTitle("Local Network Sync")
+        .watchWhiteTitle("Local Network Sync")
     }
 
     private func connect() {

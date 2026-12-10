@@ -27,16 +27,16 @@ struct WatchSwipeRow<Content: View>: View {
     @State private var crossedFullSwipe = false
     @State private var lockedHorizontal: Bool? = nil
 
-    private let buttonWidth: CGFloat = 44
+    private let buttonWidth: CGFloat = 34
     private let gap: CGFloat = 4
 
-    private var pillHeight: CGFloat { min(max(rowHeight - 6, 34), 46) }
+    private var pillHeight: CGFloat { min(max(rowHeight - 10, 28), 36) }
     private var trailingRestingWidth: CGFloat {
         CGFloat(trailing.count) * (buttonWidth + gap) + gap
     }
     private var leadingRestingWidth: CGFloat { buttonWidth + gap * 2 }
-    private var leadingFullThreshold: CGFloat { max(rowWidth * 0.48, 76) }
-    private var trailingFullThreshold: CGFloat { max(rowWidth * 0.62, trailingRestingWidth + 24) }
+    private var leadingFullThreshold: CGFloat { max(rowWidth * 0.48, 72) }
+    private var trailingFullThreshold: CGFloat { max(rowWidth * 0.62, trailingRestingWidth + 20) }
 
     private var hasFullDestructive: Bool {
         trailing.contains(where: \.isDestructive) && -offset >= trailingFullThreshold
@@ -165,9 +165,9 @@ struct WatchSwipeRow<Content: View>: View {
             ZStack(alignment: iconAlignment) {
                 Capsule(style: .continuous).fill(item.tint)
                 Image(systemName: item.systemImage)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.white)
-                    .padding(.horizontal, iconAlignment == .center ? 0 : 12)
+                    .padding(.horizontal, iconAlignment == .center ? 0 : 10)
             }
             .frame(width: width, height: pillHeight)
             .scaleEffect(popped ? 1 : 0.95)

@@ -45,22 +45,25 @@ struct WatchTimerHomeView: View {
                             directRunMode = .countdown
                             showDirectRun = true
                         } label: {
-                            HStack(spacing: 10) {
+                            HStack(spacing: 7) {
                                 Image(systemName: preset.icon)
-                                    .font(.system(size: 16, weight: .semibold))
-                                    .foregroundStyle(store.palette.accent)
-                                    .frame(width: 24)
-                                Text(preset.title)
                                     .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(store.palette.accent)
+                                    .frame(width: 20)
+                                Text(preset.title)
+                                    .font(.system(size: 14, weight: .semibold))
                                     .lineLimit(1)
-                                Spacer(minLength: 0)
+                                    .minimumScaleFactor(0.75)
+                                    .allowsTightening(true)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                 Text(TimerFormat.clock(preset.seconds))
-                                    .font(.system(size: 16, weight: .bold, design: .rounded))
+                                    .font(.system(size: 14, weight: .bold, design: .rounded))
                                     .monospacedDigit()
                                     .foregroundStyle(store.palette.accent)
+                                    .fixedSize()
                             }
-                            .padding(.horizontal, 13)
-                            .frame(minHeight: 52)
+                            .padding(.horizontal, 10)
+                            .frame(minHeight: 50)
                             .background(watchTimerSurface, in: RoundedRectangle(cornerRadius: 19))
                         }
                         .buttonStyle(.plain)
@@ -291,7 +294,7 @@ struct WatchTimerSetupView: View {
         }
         .scrollIndicators(.hidden)
         .background(Color.black.ignoresSafeArea())
-        .navigationTitle(mode.title)
+        .watchWhiteTitle(mode.title)
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(isPresented: $showDuration) {
             WatchDurationPickerView(
@@ -315,7 +318,7 @@ struct WatchTimerSetupView: View {
                     TextField("Preset name", text: $newPresetTitle)
                     Text(TimerFormat.clock(store.selectedSeconds)).foregroundStyle(.secondary)
                 }
-                .navigationTitle("Save preset")
+                .watchWhiteTitle("Save preset")
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") { showSavePreset = false }
@@ -554,7 +557,7 @@ private struct WatchIntervalStageEditor: View {
                     .frame(maxWidth: .infinity)
             }
         }
-        .navigationTitle(stage.name.isEmpty ? String(localized: "Stage") : stage.name)
+        .watchWhiteTitle(stage.name.isEmpty ? String(localized: "Stage") : stage.name)
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $picker) { field in
             NavigationStack {
@@ -643,8 +646,7 @@ private struct WatchMinuteWheel: View {
             .pickerStyle(.wheel)
         }
         .padding(.horizontal, 8)
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
+        .watchWhiteTitle(title)
     }
 }
 
@@ -686,8 +688,7 @@ private struct WatchDurationPickerView: View {
             .tint(.orange)
         }
         .padding(.horizontal, 4)
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
+        .watchWhiteTitle(title)
     }
 
     private func wheel(value: Binding<Int>, range: ClosedRange<Int>, label: String) -> some View {
@@ -737,8 +738,7 @@ private struct WatchTimerFacePickerView: View {
         }
         .scrollIndicators(.hidden)
         .background(Color.black.ignoresSafeArea())
-        .navigationTitle("Timer face")
-        .navigationBarTitleDisplayMode(.inline)
+        .watchWhiteTitle("Timer face")
     }
 
     private func faceTile(_ face: TimerDialStyle) -> some View {
@@ -864,7 +864,7 @@ struct WatchTimerRunView: View {
         }
         .ignoresSafeArea(edges: .bottom)
         // System navigation bar: native back button and clock; omit title on countdown so it doesn't truncate beside the palette icon.
-        .navigationTitle(mode == .countdown ? "" : runTitle)
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if mode == .countdown {
@@ -876,6 +876,14 @@ struct WatchTimerRunView: View {
                         Image(systemName: "paintpalette")
                     }
                     .accessibilityLabel(Text("Timer face"))
+                }
+            } else {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Text(runTitle)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 }
             }
         }

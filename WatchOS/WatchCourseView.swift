@@ -164,6 +164,7 @@ private struct WatchCourseDayStack: View {
                 WatchCourseCard(course: course, tag: tag(for: course), compact: layout.cardHeight < 62)
                     .frame(maxWidth: .infinity)
                     .frame(minHeight: layout.cardHeight, maxHeight: layout.largeText ? nil : layout.cardHeight)
+                    .clipShape(RoundedRectangle(cornerRadius: WatchCardLayout.cornerRadius, style: .continuous))
                     .watchCardScrollEffect(layout)
                     .id(course.id)
             }
@@ -255,7 +256,7 @@ private struct WatchCourseCard: View {
         .foregroundStyle(Color(argb: 0xFF1C1C1E))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.vertical, 5)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background(backgroundColor, in: shape)
         .clipShape(shape)

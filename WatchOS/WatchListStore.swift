@@ -160,6 +160,12 @@ final class WatchListStore: NSObject, ObservableObject, WCSessionDelegate {
         lists.filter { !$0.isExternal }
     }
 
+    /// Home tab order synced from iPhone's `navigation.order` (left-to-right, row 1 to row 2).
+    var orderedTabs: [AppTab] {
+        guard let raw = snapshot?.tabOrder, !raw.isEmpty else { return AppTab.defaultOrder }
+        return AppTab.ordered(from: raw.joined(separator: ","))
+    }
+
     /// External Apple Reminders accounts ("List From iCloud", "List From Exchange"...), sorted with iCloud first.
     var externalAccountGroups: [WatchExternalAccountGroup] {
         var order: [String] = []
@@ -270,7 +276,7 @@ final class WatchListStore: NSObject, ObservableObject, WCSessionDelegate {
         if WatchDemoData.isDemo(request.listID) || WatchDemoData.isDemo(request.row?.sourceListID) {
             // Demo lists live on the Watch only: mutate locally, never send to the iPhone.
             switch request.action {
-            case .refresh:
+            case .refresh, .timerSync:
                 break
             case .toggle:
                 if let id = request.row?.id {

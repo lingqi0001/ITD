@@ -7,6 +7,7 @@ struct WatchExternalAccountRoute: Hashable {
 
 struct WatchHomeView: View {
     @EnvironmentObject private var listStore: WatchListStore
+    @EnvironmentObject private var timerStore: WatchTimerStore
 
     private let accent = Color(red: 242 / 255, green: 131 / 255, blue: 79 / 255)
     private let subtitleColor = Color(red: 161 / 255, green: 161 / 255, blue: 166 / 255)
@@ -14,36 +15,65 @@ struct WatchHomeView: View {
     var body: some View {
         NavigationStack {
             WatchCardStack(minimumTop: 32) { layout in
-                NavigationLink(value: WatchHomeSection.lists) {
-                    card(title: Text(WatchHomeSection.lists.title),
-                         subtitle: subtitle(for: .lists),
-                         symbol: WatchHomeSection.lists.symbol,
+                ForEach(listStore.orderedTabs) { tab in
+                    if tab == .reminders {
+                        NavigationLink(value: WatchHomeSection.lists) {
+                            card(title: Text(WatchHomeSection.lists.title),
+                                 subtitle: nil,
+                                 symbol: WatchHomeSection.lists.symbol,
+                                 layout: layout)
+                        }
+                        .buttonStyle(.plain)
+                        .watchCardScrollEffect(layout)
+
+                        ForEach(listStore.externalAccountGroups) { group in
+                            NavigationLink(value: WatchExternalAccountRoute(id: group.id, title: group.title)) {
+                                card(title: Text("List From \(group.title)"),
+                                     subtitle: nil,
+                                     symbol: AppTab.reminders.symbol,
+                                     layout: layout)
+                            }
+                            .buttonStyle(.plain)
+                            .watchCardScrollEffect(layout)
+                        }
+                    } else if tab == .timer {
+                        NavigationLink(value: WatchHomeSection.timers) {
+                            if hasActiveTimer {
+                                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                                    card(title: Text(WatchHomeSection.timers.title),
+                                         subtitle: timerSubtitle,
+                                         symbol: WatchHomeSection.timers.symbol,
+                                         layout: layout)
+                                }
+                            } else {
+                                card(title: Text(WatchHomeSection.timers.title),
+                                     subtitle: nil,
+                                     symbol: WatchHomeSection.timers.symbol,
+                                     layout: layout)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .watchCardScrollEffect(layout)
+                    } else if let section = WatchHomeSection.from(tab) {
+                        NavigationLink(value: section) {
+                            card(title: Text(section.title),
+                                 subtitle: subtitle(for: section),
+                                 symbol: section.symbol,
+                                 layout: layout)
+                        }
+                        .buttonStyle(.plain)
+                        .watchCardScrollEffect(layout)
+                    }
+                }
+
+                NavigationLink(value: WatchHomeSection.settings) {
+                    card(title: Text(WatchHomeSection.settings.title),
+                         subtitle: subtitle(for: .settings),
+                         symbol: WatchHomeSection.settings.symbol,
                          layout: layout)
                 }
                 .buttonStyle(.plain)
                 .watchCardScrollEffect(layout)
-
-                ForEach(listStore.externalAccountGroups) { group in
-                    NavigationLink(value: WatchExternalAccountRoute(id: group.id, title: group.title)) {
-                        card(title: Text("List From \(group.title)"),
-                             subtitle: Text("\(group.lists.count) lists · \(group.openCount) open"),
-                             symbol: AppTab.reminders.symbol,
-                             layout: layout)
-                    }
-                    .buttonStyle(.plain)
-                    .watchCardScrollEffect(layout)
-                }
-
-                ForEach(WatchHomeSection.trailingCases) { section in
-                    NavigationLink(value: section) {
-                        card(title: Text(section.title),
-                             subtitle: subtitle(for: section),
-                             symbol: section.symbol,
-                             layout: layout)
-                    }
-                    .buttonStyle(.plain)
-                    .watchCardScrollEffect(layout)
-                }
             }
             .background(Color.black.ignoresSafeArea())
             .navigationDestination(for: WatchExternalAccountRoute.self) { route in
@@ -70,7 +100,7 @@ struct WatchHomeView: View {
         .tint(accent)
     }
 
-    private func card(title: Text, subtitle: Text, symbol: String, layout: WatchCardLayout) -> some View {
+    private func card(title: Text, subtitle: Text?, symbol: String, layout: WatchCardLayout) -> some View {
         let shape = RoundedRectangle(cornerRadius: WatchCardLayout.cornerRadius)
 
         return HStack(spacing: 10) {
@@ -84,9 +114,11 @@ struct WatchHomeView: View {
                 title
                     .font(.headline)
                     .foregroundStyle(.white)
-                subtitle
-                    .font(.caption2)
-                    .foregroundStyle(subtitleColor)
+                if let subtitle {
+                    subtitle
+                        .font(.caption2)
+                        .foregroundStyle(subtitleColor)
+                }
             }
             .lineLimit(layout.largeText ? nil : 1)
             .minimumScaleFactor(0.8)
@@ -98,12 +130,29 @@ struct WatchHomeView: View {
         .contentShape(shape)
         .accessibilityElement(children: .combine)
     }
-    private func subtitle(for section: WatchHomeSection) -> Text {
-        if section == .lists {
-            let lists = listStore.myLists.count
-            let reminders = listStore.myLists.filter { !$0.isSmartList }
-                .reduce(0) { $0 + $1.incompleteCount }
-            return Text("\(lists) lists · \(reminders) open")
+
+    private var hasActiveTimer: Bool {
+        timerStore.countdownPhase == .running || timerStore.countdownPhase == .paused
+            || timerStore.intervalStatus == .running || timerStore.intervalStatus == .paused
+            || timerStore.stopwatchRunning
+    }
+
+    private var timerSubtitle: Text? {
+        if timerStore.countdownPhase == .running || timerStore.countdownPhase == .paused {
+            return Text(TimerFormat.clock(timerStore.currentCountdownSeconds)).monospacedDigit()
+        }
+        if timerStore.intervalStatus == .running || timerStore.intervalStatus == .paused {
+            return Text(TimerFormat.clock(timerStore.intervalRemainingSeconds)).monospacedDigit()
+        }
+        if timerStore.stopwatchRunning {
+            return Text(TimerFormat.stopwatchMain(timerStore.stopwatchElapsedMs)).monospacedDigit()
+        }
+        return nil
+    }
+
+    private func subtitle(for section: WatchHomeSection) -> Text? {
+        if section == .lists || section == .quadrant || section == .timers {
+            return nil
         }
         if section == .countdown, !listStore.countdowns.isEmpty {
             return Text("\(listStore.countdowns.count) upcoming dates")
@@ -112,11 +161,6 @@ struct WatchHomeView: View {
             let today = Calendar.current.startOfDay(for: Date())
             let count = listStore.calendarEntries.filter { Calendar.current.isDate($0.day, inSameDayAs: today) }.count
             if count > 0 { return Text("\(count) events today") }
-        }
-        if section == .quadrant {
-            let open = WatchQuadrantView.items(in: listStore.lists, quadrant: .importantUrgent)
-                .filter { !$0.completed }.count
-            if open > 0 { return Text("Important and urgent · \(open) items") }
         }
         if section == .courses {
             let now = Date()
@@ -143,7 +187,16 @@ struct WatchHomeView: View {
 private enum WatchHomeSection: String, CaseIterable, Identifiable {
     case lists, calendar, countdown, timers, quadrant, courses, settings
 
-    static let trailingCases: [WatchHomeSection] = [.calendar, .countdown, .timers, .quadrant, .courses, .settings]
+    static func from(_ tab: AppTab) -> WatchHomeSection? {
+        switch tab {
+        case .reminders: .lists
+        case .calendar: .calendar
+        case .countdown: .countdown
+        case .timer: .timers
+        case .quadrant: .quadrant
+        case .courses: .courses
+        }
+    }
 
     var id: Self { self }
 

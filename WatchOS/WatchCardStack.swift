@@ -131,4 +131,22 @@ extension View {
                 .offset(x: 0, y: layout.cardOffset(at: top))
         }
     }
+
+    func watchWhiteTitle(_ title: LocalizedStringKey) -> some View {
+        navigationTitle("")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Text(title)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+            }
+    }
+
+    func watchWhiteTitle(_ title: String) -> some View {
+        watchWhiteTitle(LocalizedStringKey(title))
+    }
 }

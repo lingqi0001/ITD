@@ -9,6 +9,7 @@ struct WatchListsSnapshot: Codable, Sendable {
     var calendarWindow: WatchCalendarWindow? = nil
     var courses: [WatchCourseOccurrence]? = nil
     var timerState: WatchTimerSyncState? = nil
+    var tabOrder: [String]? = nil
 }
 
 struct WatchTimerPresetPayload: Codable, Identifiable, Equatable, Hashable, Sendable {

@@ -23,6 +23,7 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
     private var lastCalendarEntries: [WatchCalendarEntry]?
     private var lastCourses: [WatchCourseOccurrence]?
     private var lastTimerState: WatchTimerSyncState?
+    private var lastTabOrder: [String]?
     private var inlineSnapshot: Data?
 
     init(store: ReminderStore, countdowns: CountdownStore, calendar: CalendarStore, courses: CourseStore, timer: TimerStore? = nil) {
@@ -314,11 +315,13 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
                                                         countdowns: countdownStore, window: window)
         let courses = Self.watchCourses(courses: courseStore, calendar: calendarStore)
         let timerState = timerStore?.exportWatchTimerState()
+        let tabOrder = Self.watchTabOrder()
         guard force || lists != lastLists || countdowns != lastCountdowns
                 || calendarEntries != lastCalendarEntries || courses != lastCourses
-                || timerState != lastTimerState else { return }
+                || timerState != lastTimerState || tabOrder != lastTabOrder else { return }
         let snapshot = Self.snapshot(lists, countdowns: countdowns, calendarEntries: calendarEntries,
-                                     calendarWindow: window, courses: courses, timerState: timerState)
+                                     calendarWindow: window, courses: courses,
+                                     timerState: timerState, tabOrder: tabOrder)
 
         do {
             let data = try JSONEncoder().encode(snapshot)
@@ -340,6 +343,7 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
             lastCalendarEntries = calendarEntries
             lastCourses = courses
             lastTimerState = timerState
+            lastTabOrder = tabOrder
         } catch {
             Self.lastPublishStatus = "failed: \(error.localizedDescription)"
             NSLog("Could not transfer Chrono lists to Apple Watch: %@", error.localizedDescription)
@@ -353,18 +357,26 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
         session.transferFile(url, metadata: [WatchListsMessage.snapshot: true])
     }
 
+    private static func watchTabOrder() -> [String] {
+        let raw = UserDefaults.standard.string(forKey: "navigation.order") ?? ""
+        return AppTab.ordered(from: raw).map(\.rawValue)
+    }
+
     private static func snapshot(_ lists: [WatchReminderList], countdowns: [WatchCountdown],
                                  calendarEntries: [WatchCalendarEntry],
                                  calendarWindow: WatchCalendarWindow? = nil,
                                  courses: [WatchCourseOccurrence]? = nil,
-                                 timerState: WatchTimerSyncState? = nil) -> WatchListsSnapshot {
+                                 timerState: WatchTimerSyncState? = nil,
+                                 tabOrder: [String]? = nil) -> WatchListsSnapshot {
         let defaults = UserDefaults.standard
         let timestamp = Int(Date().timeIntervalSince1970 * 1_000)
         let version = max(timestamp, defaults.integer(forKey: versionKey) + 1)
         defaults.set(version, forKey: versionKey)
         return WatchListsSnapshot(version: UInt64(version), lists: lists, countdowns: countdowns,
                                   calendarEntries: calendarEntries, calendarWindow: calendarWindow,
-                                  courses: courses, timerState: timerState ?? sharedTimerStore?.exportWatchTimerState())
+                                  courses: courses,
+                                  timerState: timerState ?? sharedTimerStore?.exportWatchTimerState(),
+                                  tabOrder: tabOrder ?? watchTabOrder())
     }
 
     static func respondToLAN(_ request: WatchLANWire.Request, store: ReminderStore,

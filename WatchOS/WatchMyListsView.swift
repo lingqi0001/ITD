@@ -26,8 +26,7 @@ struct WatchMyListsView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Color.black.ignoresSafeArea())
-        .navigationTitle("My Lists")
-        .navigationBarTitleDisplayMode(.inline)
+        .watchWhiteTitle("My Lists")
         .navigationDestination(for: String.self) { listID in
             WatchListDetailView(listID: listID)
         }
@@ -66,8 +65,7 @@ struct WatchExternalListsView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Color.black.ignoresSafeArea())
-        .navigationTitle(Text("List From \(title)"))
-        .navigationBarTitleDisplayMode(.inline)
+        .watchWhiteTitle("List From \(title)")
         .navigationDestination(for: String.self) { listID in
             WatchListDetailView(listID: listID)
         }
@@ -474,7 +472,7 @@ private struct WatchNewReminderView: View {
                 }
                 .padding(.horizontal, 8)
             }
-            .navigationTitle("New Reminder")
+            .watchWhiteTitle("New Reminder")
             .alert("Couldn’t update reminder", isPresented: $showsError) {
                 Button("OK", role: .cancel) {}
             } message: {

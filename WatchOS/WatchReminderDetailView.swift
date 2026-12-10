@@ -106,8 +106,7 @@ struct WatchReminderDetailView: View {
             }
         }
         .background(Color.black.ignoresSafeArea())
-        .navigationTitle("Details")
-        .navigationBarTitleDisplayMode(.inline)
+        .watchWhiteTitle("Details")
         .sheet(item: $activeSheet) { sheet in
             if let list, let row {
                 sheetContent(sheet, row: row, list: list)
@@ -132,11 +131,11 @@ struct WatchReminderDetailView: View {
                     .frame(width: 22)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
                     Text(value)
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(muted ? .secondary : .primary)
+                        .font(.caption)
+                        .foregroundStyle(Color(argb: 0xFFA1A1A6))
                         .lineLimit(2)
                         .truncationMode(.tail)
                 }
@@ -308,7 +307,7 @@ private struct WatchTextFieldSheet: View {
                 }
                 .padding(.horizontal, 8)
             }
-            .navigationTitle(title)
+            .watchWhiteTitle(title)
         }
     }
 }
@@ -363,7 +362,7 @@ private struct WatchDateTimeSheet: View {
                 }
                 .tint(tint)
             }
-            .navigationTitle("Date & Time")
+            .watchWhiteTitle("Date & Time")
         }
     }
 
@@ -403,7 +402,7 @@ private struct WatchListPickerSheet: View {
                     }
                 }
             }
-            .navigationTitle("List")
+            .watchWhiteTitle("List")
         }
     }
 }
@@ -442,7 +441,7 @@ private struct WatchSectionPickerSheet: View {
                     }
                 }
             }
-            .navigationTitle("Section")
+            .watchWhiteTitle("Section")
         }
     }
 }
@@ -506,7 +505,7 @@ private struct WatchTagsSheet: View {
                 }
                 .tint(tint)
             }
-            .navigationTitle("Tags")
+            .watchWhiteTitle("Tags")
         }
     }
 }
@@ -570,7 +569,7 @@ private struct WatchSubtasksSheet: View {
                     }
                 }
             }
-            .navigationTitle("Subtasks")
+            .watchWhiteTitle("Subtasks")
         }
     }
 }
@@ -600,7 +599,7 @@ private struct WatchPriorityPickerSheet: View {
                     }
                 }
             }
-            .navigationTitle("Priority")
+            .watchWhiteTitle("Priority")
         }
     }
 }
