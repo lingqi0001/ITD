@@ -236,7 +236,7 @@ struct WatchCountdownView: View {
     }
 }
 
-private struct WatchCountdownDisplay {
+struct WatchCountdownDisplay {
     let item: WatchCountdown
     let now: Date
     let isChinese: Bool
@@ -410,13 +410,20 @@ struct WatchCountdownPreviewView: View {
     @Environment(\.locale) private var locale
 
     @State private var now = Date()
+    /// The face this countdown was last left on; turning the crown pages through all 13.
+    @State private var face: WatchCountdownFaceStyle
+
+    init(countdownID: String) {
+        self.countdownID = countdownID
+        _face = State(initialValue: WatchCountdownFaceStore.get(countdownID))
+    }
 
     private var isChinese: Bool { locale.identifier.lowercased().hasPrefix("zh") }
 
     var body: some View {
         Group {
             if let item = store.countdowns.first(where: { $0.id == countdownID }) {
-                previewContent(item)
+                WatchCountdownFacePager(item: item, now: now, isChinese: isChinese, selection: $face)
             } else {
                 Text(isChinese ? "倒数日不可用" : "Countdown unavailable")
                     .font(.headline)
@@ -427,132 +434,15 @@ struct WatchCountdownPreviewView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
+        .onChange(of: face) { _, style in
+            WatchCountdownFaceStore.set(countdownID, style)
+        }
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(30))
                 now = Date()
             }
         }
-    }
-
-    @ViewBuilder
-    private func previewContent(_ item: WatchCountdown) -> some View {
-        let display = WatchCountdownDisplay(item: item, now: now, isChinese: isChinese)
-
-        // The text decides the layout and is pinned to the bottom of the screen; the photo only fills behind it.
-        // (With the photo inside a ZStack, scaledToFill made the stack taller than the screen and the
-        // "bottom" text landed near the middle.)
-        VStack(spacing: 0) {
-            Spacer(minLength: 0)
-            VStack(spacing: 0) {
-                Text(item.title)
-                    .font(.system(size: 15, weight: .bold))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    if let lead = display.leadText(includeFuture: false) {
-                        Text(lead)
-                            .font(.system(size: 13, weight: .semibold))
-                            .opacity(0.9)
-                    }
-                    Text(display.valueText)
-                        .font(.system(size: display.isToday ? 36 : 48, weight: .heavy))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.65)
-                    if let unit = display.unitText {
-                        Text(unit)
-                            .font(.system(size: 14, weight: .semibold))
-                            .opacity(0.9)
-                    }
-                }
-
-                if !item.yearWeekdayLabel.isEmpty {
-                    Text(item.yearWeekdayLabel)
-                        .font(.system(size: 12, weight: .medium))
-                        .opacity(0.78)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .padding(.top, 2)
-                }
-            }
-            .foregroundStyle(display.foregroundColor)
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, 12)
-            // Sit lower, nearer the bottom edge of the screen, rather than above the bottom safe area.
-            .padding(.bottom, 16)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .ignoresSafeArea(edges: .bottom)
-        .background {
-            previewBackground(display)
-                .ignoresSafeArea()
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    @ViewBuilder
-    private func previewBackground(_ display: WatchCountdownDisplay) -> some View {
-        if let photo = display.photo {
-            photoBackdrop(Image(decorative: photo, scale: 1, orientation: .up))
-        } else if let name = display.coverImageName {
-            photoBackdrop(Image(name))
-        } else {
-            let colors = display.palette.colors
-            GeometryReader { geo in
-                let compact = geo.size.height < 220
-                let glowSize: CGFloat = compact ? 104 : 130
-                let iconSize: CGFloat = compact ? 58 : 76
-                let topOffset: CGFloat = compact ? 12 : 20
-
-                ZStack(alignment: .top) {
-                    LinearGradient(
-                        stops: [
-                            .init(color: colors[0], location: 0),
-                            .init(color: colors[1], location: 0.55),
-                            .init(color: colors[2], location: 1)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-
-                    ZStack {
-                        Circle()
-                            .fill(RadialGradient(colors: [Color.white.opacity(0.28), .clear],
-                                                 center: .center, startRadius: 0, endRadius: glowSize / 2))
-                            .frame(width: glowSize, height: glowSize)
-                        AppSymbol(display.item.icon)
-                            .frame(width: iconSize, height: iconSize)
-                            .foregroundStyle(.white)
-                            .shadow(color: .black.opacity(0.22), radius: 3, x: 0, y: 6)
-                    }
-                    .padding(.top, topOffset)
-                    .accessibilityHidden(true)
-                }
-            }
-        }
-    }
-
-    private func photoBackdrop(_ image: Image) -> some View {
-        Color.clear
-            .overlay {
-                image
-                    .resizable()
-                    .scaledToFill()
-            }
-            .overlay {
-                LinearGradient(
-                    stops: [
-                        .init(color: .black.opacity(0.15), location: 0),
-                        .init(color: .black.opacity(0.05), location: 0.40),
-                        .init(color: .black.opacity(0.60), location: 1)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            }
-            .clipped()
     }
 }
 
