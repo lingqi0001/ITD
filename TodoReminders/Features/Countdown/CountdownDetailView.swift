@@ -169,6 +169,8 @@ struct CountdownItemDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbarColorScheme(pageDark ? .dark : .light, for: .navigationBar)
+        // The Skin button comes and goes with the system's own toolbar item animation.
+        .animation(.smooth, value: selectedPage != 0)
         .toolbar {
             if selectedPage != 0 {
                 AppToolbarItemGroup(placement: .topBarTrailing) {

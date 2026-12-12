@@ -70,6 +70,7 @@ struct DesktopWidgetRow: Codable, Equatable, Identifiable {
     var isPinned: Bool? = nil
     var isRepeating: Bool? = nil
     var completionToken: String? = nil
+    var checked: Bool? = nil
     var isReadOnly: Bool? = nil
 
     // A second tap on a stale timeline must never advance the next occurrence.

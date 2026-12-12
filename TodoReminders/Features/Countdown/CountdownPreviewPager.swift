@@ -46,7 +46,7 @@ final class CountdownPreviewPager {
         }
     }
 
-    func settle(near goal: CGFloat, duration: CFTimeInterval = 0.18) {
+    func settle(near goal: CGFloat, duration: CFTimeInterval = 0.42) {
         let page = Int(min(max(goal, 0), CGFloat(lastPage)).rounded())
         stop()
         guard position != CGFloat(page) else {
@@ -59,7 +59,7 @@ final class CountdownPreviewPager {
 
     func travel(to page: Int) {
         let dots = abs(page - Int(position.rounded()))
-        settle(near: CGFloat(page), duration: dots == 0 ? 0.18 : 0.28 + 0.02 * Double(dots - 1))
+        settle(near: CGFloat(page), duration: dots == 0 ? 0.42 : 0.46 + 0.04 * Double(dots - 1))
     }
 
     private func startDisplayLink() {
@@ -189,7 +189,7 @@ struct CountdownPreviewTrack<Face: View>: View {
                         dragStart = nil
                         pager.drag(to: start - value.translation.width / width)
                         let momentum = (value.translation.width - value.predictedEndTranslation.width) / width
-                        pager.settle(near: pager.position + min(max(momentum, -0.65), 0.65))
+                        pager.settle(near: pager.position + min(max(momentum * 0.6, -0.5), 0.5))
                     }
             )
             .onChange(of: dragging) { _, active in

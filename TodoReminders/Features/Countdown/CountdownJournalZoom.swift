@@ -978,7 +978,6 @@ struct CountdownJournalZoomOverlay: View {
                         item: noteItem,
                         index: controller.slotIndex,
                         now: noteNow,
-                        bare: true,
                         coverSource: noteCoverSource
                     )
                     .frame(width: snapshotWidth, alignment: .leading)
@@ -1070,6 +1069,7 @@ struct CountdownJournalZoomOverlay: View {
                     .buttonStyle(.plain)
                     .toolbarGlassCircle()
                     .accessibilityLabel(Text("Editorial.skin"))
+                    .transition(.blurReplace.combined(with: .scale(scale: 0.6)))
                 }
 
                 // The share menu follows the app's light / dark appearance, not the photo-driven page glass.
@@ -1095,6 +1095,7 @@ struct CountdownJournalZoomOverlay: View {
                 .buttonStyle(.plain)
                 .toolbarGlassCapsule()
             }
+            .animation(.spring(response: 0.38, dampingFraction: 0.82), value: pager.selectedPage != 0)
             .offset(x: frame.outerRect.maxX - frame.hostSize.width)
         }
         .foregroundStyle(.primary)

@@ -45,9 +45,19 @@ enum CountdownJournalColors {
 }
 
 enum CountdownJournalMetrics {
+    static let noteShape = UnevenRoundedRectangle(
+        topLeadingRadius: 16, bottomLeadingRadius: 17,
+        bottomTrailingRadius: 15, topTrailingRadius: 18, style: .continuous
+    )
     static let printOverTop: CGFloat = 24
     static let printOverEnd: CGFloat = 14
     static let tapeOverTop: CGFloat = 10
+    static let printSize = CGSize(width: 92, height: 108)
+    static let printOffset = CGSize(width: 6, height: -14)
+    static let printAngle = Angle.degrees(6)
+    static let tapeSize = CGSize(width: 56, height: 16)
+    static let tapeY: CGFloat = -7
+    static let tapeAngle = Angle.degrees(-3)
 
     /// Each note sits a little differently: its own tilt and its own side margins, like notes stuck by hand.
     static let tilts: [Double] = [-0.8, 0.6, -0.4, 0.9, -0.6]
@@ -185,21 +195,13 @@ struct CountdownJournalNote: View {
     let index: Int
     let now: Date
     var spaceAbove: CGFloat = 0
-    var bare: Bool = false
+    var onPaperHeight: ((CGFloat) -> Void)? = nil
     var coverSource: CoverSource = .automatic
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.locale) private var locale
     @Environment(\.displayScale) private var displayScale
     @Environment(\.layoutDirection) private var layoutDirection
-
-    private static let noteShape = UnevenRoundedRectangle(
-        topLeadingRadius: 16,
-        bottomLeadingRadius: 17,
-        bottomTrailingRadius: 15,
-        topTrailingRadius: 18,
-        style: .continuous
-    )
 
     var body: some View {
         let dark = colorScheme == .dark
@@ -237,14 +239,15 @@ struct CountdownJournalNote: View {
             .padding(.bottom, 16)
             .padding(.trailing, cover != nil ? 104 : 18)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(CountdownJournalColors.note(isDark: dark), in: Self.noteShape)
+            .background(CountdownJournalColors.note(isDark: dark), in: CountdownJournalMetrics.noteShape)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onPaperHeight?($0) }
             .shadow(color: CountdownJournalColors.paperShadow(isDark: dark), radius: 8, x: 0, y: 3)
 
             if let cover {
                 // Small polaroid clipped over the top-trailing corner (drawn before tape).
                 VStack(spacing: 0) {
                     Color.clear
-                        .frame(height: 84)
+                        .frame(height: CountdownJournalMetrics.printSize.height - 24)
                         .overlay {
                             Image(uiImage: cover)
                                 .resizable()
@@ -255,23 +258,24 @@ struct CountdownJournalNote: View {
                 .padding(.top, 6)
                 .padding(.horizontal, 6)
                 .padding(.bottom, 18)
-                .frame(width: 92)
+                .frame(width: CountdownJournalMetrics.printSize.width)
                 .background(
                     RoundedRectangle(cornerRadius: 1, style: .continuous)
                         .fill(CountdownJournalColors.polaroidPaper(isDark: dark))
                         .shadow(color: Color.black.opacity(0.22), radius: 5, x: 0, y: 2)
                 )
-                .rotationEffect(.degrees(6))
-                .offset(x: layoutDirection == .rightToLeft ? -6 : 6, y: -14)
+                .rotationEffect(CountdownJournalMetrics.printAngle)
+                .offset(x: (layoutDirection == .rightToLeft ? -1 : 1) * CountdownJournalMetrics.printOffset.width,
+                        y: CountdownJournalMetrics.printOffset.height)
                 .frame(maxWidth: .infinity, alignment: .topTrailing)
             }
 
             if item.pinned {
                 RoundedRectangle(cornerRadius: 2, style: .continuous)
                     .fill(CountdownJournalColors.tape(isDark: dark))
-                    .frame(width: 56, height: 16)
-                    .rotationEffect(.degrees(-3))
-                    .offset(y: -7)
+                    .frame(width: CountdownJournalMetrics.tapeSize.width, height: CountdownJournalMetrics.tapeSize.height)
+                    .rotationEffect(CountdownJournalMetrics.tapeAngle)
+                    .offset(y: CountdownJournalMetrics.tapeY)
                     .frame(maxWidth: .infinity, alignment: .top)
             }
         }

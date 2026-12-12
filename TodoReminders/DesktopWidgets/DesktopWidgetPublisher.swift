@@ -3,6 +3,31 @@ import Combine
 import WidgetKit
 import UIKit
 
+private struct WidgetCheck: Codable {
+    let day: Date
+    let previousDue: Date?
+    let nextDue: Date?
+    let version: String
+    private static let key = "desktop.reminders.checks"
+
+    static func version(of reminder: Reminder) -> String {
+        DesktopWidgetRow.occurrence(created: reminder.createdAt, due: reminder.effectiveDueAt)
+            + (reminder.completed ? "/done/" + DesktopWidgetRow.occurrence(created: reminder.createdAt, due: reminder.completedAt) : "")
+    }
+
+    static func current(_ now: Date) -> [String: WidgetCheck] {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let checks = try? JSONDecoder().decode([String: WidgetCheck].self, from: data) else { return [:] }
+        return checks.filter {
+            Calendar.current.isDate($0.value.day, inSameDayAs: now) && ($0.value.nextDue ?? .distantFuture) > now
+        }
+    }
+
+    static func save(_ checks: [String: WidgetCheck]) {
+        if let data = try? JSONEncoder().encode(checks) { UserDefaults.standard.set(data, forKey: key) }
+    }
+}
+
 @MainActor
 final class DesktopWidgetPublisher: ObservableObject {
     private let reminders: ReminderStore
@@ -65,14 +90,30 @@ final class DesktopWidgetPublisher: ObservableObject {
     }
 
     func completeReminder(id: String, token: String) async {
-        if let ref = reminders.reminder(id: id), !ref.reminder.completed, !ref.reminder.externalRemoved,
-           reminders.list(id: ref.listId)?.isAppleReadOnly == false,
-           DesktopWidgetRow.occurrence(created: ref.reminder.createdAt, due: ref.reminder.effectiveDueAt) == token {
-            reminders.toggleCompleted(id)
-            // Let the optimistic check finish before a fast export replaces the row.
-            if !UIAccessibility.isReduceMotionEnabled {
-                try? await Task.sleep(for: .milliseconds(300))
+        let now = Date()
+        var checks = WidgetCheck.current(now)
+        if let ref = reminders.reminder(id: id), !ref.reminder.externalRemoved,
+           reminders.list(id: ref.listId)?.isAppleReadOnly == false {
+            let version = WidgetCheck.version(of: ref.reminder)
+            if token == "undo/" + version, checks[id]?.version == version {
+                if ref.reminder.completed {
+                    reminders.toggleCompleted(id)
+                } else if let due = checks[id]?.previousDue {
+                    // Repeating items advance in place. Restore only the old date.
+                    var restored = ref.reminder
+                    restored.dueAt = due
+                    reminders.updateReminder(restored, in: ref.listId)
+                }
+                checks[id] = nil
+            } else if token == version, !ref.reminder.completed, checks[id]?.version != version {
+                reminders.toggleCompleted(id)
+                if let next = reminders.reminder(id: id)?.reminder {
+                    checks[id] = WidgetCheck(day: now, previousDue: ref.reminder.dueAt,
+                                             nextDue: next.completed ? nil : next.effectiveDueAt,
+                                             version: WidgetCheck.version(of: next))
+                }
             }
+            WidgetCheck.save(checks)
         }
         // WidgetKit requests its next timeline when perform returns. Also repair
         // stale cards when the reminder has already moved or been deleted.
@@ -179,14 +220,42 @@ private func makeDesktopReminderCards(store: ReminderStore, dates: [Date], now: 
     let nextMidnight = midnights.first ?? calendar.startOfDay(for: now).addingTimeInterval(86_400)
     let lists = store.reminderLists
     let colors = Dictionary(lists.map { ($0.id, $0.colorArgb) }, uniquingKeysWith: { first, _ in first })
-    let rowLimit = 12
+    let rowLimit = 24
+    let savedChecks = WidgetCheck.current(now)
+    var checks = [String: WidgetCheck]()
+    if !savedChecks.isEmpty {
+        for list in lists {
+            for item in list.reminders where !item.externalRemoved {
+                if let saved = savedChecks[item.id], saved.version == WidgetCheck.version(of: item) {
+                    checks[item.id] = saved
+                }
+            }
+        }
+    }
+    let changes = Set(checks.values.compactMap(\.nextDue).filter { $0 < nextMidnight })
+    func displayed(_ list: ReminderList, at date: Date) -> ReminderList {
+        guard date < nextMidnight, !checks.isEmpty else { return list }
+        var copy = list
+        copy.reminders = list.reminders.map { item in
+            guard let check = checks[item.id], date < (check.nextDue ?? .distantFuture) else { return item }
+            var original = item
+            original.completed = false
+            original.dueAt = check.previousDue
+            return original
+        }
+        return copy
+    }
     let readOnlyLists = Set(lists.filter { $0.isAppleReadOnly }.map(\.id))
 
-    func row(_ reminder: Reminder, list: String) -> DesktopWidgetRow {
-        DesktopWidgetRow(id: reminder.id, title: reminder.title, argb: colors[list] ?? ListPalette.defaultArgb,
+    func row(_ reminder: Reminder, list: String, date: Date) -> DesktopWidgetRow {
+        let check = date < nextMidnight ? checks[reminder.id].flatMap { saved -> WidgetCheck? in
+            guard date < (saved.nextDue ?? .distantFuture) else { return nil }
+            return saved
+        } : nil
+        let token = check.map { "undo/" + $0.version } ?? WidgetCheck.version(of: reminder)
+        return DesktopWidgetRow(id: reminder.id, title: reminder.title, argb: colors[list] ?? ListPalette.defaultArgb,
                          start: reminder.effectiveDueAt, allDay: !reminder.timeEnabled,
-                         completionToken: readOnlyLists.contains(list) ? nil :
-                            DesktopWidgetRow.occurrence(created: reminder.createdAt, due: reminder.effectiveDueAt),
+                         completionToken: readOnlyLists.contains(list) ? nil : token, checked: check != nil,
                          isReadOnly: readOnlyLists.contains(list))
     }
 
@@ -194,10 +263,10 @@ private func makeDesktopReminderCards(store: ReminderStore, dates: [Date], now: 
               rows: (Date) -> [DesktopWidgetRow]) -> DesktopWidgetCard {
         let first = rows(now)
         let dueToday = first.prefix(rowLimit).compactMap { $0.allDay ? nil : $0.start }.filter { $0 > now && $0 < nextMidnight }
-        let states = Array(Set([now] + dueToday + midnights)).sorted().map { date -> DesktopWidgetState in
+        let states = Set([now] + dueToday + midnights).union(changes).sorted().map { date -> DesktopWidgetState in
             let all = date == now ? first : rows(date)
             return DesktopWidgetState(date: date, status: all.isEmpty ? "empty" : "reminders.ready", title: title,
-                                      value: String(all.count), rows: Array(all.prefix(rowLimit)), accent: accent)
+                                      value: String(all.filter { $0.checked != true }.count), rows: Array(all.prefix(rowLimit)), accent: accent)
         }
         return DesktopWidgetCard(id: DesktopWidgetKind.reminders.cardID(id), kind: .reminders, title: title,
                                  symbol: symbol, background: DesktopWidgetKind.reminders.defaultBackground, states: states)
@@ -209,18 +278,20 @@ private func makeDesktopReminderCards(store: ReminderStore, dates: [Date], now: 
     let smartCards = smart.map { kind, accent in
         card(id: "smart." + kind.rawValue, title: kind.title, symbol: kind.systemImage, accent: accent) { date in
             lists.flatMap { list in
-                list.reminders.filter { kind.matches($0, now: date) }.map { (list.id, $0) }
+                displayed(list, at: date).reminders.filter { kind.matches($0, now: date) }.map { (list.id, $0) }
             }
             .sorted { a, b in
                 let da = a.1.effectiveDueAt ?? .distantFuture, db = b.1.effectiveDueAt ?? .distantFuture
                 return da != db ? da < db : a.1.createdAt < b.1.createdAt
             }
-            .map { row($0.1, list: $0.0) }
+            .map { row($0.1, list: $0.0, date: date) }
         }
     }
     let listCards = lists.map { list in
-        let open = list.sortedReminders.filter { !$0.completed && !$0.externalRemoved }.map { row($0, list: list.id) }
-        return card(id: list.id, title: list.name, symbol: list.icon, accent: list.colorArgb) { _ in open }
+        return card(id: list.id, title: list.name, symbol: list.icon, accent: list.colorArgb) { date in
+            displayed(list, at: date).sortedReminders
+                .filter { !$0.completed && !$0.externalRemoved }.map { row($0, list: list.id, date: date) }
+        }
     }
     return smartCards + listCards
 }

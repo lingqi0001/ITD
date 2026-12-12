@@ -628,7 +628,7 @@ final class ReminderStore: ObservableObject {
                 r.completedAt = nil
             } else if list(id: parent.listId)?.isExternal != true,
                       let rule = r.repeatRule, rule.isActive, r.dateEnabled, let due = r.dueAt,
-                      let next = RepeatEngine.nextOccurrence(for: r, from: due) {
+                      let next = RepeatEngine.nextOccurrence(for: r, from: due, now: max(Date(), due)) {
                 // Apple-mirrored reminders are completed as-is: Apple Reminders moves a repeating
                 // reminder to its next date itself, so advancing it here too would skip a date.
                 r.dueAt = next

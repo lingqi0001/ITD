@@ -33,7 +33,7 @@ private struct ReminderCheckStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         let done = configuration.isOn
         ZStack {
-            Circle().strokeBorder(tint, lineWidth: 1.6)
+            Circle().strokeBorder(done ? tint : Color.gray.opacity(0.65), lineWidth: 1.7)
             Circle().fill(tint).scaleEffect(done ? 1 : 0.5).opacity(done ? 1 : 0)
             Image(systemName: "checkmark")
                 .font(.system(size: diameter * 0.58, weight: .bold))
@@ -42,7 +42,7 @@ private struct ReminderCheckStyle: ToggleStyle {
         }
         .compositingGroup()
         .frame(width: diameter, height: diameter)
-        .widgetAccentable()
+        .widgetAccentable(done)
         .animation(reduceMotion ? nil : .spring(duration: 0.28, bounce: 0.22), value: done)
         .frame(width: diameter + 10, height: diameter + 10)
         .contentShape(Rectangle())
@@ -55,15 +55,13 @@ struct RemindersDesktopContent: View {
     @Environment(\.desktopWidgetInk) private var ink
     @ScaledMetric(relativeTo: .subheadline) private var textScale: CGFloat = 1
 
-    private var scale: CGFloat { min(max(textScale, 1), 1.4) }
+    private var scale: CGFloat { min(max(textScale, 1), 1.25) }
     private var isSmall: Bool { family == .systemSmall }
-    private var titleSize: CGFloat { (isSmall ? 14 : 15) * scale }
-    private var rowSize: CGFloat { (family == .systemLarge ? 14 : 13) * scale }
+    private var titleSize: CGFloat { (isSmall ? 16 : 17) * scale }
+    private var rowSize: CGFloat { (family == .systemLarge ? 17 : 16) * scale }
     private var labelSize: CGFloat { 11.5 * scale }
-    private var rowHeight: CGFloat { (family == .systemLarge ? 32 : 28) * scale }
     private var headerHeight: CGFloat { 20 * scale }
     private var headerGap: CGFloat { family == .systemLarge ? 10 : 6 }
-    private var footerHeight: CGFloat { 14 * scale }
 
     private var accent: Color {
         guard let value = entry.state?.accent else { return ink.primary }
@@ -73,8 +71,12 @@ struct RemindersDesktopContent: View {
     var body: some View {
         GeometryReader { geometry in
             let rows = entry.state?.rows ?? []
-            let total = max(Int(entry.state?.value ?? "") ?? rows.count, rows.count)
-            let shown = Array(rows.prefix(visibleCount(height: geometry.size.height, available: rows.count, total: total)))
+            let total = Int(entry.state?.value ?? "") ?? rows.count
+            let columns = isSmall ? 1 : 2
+            let space = max(geometry.size.height - headerHeight - headerGap, 0)
+            let lines = min(12, max(3, Int(space / (32 * scale))))
+            let height = space / CGFloat(lines)
+            let width = (geometry.size.width - (isSmall ? 0 : 12)) / CGFloat(columns)
             VStack(alignment: .leading, spacing: 0) {
                 header(total: total)
                     .frame(height: headerHeight)
@@ -88,18 +90,20 @@ struct RemindersDesktopContent: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    ForEach(shown) { row in
-                        rowView(row).frame(height: rowHeight)
-                            .id(row.id + (row.completionToken ?? ""))
-                            .transition(.opacity)
-                    }
-                    Spacer(minLength: 0)
-                    if total > shown.count {
-                        Text("\(total - shown.count) more")
-                            .font(.system(size: labelSize))
-                            .foregroundStyle(ink.dim)
-                            .lineLimit(1)
-                            .frame(height: footerHeight, alignment: .bottomLeading)
+                    ForEach(0..<lines, id: \.self) { line in
+                        HStack(spacing: 12) {
+                            ForEach(0..<columns, id: \.self) { column in
+                                let index = line * columns + column
+                                if index < rows.count {
+                                    let row = rows[index]
+                                    rowView(row, width: width, height: height)
+                                        .frame(width: width, height: height)
+                                        .id(row.id)
+                                } else {
+                                    Color.clear.frame(width: width, height: height)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -116,7 +120,7 @@ struct RemindersDesktopContent: View {
                 .minimumScaleFactor(0.75)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .widgetAccentable()
-            if total > 0 {
+            if total > 0 || entry.state?.rows.isEmpty == false {
                 Text(String(total))
                     .contentTransition(.numericText())
                     .font(.system(size: titleSize, weight: .medium))
@@ -127,13 +131,14 @@ struct RemindersDesktopContent: View {
         }
     }
 
-    private func rowView(_ row: DesktopWidgetRow) -> some View {
-        let label = isSmall ? nil : dueLabel(row)
-        let diameter = 17 * scale
+    private func rowView(_ row: DesktopWidgetRow, width: CGFloat, height: CGFloat) -> some View {
+        let checked = row.checked == true
+        let label = isSmall || checked || width < 152 ? nil : dueLabel(row)
+        let diameter = min(20 * scale, max(14, height - 9))
         let tint = Color(desktopARGB: row.argb)
         return HStack(spacing: 4) {
             if let token = row.completionToken, row.isReadOnly != true {
-                Toggle(isOn: false, intent: CompleteDesktopReminderIntent(id: row.id, token: token)) {
+                Toggle(isOn: checked, intent: CompleteDesktopReminderIntent(id: row.id, token: token)) {
                     Text(row.title)
                 }
                 .toggleStyle(ReminderCheckStyle(tint: tint, diameter: diameter))
@@ -142,12 +147,14 @@ struct RemindersDesktopContent: View {
                 Image(systemName: "lock").font(.system(size: rowSize))
                     .foregroundStyle(ink.dim).frame(width: diameter + 10)
             } else {
-                Circle().strokeBorder(tint, lineWidth: 1.6)
+                Circle().strokeBorder(Color.gray.opacity(0.65), lineWidth: 1.7)
                     .frame(width: diameter, height: diameter).frame(width: diameter + 10)
-                    .widgetAccentable().accessibilityHidden(true)
+                    .accessibilityHidden(true)
             }
             Text(row.title)
-                .font(.system(size: rowSize))
+                .font(.system(size: min(rowSize, height * 0.72), weight: .medium))
+                .foregroundStyle(checked ? ink.dim : ink.primary)
+                .strikethrough(checked)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -157,7 +164,7 @@ struct RemindersDesktopContent: View {
                     .monospacedDigit()
                     .foregroundStyle(label.overdue ? RemindersDesktopStyle.overdue : ink.dim)
                     .lineLimit(1)
-                    .fixedSize()
+                    .frame(maxWidth: 53, alignment: .trailing)
             }
         }
         .padding(.leading, -5)
@@ -182,14 +189,6 @@ struct RemindersDesktopContent: View {
         return (due.formatted(style), overdue)
     }
 
-    private func visibleCount(height: CGFloat, available: Int, total: Int) -> Int {
-        guard available > 0 else { return 0 }
-        let space = max(height - headerHeight - headerGap, 0)
-        let fits = max(Int(space / rowHeight), 1)
-        if min(available, fits) >= total { return min(available, fits) }
-        // Something stays hidden: keep room for the "N more" line.
-        return min(available, max(Int((space - footerHeight) / rowHeight), 1))
-    }
 }
 
 enum RemindersDesktopStyle {

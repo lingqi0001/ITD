@@ -365,7 +365,7 @@ struct CountdownRootView: View {
                         },
                         menu: { item in
                             if let entry = posterSet.entries.first(where: { $0.item.id == item.id }) {
-                                posterMenu(entry)
+                                posterMenu(entry).countdownMenuIcons()
                             }
                         }
                     )
@@ -504,8 +504,10 @@ struct CountdownRootView: View {
                 switch entry {
                 case .own(let ownItem):
                     ownMenu(ownItem, hidden: hidden, poster: inPosters ? .remove : .add)
+                        .countdownMenuIcons()
                 case .imported(let imp):
                     importedMenu(imp, hidden: hidden, poster: inPosters ? .remove : .add)
+                        .countdownMenuIcons()
                 }
             }
         )
@@ -1003,7 +1005,7 @@ struct CountdownRootView: View {
                     CountdownRowBackground(item: item, ended: ended)
                 }
             },
-            menu: { ownMenu(item, hidden: hidden) }
+            menu: { ownMenu(item, hidden: hidden).countdownMenuIcons() }
         )
     }
 
@@ -1098,7 +1100,7 @@ struct CountdownRootView: View {
                     CountdownPalette.rowBackground
                 }
             },
-            menu: { importedMenu(imp, hidden: hidden) }
+            menu: { importedMenu(imp, hidden: hidden).countdownMenuIcons() }
         )
     }
 
@@ -1199,24 +1201,13 @@ struct CountdownRootView: View {
                     .tint(.primary)
                 } else {
                     AppMenu {
-                        Button {
-                            setListStyle(.list)
-                        } label: {
-                            if listStyle == .list {
-                                Label("List", systemImage: "checkmark")
-                            } else {
-                                Text("List")
-                            }
+                        // Native selection: the system keeps one checkmark column, so both titles line up.
+                        Picker("List Style", selection: Binding(get: { listStyle }, set: { setListStyle($0) })) {
+                            Text("List").tag(CountdownListStyle.list)
+                            Text("Journal").tag(CountdownListStyle.journal)
                         }
-                        Button {
-                            setListStyle(.journal)
-                        } label: {
-                            if listStyle == .journal {
-                                Label("Journal", systemImage: "checkmark")
-                            } else {
-                                Text("Journal")
-                            }
-                        }
+                        .pickerStyle(.inline)
+                        .labelsHidden()
                     } label: {
                         Label("List Style", systemImage: "paintpalette")
                     }
@@ -1649,6 +1640,37 @@ private struct CountdownInteractiveRow<Background: View, MenuContent: View>: Vie
     }
 }
 
+// The photo can be taller than the paper. Exclude the empty space around both from the lift.
+private struct JournalNotePreviewShape: Shape {
+    typealias Metrics = CountdownJournalMetrics
+    let paperHeight: CGFloat
+    let overTop: CGFloat
+    let overEnd: CGFloat
+    let pinned: Bool
+    let rtl: Bool
+
+    func path(in rect: CGRect) -> Path {
+        let paper = CGRect(x: rect.minX + (rtl ? overEnd : 0), y: rect.minY + overTop,
+                           width: rect.width - overEnd,
+                           height: paperHeight > 0 ? paperHeight : rect.height - overTop)
+        var outline = Metrics.noteShape.path(in: paper)
+        if overEnd > 0 {
+            let size = Metrics.printSize
+            let offset = Metrics.printOffset
+            let photo = CGRect(x: rtl ? paper.minX - offset.width : paper.maxX - size.width + offset.width,
+                               y: paper.minY + offset.height, width: size.width, height: size.height)
+            outline = outline.union(RoundedRectangle(cornerRadius: 1).rotation(Metrics.printAngle).path(in: photo))
+        }
+        if pinned {
+            let size = Metrics.tapeSize
+            let tape = CGRect(x: paper.midX - size.width / 2, y: paper.minY + Metrics.tapeY,
+                              width: size.width, height: size.height)
+            outline = outline.union(RoundedRectangle(cornerRadius: 2).rotation(Metrics.tapeAngle).path(in: tape))
+        }
+        return outline
+    }
+}
+
 private struct JournalNoteRowView<MenuContent: View>: View {
     let item: CountdownItem
     let index: Int
@@ -1660,7 +1682,8 @@ private struct JournalNoteRowView<MenuContent: View>: View {
     let onOpen: () -> Void
     @ViewBuilder let menu: () -> MenuContent
 
-    @State private var noteWidth: CGFloat = 0
+    @Environment(\.layoutDirection) private var layoutDirection
+    @State private var paperHeight: CGFloat = 0
 
     var body: some View {
         let slot = ((index % CountdownJournalMetrics.tilts.count) + CountdownJournalMetrics.tilts.count) % CountdownJournalMetrics.tilts.count
@@ -1672,22 +1695,20 @@ private struct JournalNoteRowView<MenuContent: View>: View {
         let overEnd = hasCover ? CountdownJournalMetrics.printOverEnd : 0
         let tilt = CountdownJournalMetrics.tilt(for: slot)
 
-        CountdownJournalNote(item: item, index: index, now: now, spaceAbove: spaceAbove)
+        CountdownJournalNote(item: item, index: index, now: now, spaceAbove: spaceAbove,
+                             onPaperHeight: { paperHeight = $0 })
             .opacity(hidden ? 0.5 : 1)
             .background {
                 GeometryReader { geo in
                     let frame = geo.frame(in: .named("countdownJournalHost"))
                     Color.clear
                         .onAppear {
-                            noteWidth = geo.size.width
                             zoom.recordSourceFrame(id: item.id, frame: frame, layoutSize: geo.size)
                         }
                         .onChange(of: frame) { _, newFrame in
-                            noteWidth = geo.size.width
                             zoom.recordSourceFrame(id: item.id, frame: newFrame, layoutSize: geo.size)
                         }
                         .onChange(of: geo.size) { _, newSize in
-                            noteWidth = newSize.width
                             zoom.recordSourceFrame(id: item.id, frame: frame, layoutSize: newSize)
                         }
                 }
@@ -1696,19 +1717,25 @@ private struct JournalNoteRowView<MenuContent: View>: View {
             .contentShape(Rectangle())
             .onTapGesture(perform: onOpen)
             .accessibilityFocused(focusedJournalNoteId, equals: item.id)
-            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .contextMenu {
-                menu()
-            } preview: {
-                CountdownJournalNote(item: item, index: index, now: now, bare: true)
-                    .frame(width: noteWidth > 0 ? noteWidth : 320, alignment: .leading)
-            }
+            .contentShape(.contextMenuPreview, JournalNotePreviewShape(
+                paperHeight: paperHeight, overTop: overTop, overEnd: overEnd,
+                pinned: item.pinned, rtl: layoutDirection == .rightToLeft
+            ))
+            .contextMenu { menu() }
             .rotationEffect(.degrees(tilt))
             .opacity(zoom.hiddenSourceId == item.id ? 0 : 1)
             .padding(.top, max(0, 10 + spaceAbove - overTop))
             .padding(.bottom, 10)
             .padding(.leading, CountdownJournalMetrics.startInsets[slot])
             .padding(.trailing, max(0, CountdownJournalMetrics.endInsets[slot] - overEnd))
+    }
+}
+
+private extension View {
+    func countdownMenuIcons() -> some View {
+        symbolRenderingMode(.monochrome)
+            .foregroundStyle(.primary)
+            .tint(.primary)
     }
 }
 
