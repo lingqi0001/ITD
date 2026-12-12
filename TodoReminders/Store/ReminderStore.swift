@@ -149,6 +149,8 @@ final class ReminderStore: ObservableObject {
         return reminderLists.flatMap { l in
             l.reminders.filter {
                 $0.title.localizedCaseInsensitiveContains(q) || $0.notes.localizedCaseInsensitiveContains(q)
+                    || $0.url.localizedCaseInsensitiveContains(q)
+                    || $0.webLinks.contains { $0.url.localizedCaseInsensitiveContains(q) || $0.title.localizedCaseInsensitiveContains(q) }
                     || $0.tags.contains { $0.localizedCaseInsensitiveContains(q) }
             }.map { ReminderRef(listId: l.id, reminder: $0) }
         }

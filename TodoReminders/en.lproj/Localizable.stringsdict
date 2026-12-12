@@ -35,6 +35,22 @@
 			<string>%1$lld rounds</string>
 		</dict>
 	</dict>
+	<key>%lld saved</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%1$lld saved</string>
+			<key>other</key>
+			<string>%1$lld saved</string>
+		</dict>
+	</dict>
 	<key>%lld stages</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -49,6 +65,110 @@
 			<string>%1$lld stage</string>
 			<key>other</key>
 			<string>%1$lld stages</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.daysAgo %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%1$lld day ago</string>
+			<key>other</key>
+			<string>%1$lld days ago</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.daysLeft %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%1$lld day to go</string>
+			<key>other</key>
+			<string>%1$lld days to go</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.postcardFuture %@ %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%2$lld more day,
+and it’s %1$@.</string>
+			<key>other</key>
+			<string>%2$lld more days,
+and it’s %1$@.</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.progressStory %@ %@ %lld %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%3$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>From %1$@ to %2$@:
+%4$lld of %3$lld day behind you.</string>
+			<key>other</key>
+			<string>From %1$@ to %2$@:
+%4$lld of %3$lld days behind you.</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.sentenceFuture %@ %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%2$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%1$@
+is %2$lld day away.</string>
+			<key>other</key>
+			<string>%1$@
+is %2$lld days away.</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.sentencePast %@ %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%2$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%1$@
+was %2$lld day ago.</string>
+			<key>other</key>
+			<string>%1$@
+was %2$lld days ago.</string>
 		</dict>
 	</dict>
 </dict>

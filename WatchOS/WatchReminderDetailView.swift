@@ -124,26 +124,28 @@ struct WatchReminderDetailView: View {
                             action: @escaping () -> Void) -> some View {
         let shape = RoundedRectangle(cornerRadius: WatchCardLayout.cornerRadius, style: .continuous)
         return Button(action: action) {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Image(systemName: icon)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(tint)
-                    .frame(width: 22)
-                VStack(alignment: .leading, spacing: 2) {
+                    .frame(width: 20)
+                VStack(alignment: .leading, spacing: 1) {
                     Text(title)
-                        .font(.subheadline.weight(.semibold))
+                        .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.white)
                     Text(value)
-                        .font(.caption)
+                        .font(.system(size: 11))
                         .foregroundStyle(Color(argb: 0xFFA1A1A6))
-                        .lineLimit(2)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                         .truncationMode(.tail)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.right")
-                    .font(.caption2.weight(.semibold))
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.tertiary)
             }
+            .padding(.horizontal, 2)
             .watchCardSize(layout)
             .background(WatchCardLayout.surface, in: shape)
             .contentShape(shape)
@@ -161,18 +163,19 @@ struct WatchReminderDetailView: View {
             updated.flagged = !isFlagged
             save(updated, in: list.id)
         } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Image(systemName: isFlagged ? "star.fill" : "star")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(isFlagged ? Color(argb: 0xFFF8CA97) : tint)
-                    .frame(width: 22)
+                    .frame(width: 20)
                 Text("Flagged")
-                    .font(.subheadline.weight(.medium))
+                    .font(.system(size: 13, weight: .semibold))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: isFlagged ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 18))
+                    .font(.system(size: 16))
                     .foregroundStyle(isFlagged ? tint : .secondary)
             }
+            .padding(.horizontal, 2)
             .watchCardSize(layout)
             .background(WatchCardLayout.surface, in: shape)
             .contentShape(shape)

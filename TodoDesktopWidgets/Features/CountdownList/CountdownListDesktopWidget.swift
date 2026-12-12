@@ -57,9 +57,14 @@ struct CountdownListDesktopContent: View {
                     VStack(spacing: 0) {
                         // The snapshot already applies visibility and pinned ordering.
                         ForEach(shown) { row in
-                            CountdownListDesktopRow(row: row, metrics: metrics,
+                            let label = CountdownListDesktopRow(row: row, metrics: metrics,
                                                     showsIcon: entry.showsItemIcons,
-                                                    showsSeparator: row.id != shown.last?.id)
+                                                                showsSeparator: row.id != shown.last?.id)
+                            if let url = DesktopWidgetRoute(kind: .countdown, cardID: row.id).url {
+                                Link(destination: url) { label }.buttonStyle(.plain)
+                            } else {
+                                label
+                            }
                         }
                     }
                     Spacer(minLength: 0)

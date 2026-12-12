@@ -21,6 +21,10 @@ struct ChronoWatchApp: App {
                     if let cachedTimer = lists.snapshot?.timerState {
                         timers.applyRemoteState(cachedTimer)
                     }
+                    // A change made here that never reached the iPhone is newer than the cached snapshot.
+                    if let pending = lists.pendingTimerState {
+                        timers.applyRemoteState(pending)
+                    }
                 }
         }
     }

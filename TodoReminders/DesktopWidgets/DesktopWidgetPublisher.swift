@@ -85,6 +85,7 @@ final class DesktopWidgetPublisher: ObservableObject {
         var others = [makeDesktopAgendaCard(data: data, dates: dates)]
         others.append(CourseHomeWidget.desktopCard(data: data, dates: dates))
         others.append(makeDesktopQuadrantCard(reminders: reminders, calendar: calendar, now: now))
+        others += makeDesktopReminderCards(store: reminders, dates: dates, now: now)
         others += makeDesktopTimerCards(timer: timer, now: now, until: until)
         // The memo is a per-export cache that is not thread-safe: the queue gets its own.
         var queueData = data
@@ -146,6 +147,58 @@ private func makeDesktopQuadrantCard(reminders: ReminderStore, calendar: Calenda
                                    title: String(localized: "Matrix"), rows: rows)
     return DesktopWidgetCard(id: DesktopWidgetKind.quadrant.singletonID, kind: .quadrant, title: String(localized: "Matrix"),
                              symbol: "square.grid.2x2", background: DesktopWidgetKind.quadrant.defaultBackground, states: [state])
+}
+
+/// One card per built-in smart list (same match rules and due-date order as the in-app pages), then one per
+/// list in the user's own order. Rows are re-projected at each midnight (Today gains items, labels move from
+/// "Tomorrow" to a time) and at today's due times, where a label turns overdue.
+@MainActor
+private func makeDesktopReminderCards(store: ReminderStore, dates: [Date], now: Date) -> [DesktopWidgetCard] {
+    let calendar = Calendar.current
+    let midnights = dates.filter { $0 > now && calendar.startOfDay(for: $0) == $0 }
+    let nextMidnight = midnights.first ?? calendar.startOfDay(for: now).addingTimeInterval(86_400)
+    let lists = store.reminderLists
+    let colors = Dictionary(lists.map { ($0.id, $0.colorArgb) }, uniquingKeysWith: { first, _ in first })
+    let rowLimit = 12
+
+    func row(_ reminder: Reminder, list: String) -> DesktopWidgetRow {
+        DesktopWidgetRow(id: reminder.id, title: reminder.title, argb: colors[list] ?? ListPalette.defaultArgb,
+                         start: reminder.effectiveDueAt, allDay: !reminder.timeEnabled)
+    }
+
+    func card(id: String, title: String, symbol: String, accent: UInt32,
+              rows: (Date) -> [DesktopWidgetRow]) -> DesktopWidgetCard {
+        let first = rows(now)
+        let dueToday = first.prefix(rowLimit).compactMap { $0.allDay ? nil : $0.start }.filter { $0 > now && $0 < nextMidnight }
+        let states = Array(Set([now] + dueToday + midnights)).sorted().map { date -> DesktopWidgetState in
+            let all = date == now ? first : rows(date)
+            return DesktopWidgetState(date: date, status: all.isEmpty ? "empty" : "reminders.ready", title: title,
+                                      value: String(all.count), rows: Array(all.prefix(rowLimit)), accent: accent)
+        }
+        return DesktopWidgetCard(id: DesktopWidgetKind.reminders.cardID(id), kind: .reminders, title: title,
+                                 symbol: symbol, background: DesktopWidgetKind.reminders.defaultBackground, states: states)
+    }
+
+    // The smart-list tints (SmartListKind.tint), as ARGB.
+    let smart: [(SmartListKind, UInt32)] = [(.today, 0xFF0A84FF), (.scheduled, 0xFFFF3B30), (.all, 0xFF5B626A),
+                                             (.flagged, 0xFFFF9500), (.urgent, 0xFFFF2D55)]
+    let smartCards = smart.map { kind, accent in
+        card(id: "smart." + kind.rawValue, title: kind.title, symbol: kind.systemImage, accent: accent) { date in
+            lists.flatMap { list in
+                list.reminders.filter { kind.matches($0, now: date) }.map { (list.id, $0) }
+            }
+            .sorted { a, b in
+                let da = a.1.effectiveDueAt ?? .distantFuture, db = b.1.effectiveDueAt ?? .distantFuture
+                return da != db ? da < db : a.1.createdAt < b.1.createdAt
+            }
+            .map { row($0.1, list: $0.0) }
+        }
+    }
+    let listCards = lists.map { list in
+        let open = list.sortedReminders.filter { !$0.completed && !$0.externalRemoved }.map { row($0, list: list.id) }
+        return card(id: list.id, title: list.name, symbol: list.icon, accent: list.colorArgb) { _ in open }
+    }
+    return smartCards + listCards
 }
 
 @MainActor

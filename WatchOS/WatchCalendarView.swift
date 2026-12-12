@@ -384,21 +384,22 @@ private struct WatchCalendarEventDetailView: View {
 
     private func detailCard(icon: String, title: String, value: String, layout: WatchCardLayout) -> some View {
         let shape = RoundedRectangle(cornerRadius: WatchCardLayout.cornerRadius, style: .continuous)
-        return HStack(spacing: 10) {
+        return HStack(spacing: 8) {
             Image(systemName: icon)
-                .font(.system(size: 16, weight: .semibold))
+                .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(tint)
-                .frame(width: 22)
-            VStack(alignment: .leading, spacing: 2) {
+                .frame(width: 20)
+            VStack(alignment: .leading, spacing: 1) {
                 Text(title)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.white)
                 Text(value)
-                    .font(.caption)
+                    .font(.system(size: 11))
                     .foregroundStyle(Color(argb: 0xFFA1A1A6))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .padding(.horizontal, 2)
         .watchCardSize(layout)
         .background(WatchCardLayout.surface, in: shape)
         .contentShape(shape)

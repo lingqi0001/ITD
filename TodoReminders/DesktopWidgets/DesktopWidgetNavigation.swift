@@ -8,6 +8,7 @@ struct DesktopWidgetNavigationModifier: ViewModifier {
     let visibleTabs: [AppTab]
     @EnvironmentObject private var timer: TimerStore
     @EnvironmentObject private var countdowns: CountdownStore
+    @EnvironmentObject private var reminders: ReminderStore
     @State private var destination: DesktopWidgetRoute?
     @State private var preview: TimerPreset?
     @State private var editing: TimerPresetRequest?
@@ -41,6 +42,13 @@ struct DesktopWidgetNavigationModifier: ViewModifier {
                     case .countdownList: CountdownRootView()
                     case .timerShortcut: TimerRootView()
                     case .quadrant: QuadrantRootView()
+                    case .reminders:
+                        if let id = route.selection {
+                            NavigationStack {
+                                if let kind = Self.smartKind(id) { SmartListDetailView(kind: kind) }
+                                else { ListDetailView(listId: id) }
+                            }
+                        }
                     }
                 }
                 .appStores()
@@ -95,7 +103,20 @@ struct DesktopWidgetNavigationModifier: ViewModifier {
         case .agenda: select(.calendar, fallback: route)
         case .course: select(.courses, fallback: route)
         case .quadrant: select(.quadrant, fallback: route)
+        case .reminders:
+            // A deleted list falls back to the Reminders home instead of an empty page.
+            guard let id = route.selection, Self.smartKind(id) != nil || reminders.list(id: id) != nil else {
+                if visibleTabs.contains(.reminders) { chrome.select(.reminders) }
+                return
+            }
+            destination = route
         }
+    }
+
+    /// Reminders widget selections: "smart.<SmartListKind>" or a list id.
+    private static func smartKind(_ selection: String) -> SmartListKind? {
+        guard selection.hasPrefix("smart.") else { return nil }
+        return SmartListKind(rawValue: String(selection.dropFirst(6)))
     }
 
     private func select(_ tab: AppTab, fallback route: DesktopWidgetRoute) {

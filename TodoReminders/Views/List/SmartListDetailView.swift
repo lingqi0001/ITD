@@ -186,7 +186,7 @@ struct SmartListDetailView: View {
                                 }
                             }
                         }
-                    } label: { Label("Actions", systemImage: "ellipsis.circle") }
+                    } label: { Label("Actions", systemImage: "ellipsis") }
                     .disabled(selectedIds.isEmpty)
                     Button(role: .destructive) { confirmDeleteSelected = true } label: { Label("Delete", systemImage: "trash") }
                         .disabled(selectedIds.isEmpty)

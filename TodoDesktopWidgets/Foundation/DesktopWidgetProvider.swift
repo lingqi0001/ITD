@@ -202,6 +202,17 @@ enum DesktopWidgetExamples {
             state.rows = examples.enumerated().map { index, example in
                 DesktopWidgetRow(id: "q\(index)", title: example.1, argb: QuadrantDesktopStyle.accent(example.0), stage: example.0)
             }
+        case .reminders:
+            title = String(localized: "Today"); symbol = "sun.max.fill"
+            let examples: [(String, Int?)] = [
+                (String(localized: "Reply to emails"), -90), (String(localized: "Buy groceries"), 120),
+                (String(localized: "Water the plants"), 300), (String(localized: "Plan the trip"), nil)
+            ]
+            state.status = "reminders.ready"; state.title = title; state.value = "4"; state.accent = 0xFF0A84FF
+            state.rows = examples.enumerated().map { index, example in
+                DesktopWidgetRow(id: "r\(index)", title: example.0, argb: 0xFF0A84FF,
+                                 start: example.1.map { at($0) }, allDay: example.1 == nil)
+            }
         }
         return DesktopWidgetCard(id: id, kind: kind, title: title, symbol: symbol,
                                  background: kind.defaultBackground, states: [state])
@@ -218,6 +229,7 @@ extension DesktopWidgetKind {
         case .timerShortcut: String(localized: "Timer Shortcut")
         case .interval: String(localized: "Interval Timer")
         case .quadrant: String(localized: "Matrix")
+        case .reminders: String(localized: "Reminders")
         }
     }
     var symbol: String {
@@ -229,6 +241,7 @@ extension DesktopWidgetKind {
         case .timerShortcut: "timer"
         case .interval: "repeat"
         case .quadrant: "square.grid.2x2"
+        case .reminders: "checklist"
         }
     }
 }

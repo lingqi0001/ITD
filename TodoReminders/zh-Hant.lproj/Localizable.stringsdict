@@ -31,6 +31,20 @@
 			<string>%1$lld 輪</string>
 		</dict>
 	</dict>
+	<key>%lld saved</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>已存 %1$lld 項</string>
+		</dict>
+	</dict>
 	<key>%lld stages</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -43,6 +57,96 @@
 			<string>lld</string>
 			<key>other</key>
 			<string>%1$lld 個階段</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.daysAgo %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>已過去 %1$lld 天</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.daysLeft %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>還有 %1$lld 天</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.postcardFuture %@ %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>再過 %2$lld 天，
+就是%1$@。</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.progressStory %@ %@ %lld %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%3$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>從 %1$@ 開始，到 %2$@，
+一共 %3$lld 天，已經走了 %4$lld 天。</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.sentenceFuture %@ %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%2$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>距離
+%1$@
+還有 %2$lld 天。</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.sentencePast %@ %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%2$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>%1$@
+已經過去
+%2$lld 天了。</string>
 		</dict>
 	</dict>
 </dict>

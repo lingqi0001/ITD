@@ -283,6 +283,9 @@ struct CalendarEventEditorView: View {
                         Button(action: save) {
                             Image(systemName: "checkmark")
                         }
+                        #if targetEnvironment(macCatalyst)
+                        .keyboardShortcut(.return, modifiers: .command)
+                        #endif
                             .appConfirmationButton()
                         .disabled(!draft.canSave || importingImages)
                         .accessibilityLabel(isNew ? Text("Add") : Text("Done"))

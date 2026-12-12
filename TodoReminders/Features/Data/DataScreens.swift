@@ -11,7 +11,7 @@ struct AppSyncSheet: View {
 
     @EnvironmentObject private var cloud: CloudSyncService
     @EnvironmentObject private var backup: TodoBackupService
-    @StateObject private var lan = LanSyncService()
+    @ObservedObject private var lan = LanSyncService.shared
 
     @State private var server = UserDefaults.standard.string(forKey: "cloud.sync.lastServer") ?? CloudAccountDefaults.server
     @State private var showCustomServer = (UserDefaults.standard.string(forKey: "cloud.sync.lastServer") ?? CloudAccountDefaults.server) != CloudAccountDefaults.server
@@ -42,7 +42,7 @@ struct AppSyncSheet: View {
                 LanSyncSection(lan: lan)
                 #if os(iOS) && !targetEnvironment(macCatalyst)
                 Section {
-                    NavigationLink("Watch Local Network Sync") { WatchLANHostView() }
+                    NavigationLink("Sync with iWatch") { WatchSyncView() }
                 }.pixelFormSection()
                 #endif
             }
@@ -64,18 +64,9 @@ struct AppSyncSheet: View {
                 }
             }
             .sheet(isPresented: $showBackup) { BackupToolsView().appStores() }
+            // The service runs app-wide while discovery is on; this page keeps it up even when off.
             .onAppear { lan.start(backup: backup) }
-            .onDisappear { lan.stop() }
-            .alert(
-                Text(String(format: String(localized: "Pair with %@?"), lan.confirmation?.peerName ?? "")),
-                isPresented: Binding(get: { lan.confirmation != nil }, set: { if !$0 { lan.respond(false) } }),
-                presenting: lan.confirmation
-            ) { _ in
-                Button("Cancel", role: .cancel) { lan.respond(false) }
-                Button("Codes Match") { lan.respond(true) }
-            } message: { confirmation in
-                Text(String(format: String(localized: "Make sure both devices show the same code:\n\n%@"), confirmation.code))
-            }
+            .onDisappear { if !lan.discoverable { lan.stop() } }
             .sheet(isPresented: $showDiagnosticSheet) {
                 Group {
                     if let diagnostic { AccountDiagnosticSheet(diagnostic: diagnostic) }

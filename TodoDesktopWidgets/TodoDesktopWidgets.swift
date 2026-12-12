@@ -12,5 +12,6 @@ struct TodoDesktopWidgetBundle: WidgetBundle {
         TimerShortcutDesktopWidget()
         IntervalDesktopWidget()
         QuadrantDesktopWidget()
+        RemindersDesktopWidget()
     }
 }

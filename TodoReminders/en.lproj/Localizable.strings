@@ -177,3 +177,26 @@
 "Template.Include" = "Include";
 "Shared.template.include" = "Include";
 /* END SHARED LOCALIZATION */
+"Flag" = "Star";
+"Unflag" = "Unstar";
+"Not Flagged" = "Not Starred";
+"CountdownFace.monthDayPattern" = "MMMM d";
+"CountdownFace.yearPattern" = "uuuu";
+"CountdownFace.elapsed" = "elapsed";
+"CountdownFace.today" = "It's today";
+"CountdownFace.monthPattern" = "MMMM";
+"CountdownFace.cellDay" = "Each dot is one day";
+"CountdownFace.cellWeek" = "Each dot is one week";
+"CountdownFace.cellMonth" = "Each dot is one month";
+"CountdownFace.daysLeft %lld" = "%lld days to go";
+"CountdownFace.daysAgo %lld" = "%lld days ago";
+"CountdownFace.sentenceFuture %@ %lld" = "%1$@\nis %2$lld days away.";
+"CountdownFace.sentencePast %@ %lld" = "%1$@\nwas %2$lld days ago.";
+"CountdownFace.sentenceToday %@" = "Today is\n%1$@.";
+"CountdownFace.progressStory %@ %@ %lld %lld" = "From %1$@ to %2$@:\n%4$lld of %3$lld days behind you.";
+"CountdownFace.ticketRoute %@ %@" = "Leaving %1$@\nArriving %2$@";
+"CountdownFace.dateWeekday %@ %@" = "%1$@, %2$@";
+"CountdownFace.postcardTo %@" = "To %1$@";
+"CountdownFace.postcardFuture %@ %lld" = "%2$lld more days,\nand it’s %1$@.";
+"CountdownFace.yearMonthPattern" = "MMMM uuuu";
+"CountdownFace.fullDatePattern" = "uuuu MMMM d";

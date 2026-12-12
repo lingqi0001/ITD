@@ -180,7 +180,7 @@ final class TodoBackupService: ObservableObject {
         var opaquePrefs: [BackupPreferenceGroup] = []
         if let raw = UserDefaults.standard.data(forKey: "backup.opaqueSections"),
            let saved = try? JSONDecoder().decode(OpaqueBackupSections.self, from: raw) {
-            opaquePrefs = saved.preferences
+            opaquePrefs = saved.preferences.filter { $0.name != TodoBackupCodec.webLinksPrefGroupName }
         }
         let data = TodoBackupData(reminders: reminders.snapshot(includingExternal: false), calendars: calendar.backupCalendars,
             events: calendar.backupEvents, countdowns: countdown.items, timeLogs: timer.logs.entries,

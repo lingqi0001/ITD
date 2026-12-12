@@ -2,10 +2,10 @@ import Foundation
 
 // Shared by the app and extension. Keep this file independent of app stores and SwiftUI.
 enum DesktopWidgetKind: String, Codable, CaseIterable {
-    case countdown, countdownList, agenda, course, timerShortcut, interval, quadrant
+    case countdown, countdownList, agenda, course, timerShortcut, interval, quadrant, reminders
 
     var widgetKind: String { "com.todo.app.desktop.\(rawValue)" }
-    var takesSelection: Bool { [.countdown, .timerShortcut, .interval].contains(self) }
+    var takesSelection: Bool { [.countdown, .timerShortcut, .interval, .reminders].contains(self) }
     var singletonID: String {
         switch self {
         case .countdownList: "w:countdowns"
@@ -20,6 +20,7 @@ enum DesktopWidgetKind: String, Codable, CaseIterable {
         case .countdown: "w:countdown:"
         case .timerShortcut: "w:timer:"
         case .interval: "w:interval:"
+        case .reminders: "w:reminders:"
         default: singletonID
         }
     }
@@ -35,6 +36,8 @@ enum DesktopWidgetKind: String, Codable, CaseIterable {
         case .timerShortcut, .interval: DesktopWidgetBackground(colors: [0xFF7AC6FC, 0xFF65B6F2, 0xFF4E9FE7])
         // The matrix is a plain white sheet, like the in-app quadrant cards.
         case .quadrant: DesktopWidgetBackground(colors: [0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF])
+        // A plain sheet too: the list color only marks the title and the check rings.
+        case .reminders: DesktopWidgetBackground(colors: [0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF])
         }
     }
 }
@@ -94,6 +97,8 @@ struct DesktopWidgetState: Codable, Equatable {
     /// App-formatted date retains the selected item's time zone and time-enabled rules.
     var dateText: String? = nil
     var isRepeating: Bool? = nil
+    /// The selected list's own color (reminders widget title).
+    var accent: UInt32? = nil
 }
 
 struct DesktopWidgetCard: Codable, Equatable, Identifiable {

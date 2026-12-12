@@ -20,6 +20,7 @@ struct TodoRemindersApp: App {
     @StateObject private var sharing: SharingService
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var notificationScheduler = NotificationScheduler.shared
+    @State private var notificationDetail: NotificationScheduler.TappedItem?
     @State private var skinController = AppSkinController()
     @AppStorage(AppLanguage.storageKey) private var appLanguage = "system"
 
@@ -62,6 +63,53 @@ struct TodoRemindersApp: App {
                                                                          calendar: calendars, courses: courses, timer: timer))
     }
 
+    @MainActor
+    private func openNotification(_ item: NotificationScheduler.TappedItem) {
+        guard scenePhase == .active else { return }
+        let root = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .first(where: \.isKeyWindow)?.rootViewController
+        let show: @MainActor () -> Void = {
+            guard notificationScheduler.tappedItem?.id == item.id else { return }
+            notificationScheduler.tappedItem = nil
+            notificationScheduler.stopActiveUrgentAlarm()
+            notificationDetail = item
+        }
+        if let presented = root?.presentedViewController {
+            if presented.isBeingDismissed,
+               presented.transitionCoordinator?.animate(alongsideTransition: nil, completion: { _ in show() }) == true {
+                return
+            }
+            root?.dismiss(animated: false, completion: show)
+        } else {
+            DispatchQueue.main.async(execute: show)
+        }
+    }
+
+    @ViewBuilder
+    private func notificationDestination(_ item: NotificationScheduler.TappedItem) -> some View {
+        switch item.target {
+        case .event(let id):
+            if calendarStore.event(id: id) != nil {
+                CalendarEventEditorView(mode: .edit(eventId: id), lockUntilEdit: true)
+            } else {
+                CalendarRootView()
+            }
+        case .reminder(let id):
+            if store.reminder(id: id) != nil {
+                ReminderEditorView(mode: .edit(reminderId: id), viewOnlyUntilEdit: true)
+            } else if let parent = store.reminderLists.lazy.flatMap(\.reminders)
+                .first(where: { reminder in reminder.subtasks.contains { $0.id == id } }) {
+                ReminderEditorView(mode: .editSubtask(parentId: parent.id, subtaskId: id), viewOnlyUntilEdit: true)
+            } else if countdownStore.items.contains(where: { $0.id == id }) {
+                NavigationStack { CountdownItemDetailView(route: .own(id)) }
+            } else {
+                ContentUnavailableView("Reminder unavailable", systemImage: "checklist")
+            }
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
             RootTabView()
@@ -85,16 +133,16 @@ struct TodoRemindersApp: App {
                 .task { await NotificationScheduler.shared.requestAuthorization() }
                 .task { desktopWidgets.refreshAfterLaunch() }
                 // Android CloudSyncManager: local edits schedule a debounced upload.
-                .onReceive(store.$revision.dropFirst()) { _ in cloudSync.localChanged() }
-                .onReceive(courseStore.$book.dropFirst()) { _ in cloudSync.localChanged() }
-                .onReceive(calendarStore.$calendars.dropFirst()) { _ in cloudSync.localChanged() }
-                .onReceive(calendarStore.$events.dropFirst()) { _ in cloudSync.localChanged() }
-                .onReceive(calendarStore.$deletedEvents.dropFirst()) { _ in cloudSync.localChanged() }
-                .onReceive(countdownStore.$items.dropFirst()) { _ in cloudSync.localChanged() }
-                .onReceive(countdownStore.$deletedCountdowns.dropFirst()) { _ in cloudSync.localChanged() }
-                .onReceive(timerStore.$presets.dropFirst()) { _ in cloudSync.localChanged() }
-                .onReceive(timerStore.$sequences.dropFirst()) { _ in cloudSync.localChanged() }
-                .onReceive(timerStore.logs.$entries.dropFirst()) { _ in cloudSync.localChanged() }
+                .onReceive(store.$revision.dropFirst()) { _ in cloudSync.localChanged(); LanSyncService.shared.localChanged() }
+                .onReceive(courseStore.$book.dropFirst()) { _ in cloudSync.localChanged(); LanSyncService.shared.localChanged() }
+                .onReceive(calendarStore.$calendars.dropFirst()) { _ in cloudSync.localChanged(); LanSyncService.shared.localChanged() }
+                .onReceive(calendarStore.$events.dropFirst()) { _ in cloudSync.localChanged(); LanSyncService.shared.localChanged() }
+                .onReceive(calendarStore.$deletedEvents.dropFirst()) { _ in cloudSync.localChanged(); LanSyncService.shared.localChanged() }
+                .onReceive(countdownStore.$items.dropFirst()) { _ in cloudSync.localChanged(); LanSyncService.shared.localChanged() }
+                .onReceive(countdownStore.$deletedCountdowns.dropFirst()) { _ in cloudSync.localChanged(); LanSyncService.shared.localChanged() }
+                .onReceive(timerStore.$presets.dropFirst()) { _ in cloudSync.localChanged(); LanSyncService.shared.localChanged() }
+                .onReceive(timerStore.$sequences.dropFirst()) { _ in cloudSync.localChanged(); LanSyncService.shared.localChanged() }
+                .onReceive(timerStore.logs.$entries.dropFirst()) { _ in cloudSync.localChanged(); LanSyncService.shared.localChanged() }
                 .onChange(of: scenePhase) { _, phase in
                     // Leaving: export now, before the app is suspended. Arriving: one deferred export.
                     if phase == .background { desktopWidgets.refreshNow() }
@@ -102,11 +150,26 @@ struct TodoRemindersApp: App {
                     switch phase {
                     case .active:
                         cloudSync.appBecameActive()
+                        if LanSyncService.shared.discoverable { LanSyncService.shared.start(backup: backupService) }
                         AppleRemindersSync.shared.appBecameActive()
                         AppleCalendarSync.shared.appBecameActive()
-                    case .background: cloudSync.appEnteredBackground()
+                    case .background:
+                        cloudSync.appEnteredBackground()
+                        LanSyncService.shared.stop()
                     default: break
                     }
+                }
+                .modifier(LanPairingAlert(lan: LanSyncService.shared))
+                .onChange(of: notificationScheduler.tappedItem?.id, initial: true) { _, _ in
+                    if let item = notificationScheduler.tappedItem { openNotification(item) }
+                }
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .active, let item = notificationScheduler.tappedItem {
+                        openNotification(item)
+                    }
+                }
+                .sheet(item: $notificationDetail) { item in
+                    notificationDestination(item).appStores()
                 }
                 .fullScreenCover(item: $notificationScheduler.activeUrgentAlarm) { alarm in
                     UrgentAlarmView(alarm: alarm)
@@ -178,6 +241,11 @@ private struct UrgentAlarmView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(.green)
+
+                    Button("Details") {
+                        NotificationScheduler.shared.tappedItem = .init(target: .reminder(alarm.id))
+                    }
+                    .buttonStyle(.bordered)
 
                     Button(role: .cancel) {
                         NotificationScheduler.shared.stopActiveUrgentAlarm()

@@ -80,6 +80,9 @@ struct WatchCountdownPreset: Codable, Identifiable, Hashable {
     var title: String
     var seconds: Int
     var icon: String
+    /// Carried through so presets sent back to the iPhone keep their skin.
+    var paletteID: String? = nil
+    var dialStyleID: String? = nil
 
     static let defaults = [
         WatchCountdownPreset(id: "pomodoro", title: String(localized: "Pomodoro"), seconds: 25 * 60, icon: "timer"),
@@ -117,9 +120,19 @@ struct WatchIntervalPreset: Codable, Identifiable, Hashable {
     var id: String
     var title: String
     var stages: [WatchIntervalStage]
+    /// The exact run of an iPhone activity (custom steps and loops don't fit the Watch stage model).
+    /// Cleared as soon as the stages are edited on the Watch.
+    var exactSegments: [WatchIntervalSegmentPayload]? = nil
 
     var segments: [WatchIntervalSegment] {
-        stages.enumerated().flatMap { index, stage in
+        if let exactSegments {
+            return exactSegments.filter { $0.seconds > 0 }.map {
+                WatchIntervalSegment(title: $0.title, seconds: $0.seconds,
+                                     kind: IntervalKind(rawValue: $0.kindRaw) ?? .focus,
+                                     stage: $0.stage ?? 1, round: $0.round ?? 0, rounds: $0.rounds ?? 0)
+            }
+        }
+        return stages.enumerated().flatMap { index, stage in
             var values: [WatchIntervalSegment] = []
             func append(_ title: String, _ minutes: Int, _ kind: IntervalKind) {
                 guard minutes > 0 else { return }
@@ -210,6 +223,8 @@ final class WatchTimerStore: ObservableObject {
         selectedStyle = TimerDialStyle(rawValue: defaults.string(forKey: "watch.timer.face") ?? "")
             ?? .classic
         selectedPaletteID = defaults.string(forKey: "watch.timer.palette") ?? "black_orange"
+        presetsUpdatedAtMs = (defaults.object(forKey: Self.presetsUpdatedAtKey) as? NSNumber)?.int64Value ?? 0
+        if let first = intervalPresets.first { selectedInterval = first }
     }
 
     var palette: TimerPalette { TimerPalettes.palette(id: selectedPaletteID) }
@@ -249,12 +264,16 @@ final class WatchTimerStore: ObservableObject {
         countdownPresets.append(preset)
         persist(countdownPresets, key: "watch.timer.countdownPresets")
         selectedCountdownTitle = name
+        markPresetsChanged()
+        notifySync()
     }
 
     func deleteCountdownPreset(_ preset: WatchCountdownPreset) {
         guard !WatchCountdownPreset.defaults.contains(where: { $0.id == preset.id }) else { return }
         countdownPresets.removeAll { $0.id == preset.id }
         persist(countdownPresets, key: "watch.timer.countdownPresets")
+        markPresetsChanged()
+        notifySync()
     }
 
     func saveIntervalPreset(_ preset: WatchIntervalPreset) {
@@ -293,17 +312,29 @@ final class WatchTimerStore: ObservableObject {
     }
 
     var onLocalStateChanged: ((WatchTimerSyncState) -> Void)?
+    /// When the run state last changed here or was taken from the iPhone (a change time, never a send time).
     private var lastSyncedAtMs: Int64 = 0
+    /// When the preset lists last changed. 0 = never received from the iPhone; until then Watch-only presets
+    /// are not sent, so the built-in Watch defaults can't overwrite the iPhone's list.
+    private var presetsUpdatedAtMs: Int64 = 0
     private var isApplyingRemote = false
+    private static let presetsUpdatedAtKey = "watch.timer.presetsUpdatedAt"
+
+    private static func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
 
     private func notifySync() {
         guard !isApplyingRemote else { return }
-        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
-        lastSyncedAtMs = nowMs
-        onLocalStateChanged?(exportSyncState(nowMs: nowMs))
+        lastSyncedAtMs = max(Self.nowMs(), lastSyncedAtMs + 1)
+        onLocalStateChanged?(exportSyncState())
     }
 
-    func exportSyncState(nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) -> WatchTimerSyncState {
+    private func markPresetsChanged() {
+        guard presetsUpdatedAtMs > 0 else { return }
+        presetsUpdatedAtMs = max(Self.nowMs(), presetsUpdatedAtMs + 1)
+        defaults.set(NSNumber(value: presetsUpdatedAtMs), forKey: Self.presetsUpdatedAtKey)
+    }
+
+    func exportSyncState() -> WatchTimerSyncState {
         let phaseStr: String = switch countdownPhase {
         case .setup: "setup"
         case .running: "running"
@@ -314,10 +345,19 @@ final class WatchTimerStore: ObservableObject {
         let cdEndMs = countdownEnd.map { Int64($0.timeIntervalSince1970 * 1000) } ?? 0
         let ivRemainingMs = Int64(intervalRemainingSeconds) * 1000
         let ivEndMs = intervalEnd.map { Int64($0.timeIntervalSince1970 * 1000) } ?? 0
+        let builtInIDs = Set(WatchCountdownPreset.defaults.map(\.id))
+        let presetPayloads: [WatchTimerPresetPayload]? = presetsUpdatedAtMs > 0
+            ? countdownPresets.filter { !builtInIDs.contains($0.id) }.map {
+                WatchTimerPresetPayload(id: $0.id, title: $0.title, seconds: $0.seconds, icon: $0.icon,
+                                        paletteID: $0.paletteID, dialStyleID: $0.dialStyleID)
+            }
+            : nil
         return WatchTimerSyncState(
-            updatedAtMs: max(lastSyncedAtMs, nowMs),
+            updatedAtMs: lastSyncedAtMs,
             styleID: selectedStyle.rawValue,
             paletteID: selectedPaletteID,
+            presetsUpdatedAtMs: presetsUpdatedAtMs > 0 ? presetsUpdatedAtMs : nil,
+            countdownPresets: presetPayloads,
             countdownPhase: phaseStr,
             countdownTitle: selectedCountdownTitle,
             countdownConfiguredSeconds: countdownPhase == .setup ? selectedSeconds : countdownTotal,
@@ -330,7 +370,8 @@ final class WatchTimerStore: ObservableObject {
             intervalStatus: intervalStatus.rawValue,
             intervalTitle: activeIntervalTitle,
             intervalSegments: intervalSegments.map {
-                WatchIntervalSegmentPayload(title: $0.title, seconds: $0.seconds, kindRaw: $0.kind.rawValue)
+                WatchIntervalSegmentPayload(title: $0.title, seconds: $0.seconds, kindRaw: $0.kind.rawValue,
+                                            round: $0.round, rounds: $0.rounds, stage: $0.stage)
             },
             intervalIndex: intervalIndex,
             intervalRemainingMs: ivRemainingMs,
@@ -338,11 +379,56 @@ final class WatchTimerStore: ObservableObject {
         )
     }
 
+    private func applyRemotePresets(_ state: WatchTimerSyncState) {
+        guard let stamp = state.presetsUpdatedAtMs, stamp > presetsUpdatedAtMs else { return }
+        presetsUpdatedAtMs = stamp
+        defaults.set(NSNumber(value: stamp), forKey: Self.presetsUpdatedAtKey)
+
+        if let payloads = state.countdownPresets {
+            let mapped = payloads.isEmpty ? WatchCountdownPreset.defaults : payloads.map {
+                WatchCountdownPreset(id: $0.id, title: $0.title, seconds: $0.seconds, icon: $0.icon,
+                                     paletteID: $0.paletteID, dialStyleID: $0.dialStyleID)
+            }
+            if countdownPresets != mapped {
+                countdownPresets = mapped
+                persist(mapped, key: "watch.timer.countdownPresets")
+            }
+        }
+
+        if let payloads = state.intervalPresets {
+            let mapped = payloads.isEmpty ? WatchIntervalPreset.defaults : payloads.map(Self.intervalPreset(from:))
+            if intervalPresets != mapped {
+                intervalPresets = mapped
+                persist(mapped, key: "watch.timer.intervalPresets")
+            }
+            if let match = mapped.first(where: { $0.id == selectedInterval.id }) {
+                selectedInterval = match
+            } else if let first = mapped.first {
+                selectedInterval = first
+            }
+        }
+    }
+
+    private static func intervalPreset(from payload: WatchIntervalPresetPayload) -> WatchIntervalPreset {
+        func minutes(_ seconds: Int) -> Int { max(Int((Double(seconds) / 60).rounded()), 0) }
+        let stages = (payload.stages ?? []).enumerated().map { index, stage in
+            WatchIntervalStage(id: "\(payload.id)-stage-\(index)",
+                               name: stage.name.isEmpty ? String(localized: "Stage \(index + 1)") : stage.name,
+                               warmupMinutes: minutes(stage.warmupSeconds), focusMinutes: minutes(stage.focusSeconds),
+                               restMinutes: minutes(stage.restSeconds), cooldownMinutes: minutes(stage.cooldownSeconds),
+                               rounds: max(stage.rounds, 1), loop: .focusAndRest)
+        }
+        return WatchIntervalPreset(id: payload.id, title: payload.title, stages: stages,
+                                   exactSegments: payload.segments)
+    }
+
     func applyRemoteState(_ state: WatchTimerSyncState) {
-        guard state.updatedAtMs > lastSyncedAtMs else { return }
-        lastSyncedAtMs = state.updatedAtMs
         isApplyingRemote = true
         defer { isApplyingRemote = false }
+        applyRemotePresets(state)
+
+        guard state.updatedAtMs > lastSyncedAtMs else { return }
+        lastSyncedAtMs = state.updatedAtMs
 
         if let style = TimerDialStyle(rawValue: state.styleID), selectedStyle != style {
             selectedStyle = style
@@ -351,16 +437,6 @@ final class WatchTimerStore: ObservableObject {
         if !state.paletteID.isEmpty, selectedPaletteID != state.paletteID {
             selectedPaletteID = state.paletteID
             defaults.set(state.paletteID, forKey: "watch.timer.palette")
-        }
-
-        if let presets = state.countdownPresets, !presets.isEmpty {
-            let mapped = presets.map {
-                WatchCountdownPreset(id: $0.id, title: $0.title, seconds: $0.seconds, icon: $0.icon)
-            }
-            if countdownPresets != mapped {
-                countdownPresets = mapped
-                persist(mapped, key: "watch.timer.countdownPresets")
-            }
         }
 
         if !state.countdownTitle.isEmpty {
@@ -409,9 +485,9 @@ final class WatchTimerStore: ObservableObject {
                         title: seg.title,
                         seconds: seg.seconds,
                         kind: IntervalKind(rawValue: seg.kindRaw) ?? .focus,
-                        stage: 1,
-                        round: idx + 1,
-                        rounds: state.intervalSegments.count
+                        stage: seg.stage ?? 1,
+                        round: seg.round ?? idx + 1,
+                        rounds: seg.rounds ?? state.intervalSegments.count
                     )
                 }
             }

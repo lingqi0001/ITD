@@ -6,7 +6,21 @@ import WatchConnectivity
 
 @MainActor
 final class WatchReminderPublisher: NSObject, WCSessionDelegate {
-    private static let versionKey = "chrono.watch.lists.version"
+    /// Old home of the snapshot counter. Only read now: writing UserDefaults on every publish fired
+    /// `UserDefaults.didChangeNotification`, which re-ran publish 250 ms later, forever.
+    private static let legacyVersionKey = "chrono.watch.lists.version"
+    private static let versionURL = URL.cachesDirectory.appendingPathComponent("chrono-watch-lists-version")
+    private static var lastVersion: Int = {
+        (try? String(contentsOf: versionURL, encoding: .utf8)).flatMap { Int($0) }
+            ?? UserDefaults.standard.integer(forKey: legacyVersionKey)
+    }()
+    /// Month the Watch calendar is showing when it is outside the default window; nil = around today.
+    private static var requestedCalendarMonth: Date?
+    private static let coverJPEGCache: NSCache<NSString, NSData> = {
+        let cache = NSCache<NSString, NSData>()
+        cache.countLimit = 300
+        return cache
+    }()
     /// Outcome of the last attempt to hand lists to Watch Connectivity, shown on the Watch sync screen.
     private(set) static var lastPublishStatus = "–"
     private let store: ReminderStore
@@ -25,6 +39,12 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
     private var lastTimerState: WatchTimerSyncState?
     private var lastTabOrder: [String]?
     private var inlineSnapshot: Data?
+    /// Version of the last snapshot handed to Watch Connectivity (inline or as a file).
+    private var lastPublishedVersion: UInt64 = 0
+    private var deferredFile: Data?
+    private var lastWindow: WatchCalendarWindow?
+    private var retryTask: Task<Void, Never>?
+    private var retrySeconds = 2
 
     init(store: ReminderStore, countdowns: CountdownStore, calendar: CalendarStore, courses: CourseStore, timer: TimerStore? = nil) {
         self.store = store
@@ -164,8 +184,7 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
         return visible.map { item in
             let target = item.targetDate(now: now) ?? item.displayDate(now: now)
             let lines = CountdownFormat.dateLines(for: item, now: now)
-            let image = CountdownCoverStore.image(for: item.imagePath, maxPixel: 360)
-                .flatMap { $0.jpegData(compressionQuality: 0.72) }
+            let image = watchCoverData(item.imagePath)
             return WatchCountdown(
                 id: item.id,
                 title: item.title,
@@ -181,6 +200,53 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
                 pinned: item.pinned ? true : nil
             )
         }
+    }
+
+    /// Covers are re-encoded only when the file changes; publish runs on every relevant store change.
+    private static func watchCoverData(_ path: String?) -> Data? {
+        guard let url = CountdownCoverStore.url(for: path) else { return nil }
+        let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?
+            .contentModificationDate?.timeIntervalSince1970 ?? 0
+        let key = "\(url.path)@\(modified)" as NSString
+        if let hit = coverJPEGCache.object(forKey: key) { return hit as Data }
+        guard let data = CountdownCoverStore.image(for: path, maxPixel: 360)?.jpegData(compressionQuality: 0.72) else {
+            return nil
+        }
+        coverJPEGCache.setObject(data as NSData, forKey: key)
+        return data
+    }
+
+    /// Remembers the month the Watch asked for, so later pushes keep serving it instead of snapping back to
+    /// the window around today (which left the Watch calendar empty after any iPhone change).
+    private static func rememberCalendarMonth(_ month: Date, now: Date = Date()) {
+        requestedCalendarMonth = windowContains(calendarWindow(around: now), month: month) ? nil : month
+    }
+
+    private static func windowContains(_ window: WatchCalendarWindow, month date: Date) -> Bool {
+        let cal = Calendar.current
+        let month = cal.date(from: cal.dateComponents([.year, .month], from: date)) ?? date
+        let next = cal.date(byAdding: .month, value: 1, to: month) ?? month
+        return window.start <= month && window.end >= next
+    }
+
+    /// The calendar window for the Watch, plus today's month when that lies outside it (the Watch home card
+    /// counts today's entries whatever month the calendar page is on).
+    private static func calendarPayload(calendar: CalendarStore, reminders: ReminderStore,
+                                        countdowns: CountdownStore,
+                                        now: Date = Date()) -> (WatchCalendarWindow, [WatchCalendarEntry]) {
+        let window = calendarWindow(around: requestedCalendarMonth ?? now)
+        var entries = watchCalendarEntries(calendar: calendar, reminders: reminders,
+                                           countdowns: countdowns, window: window)
+        if !windowContains(window, month: now) {
+            var cal = Calendar.current
+            cal.firstWeekday = 1
+            let monthStart = cal.date(from: cal.dateComponents([.year, .month], from: now)) ?? cal.startOfDay(for: now)
+            let monthEnd = cal.date(byAdding: .month, value: 1, to: monthStart) ?? monthStart
+            let today = watchCalendarEntries(calendar: calendar, reminders: reminders, countdowns: countdowns,
+                                             window: WatchCalendarWindow(start: monthStart, end: monthEnd))
+            entries = monthStart < window.start ? today + entries : entries + today
+        }
+        return (window, entries)
     }
 
     private static func calendarWindow(around date: Date) -> WatchCalendarWindow {
@@ -310,13 +376,16 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
         }
         let lists = Self.watchLists(in: store)
         let countdowns = Self.watchCountdowns(in: countdownStore)
-        let window = Self.calendarWindow(around: Date())
-        let calendarEntries = Self.watchCalendarEntries(calendar: calendarStore, reminders: store,
-                                                        countdowns: countdownStore, window: window)
+        let (window, calendarEntries) = Self.calendarPayload(calendar: calendarStore, reminders: store,
+                                                              countdowns: countdownStore)
         let courses = Self.watchCourses(courses: courseStore, calendar: calendarStore)
         let timerState = timerStore?.exportWatchTimerState()
         let tabOrder = Self.watchTabOrder()
-        guard force || lists != lastLists || countdowns != lastCountdowns
+        let fileOutstanding = session.outstandingFileTransfers.contains {
+            $0.file.metadata?[WatchListsMessage.snapshot] as? Bool == true
+        }
+        guard (force && !fileOutstanding) || lists != lastLists || countdowns != lastCountdowns
+                || window != lastWindow
                 || calendarEntries != lastCalendarEntries || courses != lastCourses
                 || timerState != lastTimerState || tabOrder != lastTabOrder else { return }
         let snapshot = Self.snapshot(lists, countdowns: countdowns, calendarEntries: calendarEntries,
@@ -327,34 +396,58 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
             let data = try JSONEncoder().encode(snapshot)
             inlineSnapshot = data.count > 45_000 ? nil : data
             if data.count > 45_000 {
-                try transferSnapshotFile(data, using: session)
-                Self.lastPublishStatus = "file \(data.count)B"
+                try queueFile(data, using: session, outstanding: fileOutstanding)
             } else {
                 do {
                     try session.updateApplicationContext([WatchListsMessage.snapshot: data])
+                    deferredFile = nil
+                    retrySeconds = 2
                     Self.lastPublishStatus = "context \(data.count)B"
                 } catch {
-                    try transferSnapshotFile(data, using: session)
-                    Self.lastPublishStatus = "file \(data.count)B (context: \(error.localizedDescription))"
+                    try queueFile(data, using: session, outstanding: fileOutstanding)
                 }
             }
             lastLists = lists
+            lastWindow = window
             lastCountdowns = countdowns
             lastCalendarEntries = calendarEntries
             lastCourses = courses
             lastTimerState = timerState
             lastTabOrder = tabOrder
+            lastPublishedVersion = snapshot.version
+            retryTask?.cancel()
+            retryTask = nil
         } catch {
             Self.lastPublishStatus = "failed: \(error.localizedDescription)"
+            scheduleRetry()
             NSLog("Could not transfer Chrono lists to Apple Watch: %@", error.localizedDescription)
         }
     }
 
-    private func transferSnapshotFile(_ data: Data, using session: WCSession) throws {
+    private func queueFile(_ data: Data, using session: WCSession, outstanding: Bool) throws {
+        if outstanding {
+            deferredFile = data
+            Self.lastPublishStatus = "newer snapshot waiting"
+            return
+        }
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("chrono-watch-lists-\(UUID().uuidString).json")
         try data.write(to: url, options: .atomic)
         session.transferFile(url, metadata: [WatchListsMessage.snapshot: true])
+        deferredFile = nil
+        Self.lastPublishStatus = "file queued \(data.count)B"
+    }
+
+    private func scheduleRetry() {
+        guard retryTask == nil else { return }
+        let delay = retrySeconds
+        retrySeconds = min(delay * 2, 60)
+        retryTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled, let self else { return }
+            self.retryTask = nil
+            self.publish(force: true)
+        }
     }
 
     private static func watchTabOrder() -> [String] {
@@ -368,10 +461,10 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
                                  courses: [WatchCourseOccurrence]? = nil,
                                  timerState: WatchTimerSyncState? = nil,
                                  tabOrder: [String]? = nil) -> WatchListsSnapshot {
-        let defaults = UserDefaults.standard
         let timestamp = Int(Date().timeIntervalSince1970 * 1_000)
-        let version = max(timestamp, defaults.integer(forKey: versionKey) + 1)
-        defaults.set(version, forKey: versionKey)
+        let version = max(timestamp, lastVersion + 1)
+        lastVersion = version
+        try? String(version).write(to: versionURL, atomically: true, encoding: .utf8)
         return WatchListsSnapshot(version: UInt64(version), lists: lists, countdowns: countdowns,
                                   calendarEntries: calendarEntries, calendarWindow: calendarWindow,
                                   courses: courses,
@@ -382,14 +475,14 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
     static func respondToLAN(_ request: WatchLANWire.Request, store: ReminderStore,
                              countdowns: CountdownStore, calendar: CalendarStore,
                              courses: CourseStore? = nil) -> WatchLANWire.Reply {
+        if let month = request.action.calendarMonth { rememberCalendarMonth(month) }
         let accepted = apply(request.action, to: store)
-        let window = calendarWindow(around: request.action.calendarMonth ?? Date())
+        let (window, entries) = calendarPayload(calendar: calendar, reminders: store, countdowns: countdowns)
         return WatchLANWire.Reply(
             id: request.id,
             accepted: accepted,
             snapshot: snapshot(watchLists(in: store), countdowns: watchCountdowns(in: countdowns),
-                              calendarEntries: watchCalendarEntries(calendar: calendar, reminders: store,
-                                                                    countdowns: countdowns, window: window),
+                              calendarEntries: entries,
                               calendarWindow: window,
                               courses: courses.map { watchCourses(courses: $0, calendar: calendar) })
         )
@@ -436,7 +529,7 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
                 guard row.parentID == nil, let ref = store.reminder(id: row.id),
                       row.sourceListID == nil || row.sourceListID == ref.listId,
                       store.list(id: ref.listId)?.isAppleReadOnly != true else { return false }
-                guard ref.reminder.completed == row.completed else { return true }
+                guard ref.reminder.completed == row.completed, ref.reminder.dueAt == row.dueAt else { return true }
                 store.toggleCompleted(row.id)
                 return true
             case .update:
@@ -585,6 +678,16 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
         Task { @MainActor in self.publish(force: true) }
     }
 
+    private func applyMessage(_ request: WatchListRequest) -> Bool {
+        guard let id = request.operationID?.uuidString else { return Self.apply(request, to: store) }
+        let key = "chrono.watch.appliedReminderEdits"
+        let recent = UserDefaults.standard.stringArray(forKey: key) ?? []
+        if recent.contains(id) { return true }
+        guard Self.apply(request, to: store) else { return false }
+        UserDefaults.standard.set(Array(recent.suffix(255)) + [id], forKey: key)
+        return true
+    }
+
     nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any],
                              replyHandler: @escaping ([String: Any]) -> Void) {
         guard let data = message[WatchListsMessage.request] as? Data,
@@ -593,33 +696,16 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
             return
         }
         Task { @MainActor in
-            let accepted = Self.apply(request, to: self.store)
-            self.publish(force: request.action == .refresh || !accepted)
+            if let month = request.calendarMonth { Self.rememberCalendarMonth(month) }
+            let accepted = self.applyMessage(request)
+            self.publish(force: request.action == .refresh || request.calendarMonth != nil || !accepted)
             var reply: [String: Any] = [WatchListsMessage.accepted: accepted]
-            if let month = request.calendarMonth, request.action == .refresh,
-               let session = self.session {
-                let window = Self.calendarWindow(around: month)
-                let payload = Self.snapshot(
-                    Self.watchLists(in: self.store),
-                    countdowns: Self.watchCountdowns(in: self.countdownStore),
-                    calendarEntries: Self.watchCalendarEntries(
-                        calendar: self.calendarStore, reminders: self.store,
-                        countdowns: self.countdownStore, window: window
-                    ),
-                    calendarWindow: window,
-                    courses: Self.watchCourses(courses: self.courseStore, calendar: self.calendarStore)
-                )
-                if let data = try? JSONEncoder().encode(payload) {
-                    if data.count > 45_000 {
-                        try? self.transferSnapshotFile(data, using: session)
-                    } else {
-                        reply[WatchListsMessage.snapshot] = data
-                    }
-                } else {
-                    reply[WatchListsMessage.accepted] = false
-                }
-            } else if let snapshot = self.inlineSnapshot {
+            if let snapshot = self.inlineSnapshot {
                 reply[WatchListsMessage.snapshot] = snapshot
+            } else if self.lastPublishedVersion > 0 {
+                // Too big to reply with: it went as a file. Tell the Watch which version carries this change so
+                // it keeps showing its optimistic edit until that file lands.
+                reply[WatchListsMessage.version] = NSNumber(value: self.lastPublishedVersion)
             }
             replyHandler(reply)
         }
@@ -627,8 +713,29 @@ final class WatchReminderPublisher: NSObject, WCSessionDelegate {
 
     nonisolated func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {
         guard fileTransfer.file.metadata?[WatchListsMessage.snapshot] as? Bool == true else { return }
-        try? FileManager.default.removeItem(at: fileTransfer.file.fileURL)
-        if error != nil { Task { @MainActor in self.lastLists = nil } }
+        let url = fileTransfer.file.fileURL
+        try? FileManager.default.removeItem(at: url)
+        let failure = error?.localizedDescription
+        Task { @MainActor in
+            if let failure {
+                Self.lastPublishStatus = "file failed: \(failure)"
+                self.lastLists = nil
+                self.scheduleRetry()
+            } else if let next = self.deferredFile, session.activationState == .activated {
+                do {
+                    let outstanding = session.outstandingFileTransfers.contains {
+                        $0.file.metadata?[WatchListsMessage.snapshot] as? Bool == true
+                    }
+                    try self.queueFile(next, using: session, outstanding: outstanding)
+                } catch {
+                    Self.lastPublishStatus = "file failed: \(error.localizedDescription)"
+                    self.scheduleRetry()
+                }
+            } else {
+                Self.lastPublishStatus = "file delivered"
+                self.retrySeconds = 2
+            }
+        }
     }
 }
 #endif

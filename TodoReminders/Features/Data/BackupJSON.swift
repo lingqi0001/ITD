@@ -2,7 +2,7 @@ import Foundation
 import CryptoKit
 
 /// JSON representation used at the Android wire boundary. Object key order is never significant.
-indirect enum BackupJSON: Codable, Equatable {
+indirect enum BackupJSON: Codable, Equatable, Hashable {
     case null
     case bool(Bool)
     case int(Int64)

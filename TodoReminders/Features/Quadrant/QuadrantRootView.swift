@@ -277,10 +277,8 @@ private struct QuadrantDetailView: View {
     @EnvironmentObject private var controller: QuadrantController
     @State private var selection = Set<String>()
     @State private var editMode: EditMode = .inactive
-    @State private var newTitle = ""
     @State private var confirmBulkDelete = false
     @State private var dropTargeted = false
-    @FocusState private var addFocused: Bool
     @Environment(\.isPixel) private var isPixel
     @PixelTheme private var px
 
@@ -288,12 +286,11 @@ private struct QuadrantDetailView: View {
         let rows = controller.items(in: quadrant, reminders: store, calendars: calendarStore)
         List(selection: $selection) {
             ForEach(rows) { item in
-                QuadrantDetailRow(item: item, quadrant: quadrant, listName: sourceName(item))
+                detailRow(item)
                     .appContextMenu(isEnabled: isPixel) {
                         let ids: Set<String> = selection.contains(item.key) ? selection : [item.key]
                         selectionMenu(ids, rows: rows)
                     }
-                    .appMenuPrimaryAction(isEnabled: isPixel && !editMode.isEditing) { open(item) }
                     .tag(item.key)
                     .listPixelRowRule(inset: 38)
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -348,8 +345,7 @@ private struct QuadrantDetailView: View {
         } isTargeted: { dropTargeted = $0 }
         .animation(.easeOut(duration: 0.15), value: dropTargeted)
         .appContextMenu(forSelectionType: String.self) { ids in selectionMenu(ids, rows: rows) } primaryAction: { ids in
-            guard !editMode.isEditing, ids.count == 1, let item = rows.first(where: { $0.key == ids.first }) else { return }
-            open(item)
+            // Inline rows handle normal taps.
         }
         .environment(\.editMode, $editMode)
         .navigationTitle(quadrant.title).navigationBarTitleDisplayMode(.inline).tint(quadrant.accent)
@@ -363,18 +359,47 @@ private struct QuadrantDetailView: View {
         } message: { Text("This cannot be undone.") }
     }
 
+    @ViewBuilder private func detailRow(_ item: QuadrantItem) -> some View {
+        if editMode.isEditing {
+            QuadrantDetailRow(item: item, quadrant: quadrant, listName: sourceName(item))
+        } else if let reminder = item.reminder, let listId = item.listId {
+            ReminderRow(ref: ReminderRef(listId: listId, reminder: reminder), showListName: true) { open(item) }
+                .draggable(CrossScreenDragPayload.quadrantItem(item, store: store, calendarStore: calendarStore).encodedString) {
+                    QuadrantDragPreview(title: item.title, tint: quadrant.accent)
+                        .onAppear { CrossScreenDrag.shared.begin(payload: CrossScreenDragPayload.quadrantItem(item, store: store, calendarStore: calendarStore)) }
+                }
+        } else if let event = item.event {
+            CalendarEventRow(occurrence: EventOccurrence(event: event, start: event.startAt, end: event.endAt), showsDate: true,
+                             onDelete: { _ in controller.deletePrompt = item }, onDetails: { _ in open(item) }, onOpen: { _ in open(item) })
+                .draggable(CrossScreenDragPayload.quadrantItem(item, store: store, calendarStore: calendarStore).encodedString) {
+                    QuadrantDragPreview(title: item.title, tint: calendarStore.color(for: event))
+                        .onAppear { CrossScreenDrag.shared.begin(payload: CrossScreenDragPayload.quadrantItem(item, store: store, calendarStore: calendarStore)) }
+                }
+        }
+    }
+
     private var quickAddRow: some View {
         HStack(spacing: 10) {
-            Image(systemName: "plus.circle.fill").font(.system(size: 22)).foregroundStyle(quadrant.accent)
-            TextField("New Reminder", text: $newTitle).focused($addFocused).submitLabel(.done).onSubmit(commitNew)
+            Button(action: beginNewReminder) {
+                HStack(spacing: 10) {
+                    Image(systemName: "plus.circle.fill").font(.system(size: 22)).foregroundStyle(quadrant.accent)
+                    Text("New Reminder").foregroundStyle(.secondary)
+                }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }.buttonStyle(.borderless)
             if let pasted = QuadrantClipboard.read(store: store) {
                 Button { paste(pasted) } label: { Image(systemName: "doc.on.clipboard") }.buttonStyle(.borderless)
             }
         }.padding(.vertical, 6).listRowSeparator(.hidden).selectionDisabled()
     }
-    private func commitNew() {
-        let added = withAnimation { store.quadrantAddReminder(title: newTitle, to: quadrant) }
-        newTitle = ""; if added { addFocused = true }
+    private func beginNewReminder() {
+        guard let list = store.reminderLists.first(where: { controller.isListIncluded($0.id) }) else { return }
+        var draft = Reminder(title: "")
+        if quadrant.isUrgent {
+            draft.dateEnabled = true; draft.timeEnabled = true; draft.dueAt = ReminderStore.quadrantNextHour()
+        }
+        draft = quadrantReminder(draft, movedTo: quadrant) ?? draft
+        InlineEditCoordinator.shared.newDraftId = draft.id
+        withAnimation { store.addReminder(draft, to: list.id) }
     }
     private func paste(_ item: QuadrantItem) {
         QuadrantClipboard.clear()
@@ -412,7 +437,7 @@ private struct QuadrantDetailView: View {
                 AppMenu {
                     QuadrantOptionsMenuContent(onSelect: { selection = []; editMode = .active }, quadrants: [quadrant])
                     Button { QuadrantPrintTools.print(rows, quadrant: quadrant, reminders: store, calendars: calendarStore) } label: { Label("Print", systemImage: "printer") }
-                } label: { Image(systemName: "ellipsis.circle") }
+                } label: { Image(systemName: "ellipsis") }
                 .tint(.primary)
                 .accessibilityLabel(Text("Matrix Options"))
             }

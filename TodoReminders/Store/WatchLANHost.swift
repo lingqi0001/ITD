@@ -4,6 +4,7 @@ import CryptoKit
 import Foundation
 import Network
 import SwiftUI
+import WatchConnectivity
 
 @MainActor
 private final class WatchLANHost: ObservableObject {
@@ -176,7 +177,105 @@ private final class WatchLANHost: ObservableObject {
     }
 }
 
-struct WatchLANHostView: View {
+private enum PhoneWatchState {
+    case checking, unsupported, unpaired, missingApp, unreachable, connected
+
+    static var current: Self {
+        guard WCSession.isSupported() else { return .unsupported }
+        let session = WCSession.default
+        guard session.activationState == .activated else { return .checking }
+        guard session.isPaired else { return .unpaired }
+        guard session.isWatchAppInstalled else { return .missingApp }
+        return session.isReachable ? .connected : .unreachable
+    }
+
+    var tint: Color {
+        switch self {
+        case .connected: .green
+        case .unreachable: .orange
+        default: .secondary
+        }
+    }
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .checking: "Checking connection…"
+        case .unsupported: "Watch Connectivity unavailable"
+        case .unpaired: "Not paired"
+        case .missingApp: "Chrono not installed"
+        case .unreachable: "Temporarily unreachable"
+        case .connected: "Connected"
+        }
+    }
+
+    var subtitle: LocalizedStringKey? {
+        switch self {
+        case .connected: "Apple Watch is available for live communication"
+        case .missingApp, .unreachable: "Apple Watch is paired"
+        case .unpaired: "No paired Apple Watch detected"
+        default: nil
+        }
+    }
+}
+
+private struct PhoneWatchStatusCard: View {
+    let state: PhoneWatchState
+    let now: Date
+
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 1) {
+                Image(systemName: "iphone")
+                Path { path in
+                    path.move(to: CGPoint(x: 0, y: 2))
+                    path.addLine(to: CGPoint(x: 34, y: 2))
+                }
+                .stroke(state.tint, style: StrokeStyle(lineWidth: 2, lineCap: .round,
+                                                       dash: state == .connected ? [] : [3, 4]))
+                .frame(width: 34, height: 4)
+                Image(systemName: "applewatch")
+                    .opacity(state == .unpaired ? 0.3 : 1)
+                    .overlay {
+                        Image(systemName: state == .connected ? "checkmark" : "circle.fill")
+                            .font(.system(size: state == .connected ? 17 : 5, weight: .bold))
+                            .foregroundStyle(state.tint)
+                    }
+            }
+            .font(.system(size: 50, weight: .light))
+            .accessibilityHidden(true)
+            .padding(.bottom, 8)
+            Text(state.title).font(.title3.weight(.semibold)).foregroundStyle(state.tint)
+            if let subtitle = state.subtitle { Text(subtitle).foregroundStyle(.secondary) }
+            if state == .connected || state == .unreachable || state == .missingApp || state == .unpaired {
+                Divider().padding(.vertical, 6)
+                footer.font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .padding()
+        .frame(maxWidth: .infinity)
+        .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(.quaternary) }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var footer: some View {
+        switch state {
+        case .unpaired: Text("Pair an Apple Watch in the Watch app")
+        case .missingApp: Text("Install Chrono on your Apple Watch")
+        case .connected, .unreachable:
+            if let date = WCSession.default.receivedApplicationContext[WatchListsMessage.lastAppliedAt] as? Date {
+                let relative = now.timeIntervalSince(date) < 60 ? String(localized: "Just now")
+                    : RelativeDateTimeFormatter().localizedString(for: date, relativeTo: now)
+                Text("Last sync: \(relative)")
+            } else {
+                Text("Last sync: Awaiting confirmation")
+            }
+        default: EmptyView()
+        }
+    }
+}
+
+struct WatchSyncView: View {
     @EnvironmentObject private var store: ReminderStore
     @EnvironmentObject private var countdownStore: CountdownStore
     @EnvironmentObject private var calendarStore: CalendarStore
@@ -186,6 +285,20 @@ struct WatchLANHostView: View {
 
     var body: some View {
         Form {
+            Section {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    PhoneWatchStatusCard(state: .current, now: context.date)
+                }
+                .listRowInsets(EdgeInsets())
+            }
+            DisclosureGroup("Watch Connectivity") {
+                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    Text(WatchReminderPublisher.diagnostics())
+                        .font(.footnote.monospaced())
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+            }
             Section {
                 if let link = host.connectionLink {
                     Text(link).font(.footnote.monospaced()).textSelection(.enabled)
@@ -202,20 +315,13 @@ struct WatchLANHostView: View {
                     }
                 }
                 if host.failed { Text("Connect this iPhone to Wi-Fi and allow Local Network access for Chrono.") }
+            } header: {
+                Text("Watch Local Network Sync")
             } footer: {
                 Text("Keep this screen open. Paste the entire connection link into Local Network Sync on your Watch. The link gives access to your reminder lists until you stop sharing.")
             }
-
-            Section("Watch Connectivity") {
-                TimelineView(.periodic(from: .now, by: 1)) { _ in
-                    Text(WatchReminderPublisher.diagnostics())
-                        .font(.footnote.monospaced())
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                }
-            }
         }
-        .navigationTitle("Watch Local Network Sync")
+        .navigationTitle("Sync with iWatch")
         .onDisappear { host.stop() }
         .onChange(of: scenePhase) { _, phase in if phase == .background { host.stop() } }
     }

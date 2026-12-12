@@ -151,7 +151,7 @@ struct WatchHomeView: View {
     }
 
     private func subtitle(for section: WatchHomeSection) -> Text? {
-        if section == .lists || section == .quadrant || section == .timers {
+        if section == .lists || section == .quadrant || section == .timers || section == .settings {
             return nil
         }
         if section == .countdown, !listStore.countdowns.isEmpty {

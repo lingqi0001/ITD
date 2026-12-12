@@ -9,6 +9,8 @@ struct TodoBackupEnvelope: Codable, Equatable {
     var repairedIds: Int = 0
     /// Nil for locally created envelopes; decoded snapshots retain their actual wire fields.
     var presentDataFields: Set<String>?
+    /// False when decoded from a legacy payload written before webLinks existed.
+    var includesWebLinks: Bool = true
 
     init(sourceId: String, exportedAt: Date = Date(), data: TodoBackupData, mediaIncluded: Bool = false) {
         self.sourceId = sourceId
@@ -16,6 +18,7 @@ struct TodoBackupEnvelope: Codable, Equatable {
         self.data = data
         self.mediaIncluded = mediaIncluded
         self.presentDataFields = nil
+        self.includesWebLinks = true
     }
 
     enum CodingKeys: String, CodingKey { case format, formatVersion, sourceId, exportedAt, mediaIncluded, data }
@@ -30,7 +33,12 @@ struct TodoBackupEnvelope: Codable, Equatable {
         mediaIncluded = try c.decode(Bool.self, forKey: .mediaIncluded)
         let rawData = try c.decode(BackupJSON.self, forKey: .data)
         presentDataFields = Set(rawData.object?.keys.map { $0 } ?? [])
+        let hasSidecar = (rawData["preferences"]?.array ?? []).contains {
+            $0["name"]?.string == TodoBackupCodec.webLinksPrefGroupName
+        }
         data = try c.decode(TodoBackupData.self, forKey: .data)
+        let hasDirectLinks = TodoBackupCodec.containsAnyWebLinks(data)
+        includesWebLinks = hasSidecar || hasDirectLinks
     }
 
     func encode(to encoder: Encoder) throws {
@@ -252,20 +260,37 @@ struct TodoBackupData: Codable, Equatable {
         intervals = try c.decodeIfPresent([IntervalSequence].self, forKey: .intervals) ?? []
         timerShortcuts = try c.decodeIfPresent([TimerPreset].self, forKey: .timerShortcuts) ?? []
         deletedCountdowns = try c.decodeIfPresent([DeletedCountdown].self, forKey: .deletedCountdowns) ?? []
-        preferences = try c.decodeIfPresent([BackupPreferenceGroup].self, forKey: .preferences) ?? []
+        let rawPrefs = try c.decodeIfPresent([BackupPreferenceGroup].self, forKey: .preferences) ?? []
+        let sidecarEntries = rawPrefs.first { $0.name == TodoBackupCodec.webLinksPrefGroupName }?.entries ?? []
+        preferences = rawPrefs.filter { $0.name != TodoBackupCodec.webLinksPrefGroupName }
+        let sidecarMap = TodoBackupCodec.parseWebLinksPrefEntries(sidecarEntries)
+        if !sidecarMap.isEmpty {
+            TodoBackupCodec.applyWebLinksSidecar(
+                lists: &lists,
+                templates: &templates,
+                recentlyDeleted: &recentlyDeleted,
+                countdowns: &countdowns,
+                byKey: sidecarMap
+            )
+        }
     }
 }
 
 enum TodoBackupCodec {
     static let maxBytes = 10 * 1024 * 1024
+    static let webLinksPrefGroupName = "todo_web_links"
+    private static let webLinksChunkLimit = 900_000
 
     static func encode(_ data: TodoBackupData, sourceId: String, includeMedia: Bool = false) throws -> Data {
-        let clean = includeMedia ? data : withoutMedia(data)
-        let envelope = TodoBackupEnvelope(sourceId: sourceId, data: clean, mediaIncluded: includeMedia)
+        var wire = includeMedia ? data : withoutMedia(data)
+        let sidecarGroup = encodeWebLinksPrefGroup(wire)
+        wire = stripAllReminderWebLinks(wire)
+        wire.preferences = wire.preferences.filter { $0.name != webLinksPrefGroupName } + [sidecarGroup]
+        let envelope = TodoBackupEnvelope(sourceId: sourceId, data: wire, mediaIncluded: includeMedia)
         let encoder = JSONEncoder(); encoder.dateEncodingStrategy = BackupJSONCodec.milliseconds; encoder.outputFormatting = [.sortedKeys]
-        let data = try encoder.encode(envelope)
-        guard data.count <= maxBytes else { throw BackupError("Backup exceeds the 10 MB limit") }
-        return data
+        let encoded = try encoder.encode(envelope)
+        guard encoded.count <= maxBytes else { throw BackupError("Backup exceeds the 10 MB limit") }
+        return encoded
     }
 
     static func withoutMedia(_ data: TodoBackupData) -> TodoBackupData {
@@ -296,6 +321,242 @@ enum TodoBackupCodec {
         r.imageUris = []
         r.subtasks = r.subtasks.map { s in var copy = s; copy.details = copy.details.map(stripMedia); return copy }
         return r
+    }
+
+    static func stripWebLinks(_ reminder: Reminder) -> Reminder {
+        var r = reminder
+        r.webLinks = []
+        r.subtasks = r.subtasks.map { s in var copy = s; copy.details = copy.details.map(stripWebLinks); return copy }
+        return r
+    }
+
+    static func stripAllReminderWebLinks(_ data: TodoBackupData) -> TodoBackupData {
+        var out = data
+        out.lists = out.lists.map { item in var v = item; v.list.reminders = v.list.reminders.map(stripWebLinks); return v }
+        out.templates = out.templates.map { item in var v = item; v.reminders = v.reminders.map(stripWebLinks); return v }
+        out.recentlyDeleted = out.recentlyDeleted.map { item in var v = item; v.reminder = stripWebLinks(v.reminder); return v }
+        out.countdowns = out.countdowns.map { item in var v = item; v.reminder = stripWebLinks(v.reminder); return v }
+        return out
+    }
+
+    static func containsAnyWebLinks(_ data: TodoBackupData) -> Bool {
+        func hasLinks(_ r: Reminder) -> Bool {
+            if !r.webLinks.isEmpty { return true }
+            return r.subtasks.contains { $0.details.map(hasLinks) ?? false }
+        }
+        return data.lists.contains { $0.list.reminders.contains(where: hasLinks) } ||
+            data.templates.contains { $0.reminders.contains(where: hasLinks) } ||
+            data.recentlyDeleted.contains { hasLinks($0.reminder) } ||
+            data.countdowns.contains { hasLinks($0.reminder) }
+    }
+
+    static func encodeWebLinksPrefGroup(_ data: TodoBackupData) -> BackupPreferenceGroup {
+        var byKey: [String: [ReminderWebLink]] = [:]
+        func collect(_ r: Reminder, prefix: String) {
+            if !r.webLinks.isEmpty { byKey["\(prefix)\(r.id)"] = r.webLinks }
+            for sub in r.subtasks {
+                if let details = sub.details, !details.webLinks.isEmpty {
+                    byKey["\(prefix)sub:\(sub.id)"] = details.webLinks
+                }
+            }
+        }
+        for wrapper in data.lists {
+            for r in wrapper.list.reminders { collect(r, prefix: "") }
+        }
+        for del in data.recentlyDeleted { collect(del.reminder, prefix: "") }
+        for cd in data.countdowns { collect(cd.reminder, prefix: "") }
+        for tpl in data.templates {
+            let prefix = "tpl:\(tpl.id):"
+            for r in tpl.reminders { collect(r, prefix: prefix) }
+        }
+
+        var entries = [BackupPreferenceEntry(key: "v", type: "string", value: "1")]
+        guard !byKey.isEmpty else { return BackupPreferenceGroup(name: webLinksPrefGroupName, entries: entries) }
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        var chunkIndex = 0
+        var chunkMap: [String: [ReminderWebLink]] = [:]
+        var chunkBytes = 2
+
+        for key in byKey.keys.sorted() {
+            guard let links = byKey[key], !links.isEmpty,
+                  let itemData = try? encoder.encode(links) else { continue }
+            let approx = key.utf8.count + itemData.count + 6
+            if !chunkMap.isEmpty && chunkBytes + approx > webLinksChunkLimit,
+               let chunkData = try? encoder.encode(chunkMap),
+               let chunkJson = String(data: chunkData, encoding: .utf8) {
+                entries.append(BackupPreferenceEntry(key: "links_\(chunkIndex)", type: "string", value: chunkJson))
+                chunkIndex += 1
+                chunkMap = [:]
+                chunkBytes = 2
+            }
+            chunkMap[key] = links
+            chunkBytes += approx
+        }
+        if !chunkMap.isEmpty,
+           let chunkData = try? encoder.encode(chunkMap),
+           let chunkJson = String(data: chunkData, encoding: .utf8) {
+            entries.append(BackupPreferenceEntry(key: "links_\(chunkIndex)", type: "string", value: chunkJson))
+        }
+        return BackupPreferenceGroup(name: webLinksPrefGroupName, entries: entries)
+    }
+
+    static func parseWebLinksPrefEntries(_ entries: [BackupPreferenceEntry]) -> [String: [ReminderWebLink]] {
+        var out: [String: [ReminderWebLink]] = [:]
+        let decoder = JSONDecoder()
+        for entry in entries where entry.key != "v" && entry.type == "string" {
+            guard let rawData = entry.value.data(using: .utf8),
+                  let map = try? decoder.decode([String: [ReminderWebLink]].self, from: rawData) else { continue }
+            for (k, links) in map where !links.isEmpty {
+                out[k] = links
+            }
+        }
+        return out
+    }
+
+    static func applyWebLinksSidecar(
+        lists: inout [AndroidBackupList],
+        templates: inout [AndroidBackupTemplate],
+        recentlyDeleted: inout [DeletedReminder],
+        countdowns: inout [BackupCountdown],
+        byKey: [String: [ReminderWebLink]]
+    ) {
+        func hydrate(_ r: Reminder, prefix: String) -> Reminder {
+            var copy = r
+            if let found = byKey["\(prefix)\(r.id)"] ?? byKey[r.id], !found.isEmpty {
+                copy.webLinks = found
+            }
+            copy.subtasks = copy.subtasks.map { sub in
+                var s = sub
+                if var details = s.details {
+                    if let subFound = byKey["\(prefix)sub:\(sub.id)"] ?? byKey["sub:\(sub.id)"], !subFound.isEmpty {
+                        details.webLinks = subFound
+                    }
+                    s.details = details
+                }
+                return s
+            }
+            return copy
+        }
+        for i in lists.indices {
+            lists[i].list.reminders = lists[i].list.reminders.map { hydrate($0, prefix: "") }
+        }
+        for i in templates.indices {
+            let prefix = "tpl:\(templates[i].id):"
+            templates[i].reminders = templates[i].reminders.map { hydrate($0, prefix: prefix) }
+        }
+        for i in recentlyDeleted.indices {
+            recentlyDeleted[i].reminder = hydrate(recentlyDeleted[i].reminder, prefix: "")
+        }
+        for i in countdowns.indices {
+            countdowns[i].reminder = hydrate(countdowns[i].reminder, prefix: "")
+        }
+    }
+
+    static func normalizeWebUrl(_ raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.rangeOfCharacter(from: .whitespacesAndNewlines) == nil else { return nil }
+        let hasScheme = trimmed.range(of: #"^[a-zA-Z][a-zA-Z0-9+.-]*://"#, options: .regularExpression) != nil
+        let candidate = hasScheme ? trimmed : "https://" + trimmed
+        guard let components = URLComponents(string: candidate),
+              let scheme = components.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              (components.user ?? "").isEmpty,
+              (components.password ?? "").isEmpty,
+              let host = components.host, !host.isEmpty else {
+            return nil
+        }
+        if !hasScheme && !host.contains(".") && host.lowercased() != "localhost" && !host.hasPrefix("[") {
+            return nil
+        }
+        guard let href = components.url?.absoluteString, href.count <= 8_192 else { return nil }
+        return href
+    }
+
+    static func reconcileUrlAndWebLinks(_ reminder: Reminder) -> Reminder {
+        guard !reminder.webLinks.isEmpty else { return reminder }
+        let normUrl = normalizeWebUrl(reminder.url)
+        let firstNorm = reminder.webLinks.first.flatMap { normalizeWebUrl($0.url) }
+        guard let normUrl, firstNorm != normUrl else { return reminder }
+        var out = reminder
+        var seen: Set<String> = [normUrl]
+        var next: [ReminderWebLink] = [ReminderWebLink(url: normUrl)]
+        for link in reminder.webLinks {
+            guard let norm = normalizeWebUrl(link.url), seen.insert(norm).inserted else { continue }
+            next.append(ReminderWebLink(url: norm, title: link.title, icon: link.icon, state: link.state))
+        }
+        out.webLinks = next
+        return out
+    }
+
+    static func preserveMissingWebLinks(_ data: TodoBackupData, local: TodoBackupData) -> TodoBackupData {
+        var localByKey: [String: Reminder] = [:]
+        func index(_ r: Reminder, prefix: String) {
+            localByKey["\(prefix)\(r.id)"] = r
+            for sub in r.subtasks {
+                if let details = sub.details { localByKey["\(prefix)sub:\(sub.id)"] = details }
+            }
+        }
+        for wrapper in local.lists {
+            for r in wrapper.list.reminders { index(r, prefix: "") }
+        }
+        for del in local.recentlyDeleted { index(del.reminder, prefix: "") }
+        for cd in local.countdowns { index(cd.reminder, prefix: "") }
+        for tpl in local.templates {
+            let prefix = "tpl:\(tpl.id):"
+            for r in tpl.reminders { index(r, prefix: prefix) }
+        }
+        guard !localByKey.isEmpty else { return data }
+
+        func mergeLinks(_ remote: Reminder, mine: Reminder?) -> [ReminderWebLink] {
+            guard remote.webLinks.isEmpty, let mine, !mine.webLinks.isEmpty else { return remote.webLinks }
+            let normRemote = normalizeWebUrl(remote.url)
+            let normLocal = normalizeWebUrl(mine.url) ?? mine.webLinks.first.flatMap { normalizeWebUrl($0.url) }
+            if normRemote == normLocal { return mine.webLinks }
+            if let normRemote {
+                var seen: Set<String> = [normRemote]
+                var next: [ReminderWebLink] = [ReminderWebLink(url: normRemote)]
+                for link in mine.webLinks.dropFirst() {
+                    guard let norm = normalizeWebUrl(link.url), seen.insert(norm).inserted else { continue }
+                    next.append(ReminderWebLink(url: norm, title: link.title, icon: link.icon, state: link.state))
+                }
+                return next
+            }
+            return mine.webLinks.count > 1 ? Array(mine.webLinks.dropFirst()) : []
+        }
+
+        func restore(_ r: Reminder, prefix: String) -> Reminder {
+            var copy = r
+            let mine = localByKey["\(prefix)\(r.id)"] ?? localByKey[r.id]
+            copy.webLinks = mergeLinks(r, mine: mine)
+            copy.subtasks = copy.subtasks.map { sub in
+                var s = sub
+                if var details = s.details {
+                    let subMine = localByKey["\(prefix)sub:\(sub.id)"] ?? localByKey["sub:\(sub.id)"]
+                    details.webLinks = mergeLinks(details, mine: subMine)
+                    s.details = details
+                }
+                return s
+            }
+            return copy
+        }
+
+        var result = data
+        for i in result.lists.indices {
+            result.lists[i].list.reminders = result.lists[i].list.reminders.map { restore($0, prefix: "") }
+        }
+        for i in result.templates.indices {
+            let prefix = "tpl:\(result.templates[i].id):"
+            result.templates[i].reminders = result.templates[i].reminders.map { restore($0, prefix: prefix) }
+        }
+        for i in result.recentlyDeleted.indices {
+            result.recentlyDeleted[i].reminder = restore(result.recentlyDeleted[i].reminder, prefix: "")
+        }
+        for i in result.countdowns.indices {
+            result.countdowns[i].reminder = restore(result.countdowns[i].reminder, prefix: "")
+        }
+        return result
     }
 
     static func validate(_ data: TodoBackupData) throws {
@@ -342,7 +603,9 @@ enum TodoBackupCodec {
 
     private static func validateReminder(_ r: Reminder, active: inout Set<String>, subtasks: inout Set<String>, depth: Int) throws {
         guard depth <= 6, !r.id.isEmpty, r.title.count <= 2_000, r.notes.count <= 20_000,
-              r.url.count <= 8_192, (0...3).contains(r.priority), r.tags.count <= 100,
+              r.url.count <= 8_192, r.webLinks.count <= 200,
+              r.webLinks.allSatisfy({ $0.url.count <= 8_192 && $0.title.count <= 2_000 && $0.icon.count <= 24_000 }),
+              (0...3).contains(r.priority), r.tags.count <= 100,
               Set(r.tags).count == r.tags.count, r.subtasks.count <= 200 else { throw BackupError("Invalid reminder") }
         if let zone = r.timeZoneId, TimeZone(identifier: zone) == nil { throw BackupError("Unknown time zone") }
         if depth == 0 {

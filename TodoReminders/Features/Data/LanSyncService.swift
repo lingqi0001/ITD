@@ -80,7 +80,7 @@ private enum LanCrypto {
 }
 
 /// Length-prefixed frames over an NWConnection; JSON messages are AES-GCM sealed once keys are set.
-private final class LanFramedConnection {
+final class LanFramedConnection {
     static let maxFrame = 16 * 1024 * 1024
     let connection: NWConnection
     private let queue: DispatchQueue
@@ -186,6 +186,12 @@ private final class LanFramedConnection {
     }
 
     func receive(_ type: String) async throws -> [String: Any] {
+        let message = try await receiveAny()
+        guard message["t"] as? String == type else { throw LanSyncError.unexpected }
+        return message
+    }
+
+    func receiveAny() async throws -> [String: Any] {
         guard let receiveKey else { throw LanSyncError.unexpected }
         let raw = try await receiveRaw()
         guard raw.count >= 16 else { throw LanSyncError.unexpected }
@@ -197,7 +203,6 @@ private final class LanFramedConnection {
             throw LanSyncError.unexpected
         }
         if message["t"] as? String == "error" { throw LanSyncService.peerError(message["message"] as? String) }
-        guard message["t"] as? String == type else { throw LanSyncError.unexpected }
         return message
     }
 }
@@ -229,6 +234,22 @@ private enum LanPairStore {
         SecItemAdd(query.merging(attributes) { _, new in new } as CFDictionary, nil)
     }
 
+    static func remove(_ peerId: String) {
+        SecItemDelete([kSecClass as String: kSecClassGenericPassword,
+                       kSecAttrService as String: service, kSecAttrAccount as String: peerId] as CFDictionary)
+    }
+
+    /// Device ids of every paired peer.
+    static func allIds() -> [String] {
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service, kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitAll]
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let items = result as? [[String: Any]] else { return [] }
+        return items.compactMap { $0[kSecAttrAccount as String] as? String }
+    }
+
     static func removeAll() {
         SecItemDelete([kSecClass as String: kSecClassGenericPassword,
                        kSecAttrService as String: service] as CFDictionary)
@@ -237,6 +258,10 @@ private enum LanPairStore {
 
 @MainActor
 final class LanSyncService: ObservableObject {
+    /// One service for the whole app: it runs while the app is active so edits can reach the
+    /// devices chosen for auto sync.
+    static let shared = LanSyncService()
+
     static let serviceType = "_chronosync._tcp"
     static let defaultPort: UInt16 = 47321
     static let protocolVersion = 1
@@ -250,6 +275,75 @@ final class LanSyncService: ObservableObject {
     @Published private(set) var statusIsError = false
     @Published private(set) var confirmation: LanConfirmation?
     @Published private(set) var pairRevision = 0
+    /// Bumped when auto-sync settings or per-device records change.
+    @Published private(set) var autoRevision = 0
+
+    // MARK: Auto sync and paired-device records
+
+    private let defaults = UserDefaults.standard
+    private var pendingPeers = Set<String>()
+    private var ignoreChangesUntil = Date.distantPast
+    private var autoTask: Task<Void, Never>?
+
+    var discoverable: Bool {
+        get { defaults.object(forKey: "lan.discoverable") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "lan.discoverable"); autoRevision += 1 }
+    }
+    var syncImages: Bool {
+        get { defaults.object(forKey: "lan.syncImages") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "lan.syncImages"); autoRevision += 1 }
+    }
+    var autoSyncEnabled: Bool {
+        get { defaults.bool(forKey: "lan.autoSync") }
+        set { defaults.set(newValue, forKey: "lan.autoSync"); autoRevision += 1 }
+    }
+    var autoPeers: Set<String> {
+        get { Set(defaults.stringArray(forKey: "lan.autoPeers") ?? []) }
+        set { defaults.set(Array(newValue), forKey: "lan.autoPeers"); autoRevision += 1 }
+    }
+    func lastSync(_ peerId: String) -> Date? { defaults.object(forKey: "lan.time.\(peerId)") as? Date }
+    func peerName(_ peerId: String) -> String? { defaults.string(forKey: "lan.name.\(peerId)") }
+    func peerKind(_ peerId: String) -> String { defaults.string(forKey: "lan.kind.\(peerId)") ?? "phone" }
+
+    /// Every device paired before, nearby or not.
+    func pairedDevices() -> [(id: String, name: String)] {
+        LanPairStore.allIds().map { id in
+            (id, peerName(id) ?? peers.first { $0.id == id }?.name ?? String(id.prefix(8)))
+        }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    func forget(_ peerId: String) {
+        LanPairStore.remove(peerId)
+        try? FileManager.default.removeItem(at: baselineURL(peerId))
+        autoPeers.remove(peerId)
+        pairRevision += 1
+    }
+
+    /// Local edits: every chosen device owes a sync; ones that are away get it when they show up.
+    func localChanged() {
+        guard autoSyncEnabled, Date() > ignoreChangesUntil else { return }
+        pendingPeers.formUnion(autoPeers)
+        scheduleAuto(after: 3)
+    }
+
+    /// Syncs every nearby paired device in turn.
+    func syncAll() {
+        pendingPeers.formUnion(peers.filter { isPaired($0.id) }.map(\.id))
+        scheduleAuto(after: 0)
+    }
+
+    private func scheduleAuto(after seconds: Double) {
+        autoTask?.cancel()
+        autoTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            guard let self, !Task.isCancelled else { return }
+            while self.sessionActive { try? await Task.sleep(nanoseconds: 1_000_000_000) }
+            let due = self.peers.filter { self.pendingPeers.contains($0.id) && self.isPaired($0.id) }
+            guard let next = due.first else { return }
+            self.sync(with: next)
+            if due.count > 1 { self.scheduleAuto(after: 1.5) }
+        }
+    }
 
     private weak var backup: TodoBackupService?
     private let queue = DispatchQueue(label: "com.todo.reminders.lansync")
@@ -402,6 +496,9 @@ final class LanSyncService: ObservableObject {
             found.append(LanPeer(id: peerId, name: name, endpoint: result.endpoint, kind: kind))
         }
         peers = found.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        if autoSyncEnabled, found.contains(where: { pendingPeers.contains($0.id) }) {
+            scheduleAuto(after: 1)
+        }
     }
 
     private func accept(_ connection: NWConnection) {
@@ -488,11 +585,14 @@ final class LanSyncService: ObservableObject {
         guard let backup else { throw LanSyncError.unexpected }
         let myId = deviceId
         let privateKey = P256.KeyAgreement.PrivateKey()
-        let mine = try JSONSerialization.data(withJSONObject: [
+        var helloFields: [String: Any] = [
             "t": "hello", "v": Self.protocolVersion, "id": myId, "name": deviceName,
             "pk": privateKey.publicKey.derRepresentation.base64EncodedString(),
             "nonce": LanCrypto.random(16).base64EncodedString(),
-        ] as [String: Any])
+        ]
+        // Older peers ignore unknown hello fields, so image sync only runs when both offer it.
+        if syncImages { helloFields["media"] = true }
+        let mine = try JSONSerialization.data(withJSONObject: helloFields)
         let theirs: Data
         if isClient {
             try await connection.sendRaw(mine)
@@ -569,6 +669,8 @@ final class LanSyncService: ObservableObject {
         }
         guard try await reader.value else { throw LanSyncError.declined }
         if !trusted { LanPairStore.save(newPairKey, for: peerId) }
+        defaults.set(peerName, forKey: "lan.name.\(peerId)")
+        if let kind = peers.first(where: { $0.id == peerId })?.kind { defaults.set(kind, forKey: "lan.kind.\(peerId)") }
 
         statusText = String(format: String(localized: "Syncing with %@…"), peerName)
         let local = backup.capture()
@@ -595,6 +697,16 @@ final class LanSyncService: ObservableObject {
             if let text = mergedMessage["data"] as? String { writeBaseline(Data(text.utf8), peerId: peerId) }
             try await connection.send(["t": "done"])
         }
+        // Both hellos offered images (older versions never do): exchange them after the data sync.
+        if syncImages, (hello["media"] as? Bool) == true {
+            statusText = String(format: String(localized: "Syncing images with %@…"), peerName)
+            try await LanMedia.run(connection, isClient: isClient, peerId: peerId, store: backup.reminders) { [weak self] in
+                self?.ignoreChangesUntil = Date().addingTimeInterval(2)
+            }
+        }
+        defaults.set(Date(), forKey: "lan.time.\(peerId)")
+        pendingPeers.remove(peerId)
+        autoRevision += 1
         return peerName
     }
 
@@ -632,7 +744,9 @@ final class LanSyncService: ObservableObject {
     private func applyIfNeeded(_ target: FullTodoSnapshot, local: FullTodoSnapshot, backup: TodoBackupService) throws {
         guard !CloudSnapshotMerger.equivalent(target.data, local.data) else { return }
         guard CloudSnapshotMerger.equivalent(backup.capture().data, local.data) else { throw LanSyncError.changed }
-        // Applying through the stores also triggers a cloud upload of the merged result.
+        // Applying through the stores also triggers a cloud upload of the merged result; it is the
+        // peer's data, so it must not trigger an auto sync back out.
+        ignoreChangesUntil = Date().addingTimeInterval(2)
         try backup.commit(ImportPlan(mode: .replace, result: target, counts: ImportCounts(), warnings: [], newMappings: []))
     }
 

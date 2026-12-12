@@ -25,18 +25,38 @@ struct WatchIntervalSegmentPayload: Codable, Equatable, Hashable, Sendable {
     var title: String
     var seconds: Int
     var kindRaw: String
+    /// Round / stage numbering from the iPhone runner (0 for warm-up and cool-down). Optional for older builds.
+    var round: Int? = nil
+    var rounds: Int? = nil
+    var stage: Int? = nil
+}
+
+/// The simple shape of one iPhone interval stage, so the Watch stage editor can open an iPhone activity.
+struct WatchIntervalStagePayload: Codable, Equatable, Hashable, Sendable {
+    var name: String
+    var warmupSeconds: Int
+    var focusSeconds: Int
+    var restSeconds: Int
+    var cooldownSeconds: Int
+    var rounds: Int
 }
 
 struct WatchIntervalPresetPayload: Codable, Identifiable, Equatable, Hashable, Sendable {
     var id: String
     var title: String
     var segments: [WatchIntervalSegmentPayload]
+    var stages: [WatchIntervalStagePayload]? = nil
 }
 
 struct WatchTimerSyncState: Codable, Equatable, Sendable {
+    /// When the run state (countdown / stopwatch / interval / face / palette) last changed on the sending device.
+    /// It is a change time, not a send time: a re-sent unchanged state must never look newer.
     var updatedAtMs: Int64
     var styleID: String
     var paletteID: String
+    /// When the preset lists last changed; presets are applied on their own clock so a newer run state on one
+    /// side never discards preset edits made on the other.
+    var presetsUpdatedAtMs: Int64? = nil
     var countdownPresets: [WatchTimerPresetPayload]? = nil
     var intervalPresets: [WatchIntervalPresetPayload]? = nil
 
@@ -181,6 +201,7 @@ struct WatchListRequest: Codable, Sendable {
     enum Action: String, Codable, Sendable { case refresh, add, toggle, update, addSubtask, delete, indent, outdent, timerSync }
 
     var action: Action
+    var operationID: UUID? = nil
     var calendarMonth: Date? = nil
     var listID: String? = nil
     var targetListID: String? = nil
@@ -190,7 +211,10 @@ struct WatchListRequest: Codable, Sendable {
 }
 
 enum WatchListsMessage {
+    static let lastAppliedAt = "chrono.watch.lastAppliedAt"
     static let snapshot = "chrono.watch.lists.snapshot"
     static let request = "chrono.watch.lists.request"
     static let accepted = "chrono.watch.lists.accepted"
+    /// Version of the iPhone snapshot that carries the change, sent when the reply itself has no snapshot.
+    static let version = "chrono.watch.lists.version"
 }

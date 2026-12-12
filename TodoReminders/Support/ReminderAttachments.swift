@@ -15,6 +15,23 @@ enum ReminderAttachments {
         return UIImage(contentsOfFile: directory.appendingPathComponent(String(name)).path)
     }
 
+    /// The file bytes behind an "attachment:" reference.
+    static func data(for reference: String) -> Data? {
+        guard reference.hasPrefix("attachment:"),
+              let name = reference.split(separator: ":", maxSplits: 1).last,
+              !name.contains("/"), !name.contains("\\") else { return nil }
+        return try? Data(contentsOf: directory.appendingPathComponent(String(name)))
+    }
+
+    /// Stores bytes as they are (already JPEG/PNG from another device) under [name].
+    static func saveRaw(_ data: Data, name: String) -> String? {
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try data.write(to: directory.appendingPathComponent(name), options: .atomic)
+            return "attachment:" + name
+        } catch { return nil }
+    }
+
     static func save(_ images: [Data]) throws -> [String] {
         guard !images.isEmpty else { return [] }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

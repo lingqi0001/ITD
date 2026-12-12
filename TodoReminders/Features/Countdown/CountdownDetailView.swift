@@ -19,6 +19,9 @@ struct CountdownItemDetailView: View {
     @State private var openTimerAfterDetails = false
     @State private var showingTimer = false
     @State private var cardSize: CGSize = .zero
+    @State private var cardFrame: CGRect = .zero
+    @State private var pageFrame: CGRect = .zero
+    @State private var face: CountdownPreviewStyle? = nil
 
     private var resolved: CountdownItem? {
         switch route {
@@ -101,27 +104,111 @@ struct CountdownItemDetailView: View {
         }
     }
 
+    /// One face of the card: the classic cover, or one of the preview styles with its own glow.
+    @ViewBuilder
+    private func faceCard(_ style: CountdownPreviewStyle, _ item: CountdownItem, cover: UIImage?,
+                          palette: CountdownStylePalette, data: CountdownStyleData) -> some View {
+        if style == .cover {
+            CountdownDetailCard(item: item, now: now, cover: cover)
+        } else {
+            // A real print gets photo-paper corners instead of the card's soft ones.
+            // Every face keeps the cover's own light; faces where the photo fills the card also get its rim.
+            let base = Color(argb: item.resolvedArgb)
+            let shape = RoundedRectangle(cornerRadius: style == .polaroid ? 10 : 30, style: .continuous)
+            let fullBleed = cover != nil && [.sentence, .grid, .flip].contains(style)
+            CountdownStyleFace(style: style, data: data, palette: palette, photo: cover)
+                .clipShape(shape)
+                .overlay {
+                    if fullBleed {
+                        shape.strokeBorder(
+                            LinearGradient(
+                                stops: [
+                                    .init(color: Color.white.opacity(0.10), location: 0),
+                                    .init(color: Color.white.opacity(0.06), location: 0.55),
+                                    .init(color: CountdownPalette.mix(cover?.dominantCoverColor ?? base, Color.white, 0.55).opacity(0.75), location: 1),
+                                ],
+                                startPoint: .top, endPoint: .bottom
+                            ),
+                            lineWidth: 1.2
+                        )
+                    }
+                }
+                .shadow(color: (cover?.dominantCoverColor ?? base).opacity(0.75), radius: 30)
+        }
+    }
+
+    /// The whole page without its buttons and page controls: backdrop, glow and the current face.
+    private func shareScene(_ item: CountdownItem, cover: UIImage?, palette: CountdownStylePalette,
+                            data: CountdownStyleData) -> some View {
+        ZStack(alignment: .topLeading) {
+            CountdownDetailBackdrop(argb: item.resolvedArgb, cover: cover, transparent: item.isTransparent)
+            faceCard(face ?? .cover, item, cover: cover, palette: palette, data: data)
+                .frame(width: cardFrame.width, height: cardFrame.height)
+                .offset(x: cardFrame.minX - pageFrame.minX, y: cardFrame.minY - pageFrame.minY)
+        }
+    }
+
     private func content(_ item: CountdownItem) -> some View {
         let cover = CountdownCoverStore.image(for: item.imagePath, maxPixel: 1400)
         let pageDark = cover != nil || item.isTransparent || CountdownPalette.pageIsDark(item.resolvedArgb)
-        return CountdownDetailCard(item: item, now: now, cover: cover)
-            .measurePreviewCard($cardSize)
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .padding(.bottom, 26)
+        let palette = CountdownStylePalette(argb: item.resolvedArgb)
+        let data = CountdownStyleData(item: item, now: now)
+        let styles = CountdownPreviewStyle.allCases
+        let index = styles.firstIndex(of: face ?? .cover) ?? 0
+        return VStack(spacing: 0) {
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 0) {
+                    ForEach(styles) { style in
+                        faceCard(style, item, cover: cover, palette: palette, data: data)
+                            .background(GeometryReader { geo in
+                                Color.clear.preference(key: PreviewCardFrameKey.self,
+                                                       value: style == (face ?? .cover) ? geo.frame(in: .global) : nil)
+                            })
+                            .padding(.horizontal, 16)
+                            .padding(.top, 8)
+                            .padding(.bottom, 8)
+                            .containerRelativeFrame(.horizontal)
+                            .id(style)
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollTargetBehavior(.paging)
+            .scrollPosition(id: $face)
+            .scrollIndicators(.hidden)
+            .scrollClipDisabled()
+            .onPreferenceChange(PreviewCardFrameKey.self) { frame in
+                if let frame {
+                    cardFrame = frame
+                    cardSize = frame.size
+                }
+            }
+            CountdownPreviewPagerControls(count: styles.count, current: index) { i in
+                withAnimation(.snappy) { face = styles[min(max(i, 0), styles.count - 1)] }
+            }
+            .padding(.bottom, 6)
+        }
             .liftedCardEntrance()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background {
                 CountdownDetailBackdrop(argb: item.resolvedArgb, cover: cover, transparent: item.isTransparent)
                     .ignoresSafeArea()
+                    .background(GeometryReader { geo in
+                        Color.clear.preference(key: PreviewPageFrameKey.self, value: geo.frame(in: .global))
+                    })
+            }
+            .onPreferenceChange(PreviewPageFrameKey.self) { pageFrame = $0 }
+            .onAppear { if face == nil { face = CountdownPreviewStyleStore.get(item.id) } }
+            .onChange(of: face) { _, new in
+                if let new { CountdownPreviewStyleStore.set(item.id, new) }
             }
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbarColorScheme(pageDark ? .dark : .light, for: .navigationBar)
         .toolbar {
             AppToolbarItemGroup(placement: .topBarTrailing) {
-                PreviewCardShareButton(size: cardSize) {
-                    CountdownDetailCard(item: item, now: now, cover: cover)
+                PreviewCardShareButton(size: pageFrame.size) {
+                    shareScene(item, cover: cover, palette: palette, data: data)
                 } label: {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
@@ -148,6 +235,16 @@ struct CountdownItemDetailView: View {
     }
 }
 
+
+private struct PreviewCardFrameKey: PreferenceKey {
+    static var defaultValue: CGRect? = nil
+    static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) { value = nextValue() ?? value }
+}
+
+private struct PreviewPageFrameKey: PreferenceKey {
+    static var defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = nextValue() }
+}
 
 private struct PreviewCardSizeKey: PreferenceKey {
     static var defaultValue: CGSize = .zero

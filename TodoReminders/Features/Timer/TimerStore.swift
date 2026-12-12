@@ -114,6 +114,8 @@ final class TimerStore: ObservableObject {
         static let recents = "timer.recents"
         static let sequences = "timer.intervals"
         static let active = "timer.activeState"
+        static let watchSyncUpdatedAt = "timer.watchSync.updatedAt"
+        static let watchPresetsUpdatedAt = "timer.watchSync.presetsUpdatedAt"
     }
 
     static let endNotificationId = "timer.end"
@@ -507,6 +509,7 @@ final class TimerStore: ObservableObject {
 
     private func persistPresets() {
         defaults.set(Self.encode(presets), forKey: Keys.presets)
+        markWatchPresetsChanged()
         afterChange()
     }
 
@@ -610,6 +613,7 @@ final class TimerStore: ObservableObject {
 
     private func persistSequences() {
         defaults.set(Self.encode(sequences), forKey: Keys.sequences)
+        markWatchPresetsChanged()
     }
 
     // MARK: - Ticking
@@ -620,22 +624,48 @@ final class TimerStore: ObservableObject {
 
     var onWatchSyncNeeded: (() -> Void)?
     private var isApplyingWatchSync = false
-    private var lastWatchSyncUpdatedAtMs: Int64 = 0
+    /// When the run state last changed here (or was taken from the Watch). Persisted so a relaunch neither
+    /// looks newer than a later Watch change nor older than its own restored timer. 1 = "never changed" but
+    /// still newer than a fresh Watch (0), so the Watch picks up an iPhone timer restored from disk.
+    private lazy var lastWatchSyncUpdatedAtMs: Int64 = Self.storedWatchStamp(Keys.watchSyncUpdatedAt)
+    /// When the preset / activity lists last changed here (or were taken from the Watch).
+    private lazy var watchPresetsUpdatedAtMs: Int64 = Self.storedWatchStamp(Keys.watchPresetsUpdatedAt)
+
+    private static func storedWatchStamp(_ key: String) -> Int64 {
+        max((UserDefaults.standard.object(forKey: key) as? NSNumber)?.int64Value ?? 1, 1)
+    }
 
     private func notifyWatchSync() {
         guard !isApplyingWatchSync else { return }
-        lastWatchSyncUpdatedAtMs = TimerClock.nowMs()
+        lastWatchSyncUpdatedAtMs = max(TimerClock.nowMs(), lastWatchSyncUpdatedAtMs + 1)
+        defaults.set(NSNumber(value: lastWatchSyncUpdatedAtMs), forKey: Keys.watchSyncUpdatedAt)
         onWatchSyncNeeded?()
     }
 
-    func exportWatchTimerState(now: Int64 = TimerClock.nowMs()) -> WatchTimerSyncState {
+    private func markWatchPresetsChanged() {
+        guard !isApplyingWatchSync else { return }
+        watchPresetsUpdatedAtMs = max(TimerClock.nowMs(), watchPresetsUpdatedAtMs + 1)
+        defaults.set(NSNumber(value: watchPresetsUpdatedAtMs), forKey: Keys.watchPresetsUpdatedAt)
+    }
+
+    private static func watchSegmentPayload(_ segment: IntervalSegment) -> WatchIntervalSegmentPayload {
+        WatchIntervalSegmentPayload(title: segment.stageName.isEmpty ? segment.kind.title : segment.stageName,
+                                    seconds: segment.seconds, kindRaw: segment.kind.rawValue,
+                                    round: segment.round, rounds: segment.rounds, stage: segment.stage)
+    }
+
+    /// Every field is derived from stored state only (never from "now"), so exporting an unchanged timer twice
+    /// gives equal values and the publisher can skip it.
+    func exportWatchTimerState() -> WatchTimerSyncState {
+        let stamp = lastWatchSyncUpdatedAtMs
         let phaseStr: String = switch phase {
         case .setup: "setup"
         case .running: "running"
         case .paused: "paused"
         case .done: "done"
         }
-        let cdRemaining: Int64 = phase == .running ? max(0, endAtMs - now) : remainingMs
+        // Receivers use the end instant for a running timer; the remaining value is only informative there.
+        let cdRemaining: Int64 = phase == .running ? max(0, endAtMs - stamp) : remainingMs
         let presetPayloads = presets.map {
             WatchTimerPresetPayload(
                 id: $0.id,
@@ -650,17 +680,20 @@ final class TimerStore: ObservableObject {
             WatchIntervalPresetPayload(
                 id: seq.id,
                 title: seq.title,
-                segments: seq.segments.map {
-                    WatchIntervalSegmentPayload(title: $0.stageName.isEmpty ? $0.kind.title : $0.stageName,
-                                                seconds: $0.seconds, kindRaw: $0.kind.rawValue)
+                segments: seq.timeline().map(Self.watchSegmentPayload),
+                stages: seq.stages.map {
+                    WatchIntervalStagePayload(name: $0.name, warmupSeconds: $0.warmupSeconds,
+                                              focusSeconds: $0.focusSeconds, restSeconds: $0.restSeconds,
+                                              cooldownSeconds: $0.cooldownSeconds, rounds: $0.rounds)
                 }
             )
         }
-        let ivRemaining: Int64 = interval.status == .running ? max(0, interval.endAt - now) : interval.remainingMs
+        let ivRemaining: Int64 = interval.status == .running ? max(0, interval.endAt - stamp) : interval.remainingMs
         return WatchTimerSyncState(
-            updatedAtMs: max(lastWatchSyncUpdatedAtMs, now),
+            updatedAtMs: stamp,
             styleID: activeStyle.rawValue,
             paletteID: activePreset?.paletteId ?? paletteId,
+            presetsUpdatedAtMs: watchPresetsUpdatedAtMs,
             countdownPresets: presetPayloads,
             intervalPresets: intervalPayloads,
             countdownPhase: phaseStr,
@@ -674,21 +707,48 @@ final class TimerStore: ObservableObject {
             stopwatchLapsMs: stopwatch.laps,
             intervalStatus: interval.status.rawValue,
             intervalTitle: interval.sequence?.title ?? "",
-            intervalSegments: interval.segments.map {
-                WatchIntervalSegmentPayload(title: $0.stageName.isEmpty ? $0.kind.title : $0.stageName,
-                                            seconds: $0.seconds, kindRaw: $0.kind.rawValue)
-            },
+            intervalSegments: interval.segments.map(Self.watchSegmentPayload),
             intervalIndex: interval.index,
             intervalRemainingMs: ivRemaining,
             intervalEndAtMs: interval.endAt
         )
     }
 
+    /// Countdown presets edited on the Watch. Matching ids keep their iPhone-only settings (links, theme...).
+    private func applyWatchPresets(_ payloads: [WatchTimerPresetPayload]) {
+        let current = Dictionary(presets.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let merged: [TimerPreset] = payloads.map { payload in
+            let seconds = min(max(payload.seconds, TimerLimits.minSeconds), TimerLimits.maxSeconds)
+            guard var preset = current[payload.id] else {
+                return TimerPreset(id: payload.id, title: payload.title, seconds: seconds, icon: payload.icon,
+                                   paletteId: payload.paletteID, dialStyleId: payload.dialStyleID)
+            }
+            // An untitled preset is sent under its clock text; keep it untitled when that is all that came back.
+            let unchangedUntitled = preset.title.isEmpty && payload.title == TimerFormat.clock(preset.seconds)
+            if !unchangedUntitled { preset.title = payload.title }
+            preset.seconds = seconds
+            preset.icon = payload.icon
+            return preset
+        }
+        guard merged != presets else { return }
+        presets = merged
+        if let active = activePreset, !merged.contains(where: { $0.id == active.id }) { activePreset = nil }
+        defaults.set(Self.encode(presets), forKey: Keys.presets)
+    }
+
     func applyWatchTimerState(_ state: WatchTimerSyncState, now: Int64 = TimerClock.nowMs()) {
-        guard state.updatedAtMs >= lastWatchSyncUpdatedAtMs else { return }
-        lastWatchSyncUpdatedAtMs = state.updatedAtMs
         isApplyingWatchSync = true
         defer { isApplyingWatchSync = false }
+
+        if let stamp = state.presetsUpdatedAtMs, stamp > watchPresetsUpdatedAtMs, let payloads = state.countdownPresets {
+            watchPresetsUpdatedAtMs = stamp
+            defaults.set(NSNumber(value: stamp), forKey: Keys.watchPresetsUpdatedAt)
+            applyWatchPresets(payloads)
+        }
+
+        guard state.updatedAtMs > lastWatchSyncUpdatedAtMs else { return }
+        lastWatchSyncUpdatedAtMs = state.updatedAtMs
+        defaults.set(NSNumber(value: state.updatedAtMs), forKey: Keys.watchSyncUpdatedAt)
 
         if let s = TimerDialStyle(rawValue: state.styleID), style != s {
             style = s
@@ -742,11 +802,16 @@ final class TimerStore: ObservableObject {
         )
 
         if let ivStatus = IntervalRunStatus(rawValue: state.intervalStatus) {
+            let stageCount = state.intervalSegments.compactMap(\.stage).max() ?? 1
             let segs = state.intervalSegments.map {
                 IntervalSegment(
                     kind: IntervalKind(rawValue: $0.kindRaw) ?? .focus,
                     seconds: $0.seconds,
-                    stageName: $0.title
+                    round: $0.round ?? 0,
+                    rounds: $0.rounds ?? 0,
+                    stage: $0.stage ?? 1,
+                    stages: stageCount,
+                    stageName: $0.title == (IntervalKind(rawValue: $0.kindRaw) ?? .focus).title ? "" : $0.title
                 )
             }
             let ivLeft = ivStatus == .running ? max(0, state.intervalEndAtMs - now) : state.intervalRemainingMs

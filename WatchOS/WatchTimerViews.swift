@@ -341,6 +341,7 @@ struct WatchTimerSetupView: View {
                 WatchIntervalStageEditor(stage: edit.stage) { updated in
                     var next = plan
                     if next.stages.indices.contains(edit.index) { next.stages[edit.index] = updated }
+                    next.exactSegments = nil
                     intervalDraft = next
                     editingStage = nil
                 }
@@ -499,6 +500,7 @@ struct WatchTimerSetupView: View {
         next.stages.append(WatchIntervalStage(name: String(localized: "Stage \(index)"),
                                                warmupMinutes: 0, focusMinutes: 10, restMinutes: 2,
                                                cooldownMinutes: 0, rounds: 2, loop: .focusAndRest))
+        next.exactSegments = nil
         intervalDraft = next
     }
 
@@ -506,6 +508,7 @@ struct WatchTimerSetupView: View {
         var next = plan
         guard next.stages.count > 1, next.stages.indices.contains(index) else { return }
         next.stages.remove(at: index)
+        next.exactSegments = nil
         intervalDraft = next
     }
 }
@@ -880,7 +883,7 @@ struct WatchTimerRunView: View {
             } else {
                 ToolbarItem(placement: .topBarTrailing) {
                     Text(runTitle)
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(size: 13.5, weight: .semibold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
                         .truncationMode(.tail)

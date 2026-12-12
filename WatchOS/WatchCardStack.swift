@@ -138,7 +138,7 @@ extension View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Text(title)
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(size: 13.5, weight: .semibold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
                         .truncationMode(.tail)

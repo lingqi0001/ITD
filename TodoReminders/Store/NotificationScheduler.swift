@@ -124,6 +124,13 @@ final class NotificationScheduler: NSObject, ObservableObject, UNUserNotificatio
     static let shared = NotificationScheduler()
 
     @Published var activeUrgentAlarm: UrgentAlarmItem?
+    @Published var tappedItem: TappedItem?
+
+    struct TappedItem: Identifiable {
+        enum Target { case reminder(String), event(String) }
+        let id = UUID()
+        let target: Target
+    }
     /// Set by the app, so an alarm's Stop button can queue the next occurrence of a repeating reminder.
     var rescheduleReminders: (@MainActor () -> Void)?
     private var alarmTimer: Timer?
@@ -422,10 +429,20 @@ final class NotificationScheduler: NSObject, ObservableObject, UNUserNotificatio
                 }
             }
         case UNNotificationDefaultActionIdentifier:
-            if content.interruptionLevel == .timeSensitive, let id {
-                let title = content.title
-                let body = content.body
-                Task { @MainActor in self.presentUrgentAlarm(id: id, title: title, notes: body) }
+            let target: TappedItem.Target?
+            if let id {
+                target = .reminder(id)
+            } else if let eventId = content.userInfo["eventId"] as? String {
+                target = .event(eventId)
+            } else {
+                target = nil
+            }
+            if let target {
+                Task { @MainActor in
+                    self.tappedItem = TappedItem(target: target)
+                    completionHandler()
+                }
+                return
             }
         default:
             break

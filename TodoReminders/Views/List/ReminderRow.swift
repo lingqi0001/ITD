@@ -147,7 +147,8 @@ struct ReminderRow: View {
                 .padding(.top, 3)
         }
 
-        if !trimmedURL.isEmpty { urlPill.padding(.top, 6) }
+        let resolvedLinks = WebLinkHelper.resolve(url: reminder.url, webLinks: reminder.webLinks)
+        if !resolvedLinks.isEmpty { ReminderWebLinksPillRow(links: resolvedLinks).padding(.top, 6) }
 
         if !reminder.imageUris.isEmpty { imageStrip.padding(.top, 6) }
     }
@@ -262,31 +263,6 @@ struct ReminderRow: View {
         guard reminder.locationEnabled else { return nil }
         let name = reminder.locationName.isEmpty ? reminder.locationPreset.title : reminder.locationName
         return name.isEmpty ? nil : name
-    }
-
-    /// Android ReminderUrlPillChip: host name on a grey 12pt-radius pill.
-    private var urlPill: some View {
-        let host = linkURL?.host ?? trimmedURL
-        return Button {
-            if let linkURL { openURL(linkURL) }
-        } label: {
-            HStack(spacing: 6) {
-                ReminderWebsiteIcon(url: linkURL)
-                Text(host)
-                    .font(.system(size: 14))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(
-                ListPixelSurface(fill: isPixel ? px.panelShade : (colorScheme == .dark
-                    ? Color(red: 0x2C / 255, green: 0x2C / 255, blue: 0x2E / 255)
-                    : Color(red: 0xE5 / 255, green: 0xE5 / 255, blue: 0xEA / 255)))
-            )
-        }
-        .buttonStyle(.borderless)
     }
 
     /// Android ReminderImageStrip: 44 x 34 thumbnails with a 9pt radius.
@@ -424,18 +400,10 @@ struct ReminderRow: View {
         }
     }
 
-    private var trimmedURL: String { reminder.url.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    private var linkURL: URL? {
-        let s = trimmedURL
-        guard !s.isEmpty else { return nil }
-        if let u = URL(string: s), u.scheme != nil { return u }
-        return URL(string: "https://" + s)
-    }
 }
 
 /// Uses the website's own icon and colors, falling back to Android's gray globe.
-private struct ReminderWebsiteIcon: View {
+struct ReminderWebsiteIcon: View {
     let url: URL?
     @State private var icon: UIImage?
     private static let cache = NSCache<NSURL, UIImage>()

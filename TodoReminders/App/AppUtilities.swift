@@ -1,4 +1,7 @@
 import SwiftUI
+#if targetEnvironment(macCatalyst)
+import ServiceManagement
+#endif
 import UIKit
 
 /// Where "Open Settings" goes. On iPhone / iPad it is the app's own page in Settings; the iOS app
@@ -154,6 +157,28 @@ struct AppSettingsSheet: View {
     @AppStorage("startup.timerMode") private var startupTimerMode = "countdown"
     @AppStorage("home.sidebarMode") private var sidebarMode = false
     @AppStorage("home.sidebarRoute") private var sidebarRoute = "smart:today"
+    @AppStorage("mac.restoreLastPage") private var macRestoreLastPage = true
+    #if targetEnvironment(macCatalyst)
+    @State private var loginItemEnabled = false
+    @State private var loginItemError: String?
+
+    private func refreshLoginItem() {
+        loginItemEnabled = SMAppService.mainApp.status == .enabled
+        loginItemError = SMAppService.mainApp.status == .requiresApproval
+            ? String(localized: "Allow Chrono in System Settings > General > Login Items.") : nil
+    }
+
+    private func setLaunchAtLogin(_ enabled: Bool) {
+        do {
+            if enabled { try SMAppService.mainApp.register() }
+            else { try SMAppService.mainApp.unregister() }
+            refreshLoginItem()
+        } catch {
+            refreshLoginItem()
+            loginItemError = error.localizedDescription
+        }
+    }
+    #endif
     @State private var orderedTabs: [AppTab] = AppTab.defaultOrder
     @StateObject private var reorderController = NavigationReorderController()
     var body: some View {
@@ -231,6 +256,18 @@ struct AppSettingsSheet: View {
                 } footer: {
                     Text("Open Reminders with a sidebar and a default list.")
                 }.pixelFormSection()
+                #if targetEnvironment(macCatalyst)
+                Section("Mac") {
+                    Toggle("Launch at Login", isOn: Binding(
+                        get: { loginItemEnabled },
+                        set: { setLaunchAtLogin($0) }
+                    ))
+                    Toggle("Restore Last Page", isOn: $macRestoreLastPage)
+                    if let loginItemError {
+                        Text(loginItemError).font(.footnote).foregroundStyle(.secondary)
+                    }
+                }.pixelFormSection()
+                #endif
                 Section("Startup") {
                     Picker("Startup Page", selection: $startupTab) {
                         ForEach(orderedTabs.filter(isTabVisible)) { tab in
@@ -292,6 +329,9 @@ struct AppSettingsSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .tabBar)
             .onAppear {
+                #if targetEnvironment(macCatalyst)
+                refreshLoginItem()
+                #endif
                 let initial = AppTab.ordered(from: navigationOrder)
                 orderedTabs = initial
                 reorderController.orderedTabs = initial
@@ -305,6 +345,11 @@ struct AppSettingsSheet: View {
                 validateSidebarRoute()
             }
             .onDisappear { reorderController.cancelDrag() }
+            #if targetEnvironment(macCatalyst)
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                refreshLoginItem()
+            }
+            #endif
             .onChange(of: isPixel) { _, value in reorderController.isPixel = value }
             .onChange(of: navigationOrder) { _, value in
                 guard reorderController.draggedTab == nil else { return }

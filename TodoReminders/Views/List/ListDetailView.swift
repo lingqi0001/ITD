@@ -198,7 +198,7 @@ struct ListDetailView: View {
                     Button(role: .destructive) { confirmDeleteSelection = true } label: {
                         Label("Delete", systemImage: "trash").foregroundStyle(.red)
                     }
-                } label: { Label("Actions", systemImage: "ellipsis.circle") }
+                } label: { Label("Actions", systemImage: "ellipsis") }
                 .disabled(selectedIds.isEmpty)
             }
         }

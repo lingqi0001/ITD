@@ -246,6 +246,42 @@ struct ReminderSubtask: Codable, Identifiable, Equatable, Hashable {
     private enum CodingKeys: String, CodingKey { case id, title, completed, details }
 }
 
+struct ReminderWebLink: Codable, Equatable, Hashable, Identifiable {
+    var url: String
+    var title: String = ""
+    var icon: String = ""
+    var state: BackupJSON? = nil
+
+    var id: String { url }
+
+    init(url: String, title: String = "", icon: String = "", state: BackupJSON? = nil) {
+        self.url = url
+        self.title = title
+        self.icon = icon
+        self.state = state
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        url = (try? c.decode(String.self, forKey: .url)) ?? ""
+        title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? ""
+        icon = (try? c.decodeIfPresent(String.self, forKey: .icon)) ?? ""
+        state = try? c.decodeIfPresent(BackupJSON.self, forKey: .state)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(url, forKey: .url)
+        if !title.isEmpty { try c.encode(title, forKey: .title) }
+        if !icon.isEmpty { try c.encode(icon, forKey: .icon) }
+        try c.encodeIfPresent(state, forKey: .state)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case url, title, icon, state
+    }
+}
+
 struct Reminder: Codable, Identifiable, Equatable, Hashable {
     var id: String = UUID().uuidString
     var title: String
@@ -257,6 +293,7 @@ struct Reminder: Codable, Identifiable, Equatable, Hashable {
     var dueAt: Date? = nil
     var priority: Int = 0
     var url: String = ""
+    var webLinks: [ReminderWebLink] = []
     var dateEnabled: Bool = false
     var timeEnabled: Bool = false
     var timeZoneId: String? = nil
@@ -313,6 +350,7 @@ struct Reminder: Codable, Identifiable, Equatable, Hashable {
         dueAt = opt(.dueAt) as Date?
         priority = val(.priority, 0)
         url = val(.url, "")
+        webLinks = val(.webLinks, [ReminderWebLink]())
         dateEnabled = c.contains(.dateEnabled) ? val(.dateEnabled, false) : dueAt != nil
         timeEnabled = val(.timeEnabled, false)
         let tz: String? = opt(.timeZoneId) as String?
@@ -350,6 +388,7 @@ struct Reminder: Codable, Identifiable, Equatable, Hashable {
         try c.encodeIfPresent(dueAt, forKey: .dueAt)
         try c.encode(priority, forKey: .priority)
         if !url.isEmpty { try c.encode(url, forKey: .url) }
+        if !webLinks.isEmpty { try c.encode(webLinks, forKey: .webLinks) }
         try c.encode(dateEnabled, forKey: .dateEnabled)
         try c.encode(timeEnabled, forKey: .timeEnabled)
         try c.encodeIfPresent(timeZoneId, forKey: .timeZoneId)
@@ -374,7 +413,7 @@ struct Reminder: Codable, Identifiable, Equatable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, notes, completed, completedAt, sectionId, createdAt, dueAt, priority, url
+        case id, title, notes, completed, completedAt, sectionId, createdAt, dueAt, priority, url, webLinks
         case dateEnabled, timeEnabled, timeZoneId, urgent, flagged, repeatRule, earlyReminderMinutes
         case tags, subtasks, locationEnabled, locationPreset, locationName, locationTrigger, locationLatitude, locationLongitude
         case whenMessagingEnabled, messagingContactName, imageUris, isManualCategory, countdownId, externalRemoved

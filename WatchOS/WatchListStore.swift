@@ -16,6 +16,9 @@ struct WatchExternalAccountGroup: Identifiable, Hashable {
 @MainActor
 final class WatchListStore: NSObject, ObservableObject, WCSessionDelegate {
     @Published private(set) var snapshot: WatchListsSnapshot?
+    @Published private(set) var phoneReachable = false
+    private static let lastPhoneSyncKey = "chrono.watch.lastPhoneSync"
+    @Published private(set) var lastPhoneSync = UserDefaults.standard.object(forKey: WatchListStore.lastPhoneSyncKey) as? Date
     @Published private(set) var lanError: String?
     @Published private var lan: LANConnection?
     private let session: WCSession?
@@ -66,8 +69,22 @@ final class WatchListStore: NSObject, ObservableObject, WCSessionDelegate {
     @Published private var pendingUpdates: [String: WatchReminderRow] = [:]
     /// Real reminders deleted on the Watch whose deletion hasn't been confirmed yet.
     @Published private var pendingDeletes: Set<String> = []
+    /// Optimistic edits the iPhone accepted but whose snapshot is still on its way as a file
+    /// (`"t:" / "u:" / "d:" + id -> snapshot version that carries them`).
+    private var heldUntilVersion: [String: UInt64] = [:]
 
     var onTimerStateReceived: ((WatchTimerSyncState) -> Void)?
+    /// Latest Watch timer change the iPhone hasn't confirmed yet; re-sent when the iPhone comes back.
+    private(set) var pendingTimerState: WatchTimerSyncState? {
+        didSet {
+            if let pendingTimerState, let data = try? JSONEncoder().encode(pendingTimerState) {
+                UserDefaults.standard.set(data, forKey: Self.pendingTimerKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: Self.pendingTimerKey)
+            }
+        }
+    }
+    private static let pendingTimerKey = "watch.timer.pendingSync"
 
     var lists: [WatchReminderList] {
         var real = snapshot?.lists ?? Self.defaultSmartLists
@@ -250,6 +267,8 @@ final class WatchListStore: NSObject, ObservableObject, WCSessionDelegate {
         cacheURL = cache
         demoDataEnabled = UserDefaults.standard.object(forKey: WatchDemoData.enabledKey) as? Bool ?? true
         snapshot = preview ?? (try? Data(contentsOf: cache)).flatMap(Self.decodeSnapshot)
+        pendingTimerState = UserDefaults.standard.data(forKey: Self.pendingTimerKey)
+            .flatMap { try? JSONDecoder().decode(WatchTimerSyncState.self, from: $0) }
         session = preview == nil && WCSession.isSupported() ? .default : nil
         super.init()
         session?.delegate = self
@@ -265,11 +284,26 @@ final class WatchListStore: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     func sendTimerState(_ state: WatchTimerSyncState) {
-        Task { _ = await submit(WatchListRequest(action: .timerSync, timerState: state)) }
+        pendingTimerState = state
+        Task {
+            let accepted = await submit(WatchListRequest(action: .timerSync, timerState: state))
+            if accepted, pendingTimerState == state { pendingTimerState = nil }
+        }
+    }
+
+    /// Hands a timer change made while the iPhone was out of reach to it now.
+    func resendPendingTimerState() {
+        guard let pendingTimerState else { return }
+        sendTimerState(pendingTimerState)
     }
 
     func refresh(calendarMonth: Date? = nil) {
         Task { _ = await submit(WatchListRequest(action: .refresh, calendarMonth: calendarMonth)) }
+    }
+
+    func refreshOverWatchConnectivity() async -> Bool {
+        let (accepted, _) = await sendRequest(.init(action: .refresh))
+        return accepted == true
     }
 
     func submit(_ request: WatchListRequest) async -> Bool {
@@ -331,10 +365,17 @@ final class WatchListStore: NSObject, ObservableObject, WCSessionDelegate {
         if let pendingToggleID { pendingToggles.insert(pendingToggleID) }
         if let pendingUpdateRow { pendingUpdates[pendingUpdateRow.id] = pendingUpdateRow }
         if let pendingDeleteID { pendingDeletes.insert(pendingDeleteID) }
+        var holdUntil: UInt64?
         defer {
-            if let pendingToggleID { pendingToggles.remove(pendingToggleID) }
-            if let pendingUpdateRow { pendingUpdates.removeValue(forKey: pendingUpdateRow.id) }
-            if let pendingDeleteID { pendingDeletes.remove(pendingDeleteID) }
+            if let holdUntil {
+                if let pendingToggleID { hold("t:" + pendingToggleID, until: holdUntil) }
+                if let pendingUpdateRow { hold("u:" + pendingUpdateRow.id, until: holdUntil) }
+                if let pendingDeleteID { hold("d:" + pendingDeleteID, until: holdUntil) }
+            } else {
+                if let pendingToggleID { pendingToggles.remove(pendingToggleID) }
+                if let pendingUpdateRow { pendingUpdates.removeValue(forKey: pendingUpdateRow.id) }
+                if let pendingDeleteID { pendingDeletes.remove(pendingDeleteID) }
+            }
         }
         if let lan {
             do {
@@ -352,11 +393,44 @@ final class WatchListStore: NSObject, ObservableObject, WCSessionDelegate {
                 self.lan = nil
             }
         }
-        let accepted = await withCheckedContinuation { continuation in
-            send(request) { continuation.resume(returning: $0) }
+        let isEdit = request.action != .refresh && request.action != .timerSync
+        let accepted: Bool
+        let coveringVersion: UInt64?
+        if isEdit {
+            (accepted, coveringVersion) = await enqueueEdit(request)
+        } else {
+            let reply = await sendRequest(request)
+            accepted = reply.0 == true
+            coveringVersion = reply.1
         }
         if accepted { lanError = nil }
+        // The reply had no snapshot (too big, sent as a file): keep showing the edit until that file arrives,
+        // instead of flipping back to the old state in the meantime.
+        if accepted, let coveringVersion, (snapshot?.version ?? 0) < coveringVersion { holdUntil = coveringVersion }
         return accepted
+    }
+
+    private func hold(_ key: String, until version: UInt64) {
+        heldUntilVersion[key] = version
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(20))
+            guard let self, self.heldUntilVersion[key] == version else { return }
+            self.release(key)
+        }
+    }
+
+    private func releaseHeld(upTo version: UInt64) {
+        for (key, until) in heldUntilVersion where until <= version { release(key) }
+    }
+
+    private func release(_ key: String) {
+        heldUntilVersion.removeValue(forKey: key)
+        let id = String(key.dropFirst(2))
+        switch String(key.prefix(2)) {
+        case "t:": pendingToggles.remove(id)
+        case "u:": pendingUpdates.removeValue(forKey: id)
+        default: pendingDeletes.remove(id)
+        }
     }
 
     /// One-line Watch Connectivity state for diagnosing sync on the Local Network Sync screen.
@@ -371,9 +445,82 @@ final class WatchListStore: NSObject, ObservableObject, WCSessionDelegate {
         func mark(_ value: Bool) -> String { value ? "✓" : "✗" }
         return "\(state) · iPhoneApp \(mark(session.isCompanionAppInstalled)) · reachable \(mark(session.isReachable))"
             + " · v\(snapshot?.version ?? 0) · last \(lastSendStatus)"
+            + (queuedEdits.isEmpty ? "" : " · queued edits \(queuedEdits.count)")
+            + (lastRejectedEdit.map { " · rejected edit \($0)" } ?? "")
     }
 
     private var lastSendStatus = "–"
+    private static let queuedEditsKey = "chrono.watch.queuedReminderEdits"
+    private var queuedEdits: [WatchListRequest] = {
+        guard let data = UserDefaults.standard.data(forKey: WatchListStore.queuedEditsKey) else { return [] }
+        return (try? JSONDecoder().decode([WatchListRequest].self, from: data)) ?? []
+    }()
+    private var drainingEdits = false
+    private var editRetry: Task<Void, Never>?
+    private var editRetrySeconds = 2
+    private var lastRejectedEdit: String?
+    private var editReply: CheckedContinuation<(Bool, UInt64?), Never>?
+
+    private func enqueueEdit(_ request: WatchListRequest) async -> (Bool, UInt64?) {
+        guard let session else { return (false, nil) }
+        let waitForReply = queuedEdits.isEmpty && !drainingEdits
+            && session.activationState == .activated && session.isReachable
+        var edit = request
+        edit.operationID = UUID()
+        guard saveEdits(queuedEdits + [edit]) else { return (false, nil) }
+        if waitForReply {
+            return await withCheckedContinuation { continuation in
+                editReply = continuation
+                drainEdits()
+            }
+        }
+        drainEdits()
+        return (true, nil)
+    }
+
+    private func saveEdits(_ edits: [WatchListRequest]) -> Bool {
+        guard let data = try? JSONEncoder().encode(edits) else { return false }
+        UserDefaults.standard.set(data, forKey: Self.queuedEditsKey)
+        queuedEdits = edits
+        return true
+    }
+
+    private func drainEdits() {
+        guard !drainingEdits, !queuedEdits.isEmpty else { return }
+        guard session?.activationState == .activated, session?.isReachable == true else {
+            editReply?.resume(returning: (true, nil))
+            editReply = nil
+            return
+        }
+        drainingEdits = true
+        Task {
+            defer { drainingEdits = false }
+            while let edit = queuedEdits.first {
+                let (accepted, version) = await sendRequest(edit)
+                editReply?.resume(returning: (accepted ?? true, version))
+                editReply = nil
+                guard let accepted else {
+                    retryEditsLater()
+                    return
+                }
+                if !accepted { lastRejectedEdit = edit.action.rawValue }
+                guard saveEdits(Array(queuedEdits.dropFirst())) else { return }
+                editRetrySeconds = 2
+            }
+        }
+    }
+
+    private func retryEditsLater() {
+        guard editRetry == nil else { return }
+        let delay = editRetrySeconds
+        editRetrySeconds = min(delay * 2, 60)
+        editRetry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard let self else { return }
+            self.editRetry = nil
+            self.drainEdits()
+        }
+    }
 
     func connectToLAN(_ link: String) async -> Bool {
         guard let connection = LANConnection(link: link) else {
@@ -386,6 +533,7 @@ final class WatchListStore: NSObject, ObservableObject, WCSessionDelegate {
             lan = connection
             lanError = nil
             receiveLAN(reply.snapshot, replacing: true)
+            resendPendingTimerState()
             return true
         } catch {
             reportLANFailure(error)
@@ -428,29 +576,44 @@ final class WatchListStore: NSObject, ObservableObject, WCSessionDelegate {
     private func receiveLAN(_ incoming: WatchListsSnapshot, replacing: Bool = false) {
         guard replacing || (snapshot.map { incoming.version > $0.version } ?? true) else { return }
         snapshot = incoming
+        releaseHeld(upTo: incoming.version)
         if let timerState = incoming.timerState { onTimerStateReceived?(timerState) }
         if let data = try? JSONEncoder().encode(incoming) { try? data.write(to: cacheURL, options: .atomic) }
     }
 
-    private func send(_ request: WatchListRequest, completion: @escaping @Sendable (Bool) -> Void) {
-        guard let session, session.activationState == .activated, session.isReachable,
-              let encoded = try? JSONEncoder().encode(request) else {
+    /// `completion(accepted, coveringVersion)`: the version is set when the reply carried no snapshot.
+    private func sendRequest(_ request: WatchListRequest) async -> (Bool?, UInt64?) {
+        await withCheckedContinuation { continuation in
+            send(request) { continuation.resume(returning: ($0, $1)) }
+        }
+    }
+
+    private func send(_ request: WatchListRequest, completion: @escaping @Sendable (Bool?, UInt64?) -> Void) {
+        guard let session, session.activationState == .activated, session.isReachable else {
             lastSendStatus = self.session?.activationState == .activated ? "iPhone not reachable" : "not activated"
-            completion(false)
+            completion(nil, nil)
+            return
+        }
+        guard let encoded = try? JSONEncoder().encode(request) else {
+            completion(false, nil)
             return
         }
         session.sendMessage([WatchListsMessage.request: encoded], replyHandler: { [weak self] reply in
             let data = reply[WatchListsMessage.snapshot] as? Data
             let accepted = reply[WatchListsMessage.accepted] as? Bool == true
+            let version = data == nil ? (reply[WatchListsMessage.version] as? NSNumber)?.uint64Value : nil
             Task { @MainActor in
                 self?.lastSendStatus = "reply \(accepted ? "ok" : "rejected") \(data?.count ?? 0)B"
                 if let data { self?.receive(data) }
-                completion(accepted)
+                completion(accepted, version)
             }
         }, errorHandler: { [weak self] error in
             let message = error.localizedDescription
             Task { @MainActor in self?.lastSendStatus = "error: \(message)" }
-            completion(false)
+            let wcError = error as NSError
+            let permanent = wcError.domain == WCErrorDomain && (wcError.code == WCError.Code.payloadTooLarge.rawValue
+                || wcError.code == WCError.Code.payloadUnsupportedTypes.rawValue)
+            completion(permanent ? false : nil, nil)
         })
     }
 
@@ -463,22 +626,45 @@ final class WatchListStore: NSObject, ObservableObject, WCSessionDelegate {
         guard let incoming = Self.decodeSnapshot(data),
               snapshot.map({ incoming.version > $0.version }) ?? true else { return }
         snapshot = incoming
+        let receivedAt = Date()
+        lastPhoneSync = receivedAt
+        UserDefaults.standard.set(receivedAt, forKey: Self.lastPhoneSyncKey)
+        reportLastPhoneSync()
+        releaseHeld(upTo: incoming.version)
         if let timerState = incoming.timerState { onTimerStateReceived?(timerState) }
         try? data.write(to: cacheURL, options: .atomic)
     }
 
+    private func reportLastPhoneSync() {
+        guard let session, session.activationState == .activated, let lastPhoneSync else { return }
+        var context = session.applicationContext
+        if context[WatchListsMessage.lastAppliedAt] as? Date == lastPhoneSync { return }
+        context[WatchListsMessage.lastAppliedAt] = lastPhoneSync
+        try? session.updateApplicationContext(context)
+    }
+
     nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
-        guard activationState == .activated else { return }
-        let data = session.receivedApplicationContext[WatchListsMessage.snapshot] as? Data
         Task { @MainActor in
+            self.phoneReachable = session.activationState == .activated && session.isReachable
+            guard activationState == .activated else { return }
+            let data = session.receivedApplicationContext[WatchListsMessage.snapshot] as? Data
             if let data { self.receive(data) }
+            self.reportLastPhoneSync()
+            self.drainEdits()
+            self.resendPendingTimerState()
             self.refresh()
         }
     }
 
     nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
-        guard session.isReachable else { return }
-        Task { @MainActor in self.refresh() }
+        Task { @MainActor in
+            self.phoneReachable = session.activationState == .activated && session.isReachable
+            guard self.phoneReachable else { return }
+            self.reportLastPhoneSync()
+            self.drainEdits()
+            self.resendPendingTimerState()
+            self.refresh()
+        }
     }
 
     nonisolated func session(_ session: WCSession, didReceiveApplicationContext context: [String: Any]) {

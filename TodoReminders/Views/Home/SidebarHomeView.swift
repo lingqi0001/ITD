@@ -68,7 +68,7 @@ struct SidebarHomeView: View {
                     AppToolbarItemGroup(placement: .topBarTrailing) {
                         AppMenu {
                             SidebarRemindersMenuItems()
-                        } label: { Image(systemName: "ellipsis.circle") }
+                        } label: { Image(systemName: "ellipsis") }
                         .tint(.primary)
                         .accessibilityLabel("More")
                     }

@@ -121,6 +121,162 @@ struct PocketBasePage: Decodable {
     var totalPages: Int = 1
 }
 
+struct SyncItemRecord: Codable, Equatable {
+    var kind: String
+    var entity_id: String
+    var payload: BackupJSON?
+    var deleted: Bool
+    var version: Int
+    var server_seq: Int64
+    var updated_by: String?
+    var client_updated_at: Int64?
+    var deleted_at: Int64?
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, entity_id, payload, deleted, version, server_seq, updated_by, client_updated_at, deleted_at
+    }
+
+    init(
+        kind: String,
+        entity_id: String,
+        payload: BackupJSON? = nil,
+        deleted: Bool = false,
+        version: Int = 0,
+        server_seq: Int64 = 0,
+        updated_by: String? = nil,
+        client_updated_at: Int64? = nil,
+        deleted_at: Int64? = nil
+    ) {
+        self.kind = kind
+        self.entity_id = entity_id
+        self.payload = payload
+        self.deleted = deleted
+        self.version = version
+        self.server_seq = server_seq
+        self.updated_by = updated_by
+        self.client_updated_at = client_updated_at
+        self.deleted_at = deleted_at
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try c.decode(String.self, forKey: .kind)
+        entity_id = try c.decode(String.self, forKey: .entity_id)
+        let rawPayload = (try? c.decodeIfPresent(BackupJSON.self, forKey: .payload)) ?? nil
+        if case .string(let s) = rawPayload,
+           let d = s.data(using: .utf8),
+           let parsed = try? JSONDecoder().decode(BackupJSON.self, from: d) {
+            payload = parsed
+        } else if case .null = rawPayload {
+            payload = nil
+        } else {
+            payload = rawPayload
+        }
+        deleted = (try? c.decodeIfPresent(Bool.self, forKey: .deleted)) ?? false
+        version = (try? c.decodeIfPresent(Int.self, forKey: .version)) ?? 0
+        server_seq = (try? c.decodeIfPresent(Int64.self, forKey: .server_seq)) ?? 0
+        updated_by = (try? c.decodeIfPresent(String.self, forKey: .updated_by)) ?? nil
+        func optInt64(_ k: CodingKeys) -> Int64? {
+            guard let json = (try? c.decodeIfPresent(BackupJSON.self, forKey: k)) ?? nil else { return nil }
+            switch json {
+            case .int(let i): return i
+            case .double(let d) where d.isFinite: return Int64(d)
+            case .string(let s): return Int64(s)
+            default: return nil
+            }
+        }
+        client_updated_at = optInt64(.client_updated_at)
+        deleted_at = optInt64(.deleted_at)
+    }
+}
+
+struct SyncChangesResponse: Decodable, Equatable {
+    var reset_required: Bool
+    var items: [SyncItemRecord]
+    var next_seq: Int64
+    var latest_seq: Int64
+    var has_more: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case reset_required, items, next_seq, latest_seq, has_more
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        reset_required = (try? c.decodeIfPresent(Bool.self, forKey: .reset_required)) ?? false
+        items = (try? c.decodeIfPresent([SyncItemRecord].self, forKey: .items)) ?? []
+        next_seq = (try? c.decodeIfPresent(Int64.self, forKey: .next_seq)) ?? 0
+        latest_seq = (try? c.decodeIfPresent(Int64.self, forKey: .latest_seq)) ?? 0
+        has_more = (try? c.decodeIfPresent(Bool.self, forKey: .has_more)) ?? false
+    }
+}
+
+struct SyncBatchChange: Codable, Equatable {
+    var kind: String
+    var entity_id: String
+    var op: String
+    var base_version: Int?
+    var client_updated_at: Int64
+    var payload: BackupJSON?
+}
+
+struct SyncAppliedItem: Decodable, Equatable {
+    var kind: String
+    var entity_id: String
+    var version: Int
+    var server_seq: Int64
+    var deleted: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, entity_id, version, server_seq, deleted
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try c.decode(String.self, forKey: .kind)
+        entity_id = try c.decode(String.self, forKey: .entity_id)
+        version = (try? c.decodeIfPresent(Int.self, forKey: .version)) ?? 0
+        server_seq = (try? c.decodeIfPresent(Int64.self, forKey: .server_seq)) ?? 0
+        deleted = (try? c.decodeIfPresent(Bool.self, forKey: .deleted)) ?? false
+    }
+}
+
+struct SyncConflictItem: Decodable, Equatable {
+    var kind: String
+    var entity_id: String
+    var reason: String
+    var server_item: SyncItemRecord?
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, entity_id, reason, server_item
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try c.decode(String.self, forKey: .kind)
+        entity_id = try c.decode(String.self, forKey: .entity_id)
+        reason = (try? c.decodeIfPresent(String.self, forKey: .reason)) ?? "version_mismatch"
+        server_item = (try? c.decodeIfPresent(SyncItemRecord.self, forKey: .server_item)) ?? nil
+    }
+}
+
+struct SyncBatchResponse: Decodable, Equatable {
+    var applied: [SyncAppliedItem]
+    var conflicts: [SyncConflictItem]
+    var latest_seq: Int64
+
+    private enum CodingKeys: String, CodingKey {
+        case applied, conflicts, latest_seq
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        applied = (try? c.decodeIfPresent([SyncAppliedItem].self, forKey: .applied)) ?? []
+        conflicts = (try? c.decodeIfPresent([SyncConflictItem].self, forKey: .conflicts)) ?? []
+        latest_seq = (try? c.decodeIfPresent(Int64.self, forKey: .latest_seq)) ?? 0
+    }
+}
+
 struct PocketBaseAuth: Decodable {
     var token: String
     var record: AuthRecord
@@ -456,6 +612,36 @@ actor PocketBaseClient {
 
     func remove(_ collection: String, id: String) async throws {
         _ = try await authorized(.DELETE, path: "/api/collections/\(collection)/records/\(id)", body: nil)
+    }
+
+    func syncChanges(sinceSeq: Int64, limit: Int = 500) async throws -> SyncChangesResponse {
+        let clampedLimit = max(1, min(limit, 500))
+        let data = try await authorized(.GET, path: "/api/todo/sync/changes?since_seq=\(sinceSeq)&limit=\(clampedLimit)", body: nil)
+        return try Self.decodeRecord(SyncChangesResponse.self, from: data)
+    }
+
+    func syncBatch(sourceId: String, changes: [SyncBatchChange]) async throws -> SyncBatchResponse {
+        let encodedChanges: [BackupJSON] = changes.map { change in
+            var obj: [String: BackupJSON] = [
+                "kind": .string(change.kind),
+                "entity_id": .string(change.entity_id),
+                "op": .string(change.op),
+                "client_updated_at": .int(change.client_updated_at),
+            ]
+            if let baseVersion = change.base_version {
+                obj["base_version"] = .int(Int64(baseVersion))
+            }
+            if let payload = change.payload {
+                obj["payload"] = payload
+            }
+            return .object(obj)
+        }
+        let body: BackupJSON = .object([
+            "source_id": .string(sourceId),
+            "changes": .array(encodedChanges),
+        ])
+        let data = try await authorized(.POST, path: "/api/todo/sync/batch", body: body)
+        return try Self.decodeRecord(SyncBatchResponse.self, from: data)
     }
 
     private func authorized(_ method: HTTPMethod, path: String, body: BackupJSON?) async throws -> Data {

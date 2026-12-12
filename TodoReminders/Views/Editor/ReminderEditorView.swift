@@ -44,6 +44,8 @@ struct ReminderEditorView: View {
     @State private var finished = false
     @State private var showDiscardDialog = false
     @State private var locked: Bool
+    @State private var pendingWebLinkUrl: String = ""
+    @State private var webLinkAlertMessage: String? = nil
     @FocusState private var titleFocused: Bool
 
     static let timeZoneIdentifiers = TimeZone.knownTimeZoneIdentifiers.sorted {
@@ -106,14 +108,14 @@ struct ReminderEditorView: View {
                             TextField("Title", text: $draft.title, axis: .vertical)
                             TextField("Notes", text: $draft.notes, axis: .vertical)
                                 .lineLimit(1...8)
-                            URLTextField(url: $draft.url)
+                            ReminderWebLinksEditorRows(url: $draft.url, webLinks: $draft.webLinks, pendingUrl: $pendingWebLinkUrl, editable: !locked)
                         }.pixelFormSection()
                         ReminderDetailFields(draft: $draft)
                         ReminderImagesSection(imageUris: $draft.imageUris)
                     }
                     .scrollDismissesKeyboard(.interactively)
                 } else {
-                    ReminderDetailsPage(draft: $draft, listId: $listId, showSchedule: true)
+                    ReminderDetailsPage(draft: $draft, listId: $listId, pendingWebLinkUrl: $pendingWebLinkUrl, showSchedule: true, editable: !locked)
                 }
             }
             .disabled(locked)
@@ -143,6 +145,9 @@ struct ReminderEditorView: View {
                         Button(action: save) {
                             Image(systemName: "checkmark")
                         }
+                        #if targetEnvironment(macCatalyst)
+                        .keyboardShortcut(.return, modifiers: .command)
+                        #endif
                             .appConfirmationButton()
                         .disabled(!canSave)
                         .accessibilityLabel("Done")
@@ -151,7 +156,13 @@ struct ReminderEditorView: View {
                 .pixelHidesGlass()
             }
         }
-        .interactiveDismissDisabled(isDirty)
+        .interactiveDismissDisabled(isDirty || !pendingWebLinkUrl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        .alert(webLinkAlertMessage ?? "", isPresented: Binding(
+            get: { webLinkAlertMessage != nil },
+            set: { if !$0 { webLinkAlertMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        }
         .onAppear(perform: load)
         .onChange(of: listId) { _, newId in
             // Sections belong to a list: drop the section when it is not in the newly chosen list.
@@ -184,7 +195,7 @@ struct ReminderEditorView: View {
                 }.pixelFormSection()
 
                 // 2. Notes & URL card (one placeholder row that expands into Notes + URL)
-                NotesAndURLSection(notes: $draft.notes, url: $draft.url)
+                NotesAndURLSection(notes: $draft.notes, url: $draft.url, webLinks: $draft.webLinks, pendingUrl: $pendingWebLinkUrl)
 
                 // 3 + 4. Date & Time card, then Repeat / End Repeat / Early Reminder when a date is set
                 ReminderScheduleSections(draft: $draft)
@@ -205,7 +216,7 @@ struct ReminderEditorView: View {
             // Details card
             Section {
                 NavigationLink {
-                    ReminderDetailsPage(draft: $draft, listId: $listId, showSchedule: false)
+                    ReminderDetailsPage(draft: $draft, listId: $listId, pendingWebLinkUrl: $pendingWebLinkUrl, showSchedule: false, editable: !appleLocked && !locked)
                 } label: {
                     EditorRowLabel("Details", systemImage: "info.circle")
                 }
@@ -260,7 +271,7 @@ struct ReminderEditorView: View {
     }
 
     private func cancel() {
-        if isDirty {
+        if isDirty || !pendingWebLinkUrl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             showDiscardDialog = true
         } else {
             finished = true
@@ -270,6 +281,22 @@ struct ReminderEditorView: View {
 
     private func save() {
         guard canSave else { return }
+        let pendingTrimmed = pendingWebLinkUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !pendingTrimmed.isEmpty {
+            guard let norm = WebLinkHelper.normalize(pendingTrimmed) else {
+                webLinkAlertMessage = String(localized: "Enter a valid URL.")
+                return
+            }
+            var current = WebLinkHelper.resolve(url: draft.url, webLinks: draft.webLinks)
+            if current.contains(where: { WebLinkHelper.normalize($0.url) == norm }) {
+                webLinkAlertMessage = String(localized: "That URL is already added.")
+                return
+            }
+            current.append(ReminderWebLink(url: norm))
+            draft.webLinks = current
+            draft.url = current.first?.url ?? ""
+            pendingWebLinkUrl = ""
+        }
         let reminder = normalized()
         switch mode {
         case .new:
@@ -287,7 +314,9 @@ struct ReminderEditorView: View {
     private func normalized() -> Reminder {
         var r = draft
         r.title = r.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        r.url = EditorURL.normalized(r.url)
+        let resolvedLinks = WebLinkHelper.resolve(url: r.url, webLinks: r.webLinks)
+        r.webLinks = resolvedLinks
+        r.url = resolvedLinks.first?.url ?? ""
         r.tags = r.tags.map { TagsEditorView.clean($0) }.filter { !$0.isEmpty }
         r.subtasks = r.subtasks.compactMap { sub in
             var s = sub
@@ -357,7 +386,9 @@ struct ReminderEditorView: View {
 struct ReminderDetailsPage: View {
     @Binding var draft: Reminder
     @Binding var listId: String
+    @Binding var pendingWebLinkUrl: String
     let showSchedule: Bool
+    var editable: Bool = true
     @EnvironmentObject private var store: ReminderStore
 
     /// Apple fields locked (read-only Apple list); Chrono's own fields stay editable.
@@ -374,7 +405,7 @@ struct ReminderDetailsPage: View {
                         TextField("Title", text: $draft.title, axis: .vertical)
                         TextField("Notes", text: $draft.notes, axis: .vertical)
                             .lineLimit(1...8)
-                        URLTextField(url: $draft.url)
+                        ReminderWebLinksEditorRows(url: $draft.url, webLinks: $draft.webLinks, pendingUrl: $pendingWebLinkUrl, editable: editable && !appleLocked)
                     }.pixelFormSection()
                     ReminderScheduleSections(draft: $draft)
                 } else if draft.dateEnabled {
@@ -427,6 +458,8 @@ struct ReminderDetailFields: View {
 private struct NotesAndURLSection: View {
     @Binding var notes: String
     @Binding var url: String
+    @Binding var webLinks: [ReminderWebLink]
+    @Binding var pendingUrl: String
     @State private var expanded = false
     @FocusState private var focus: Field?
 
@@ -434,11 +467,11 @@ private struct NotesAndURLSection: View {
 
     var body: some View {
         Section {
-            if expanded || !notes.isEmpty || !url.isEmpty {
+            if expanded || !notes.isEmpty || !url.isEmpty || !webLinks.isEmpty || !pendingUrl.isEmpty {
                 TextField("Notes", text: $notes, axis: .vertical)
                     .lineLimit(1...8)
                     .focused($focus, equals: .notes)
-                URLTextField(url: $url, focus: $focus, field: .url)
+                ReminderWebLinksEditorRows(url: $url, webLinks: $webLinks, pendingUrl: $pendingUrl, focus: $focus, field: .url)
             } else {
                 Button {
                     withAnimation(.snappy) { expanded = true }
@@ -456,70 +489,11 @@ private struct NotesAndURLSection: View {
             // Collapse back to the single placeholder row when both fields are empty and unfocused.
             guard newFocus == nil else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
-                if focus == nil && notes.isEmpty && url.isEmpty {
+                if focus == nil && notes.isEmpty && url.isEmpty && webLinks.isEmpty && pendingUrl.isEmpty {
                     withAnimation(.snappy) { expanded = false }
                 }
             }
         }
-    }
-}
-
-/// Single-line URL field: shown as a blue underlined link when not editing, `https://` added on commit.
-private struct URLTextField<Field: Hashable>: View {
-    @Binding var url: String
-    var focus: FocusState<Field?>.Binding?
-    var field: Field?
-    @FocusState private var ownFocus: Bool
-
-    init(url: Binding<String>) where Field == Never {
-        self._url = url
-        self.focus = nil
-        self.field = nil
-    }
-
-    init(url: Binding<String>, focus: FocusState<Field?>.Binding, field: Field) {
-        self._url = url
-        self.focus = focus
-        self.field = field
-    }
-
-    private var isFocused: Bool {
-        if let focus, let field { return focus.wrappedValue == field }
-        return ownFocus
-    }
-
-    var body: some View {
-        let showsLink = !isFocused && !url.trimmingCharacters(in: .whitespaces).isEmpty
-        Group {
-            if let focus, let field {
-                base.focused(focus, equals: field)
-            } else {
-                base.focused($ownFocus)
-            }
-        }
-        .foregroundStyle(showsLink ? Color.blue : Color.primary)
-        .underline(showsLink)
-        .onChange(of: isFocused) { _, focused in
-            if !focused { url = EditorURL.normalized(url) }
-        }
-    }
-
-    private var base: some View {
-        TextField("URL", text: $url)
-            .keyboardType(.URL)
-            .textContentType(.URL)
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .submitLabel(.done)
-            .onSubmit { url = EditorURL.normalized(url) }
-    }
-}
-
-private enum EditorURL {
-    static func normalized(_ raw: String) -> String {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !trimmed.contains("://") else { return trimmed }
-        return "https://" + trimmed
     }
 }
 
