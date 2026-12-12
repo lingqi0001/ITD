@@ -37,6 +37,7 @@ struct CountdownRootView: View {
     @State private var liveHeight: CGFloat?
     @State private var listStyle: CountdownListStyle = CountdownListStyle.load()
     @State private var journalZoom = CountdownJournalZoomController()
+    @State private var journalReturnId: String?
     @AccessibilityFocusState private var focusedJournalNoteId: String?
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isPixel) private var isPixel
@@ -105,15 +106,23 @@ struct CountdownRootView: View {
                         editorTarget = CountdownEditorTarget(item: nil)
                     }
             }
-            .accessibilityHidden(journalZoom.isActive)
-            CountdownJournalZoomOverlay(controller: journalZoom, now: now) { restoredId in
-                focusedJournalNoteId = restoredId
-            }
+            .accessibilityHidden(journalZoom.previewMounted)
         }
         .coordinateSpace(name: "countdownJournalHost")
+        .fullScreenCover(isPresented: Binding(
+            get: { journalZoom.isActive },
+            set: { if !$0 && journalZoom.isActive { journalZoom.close() } }
+        ), onDismiss: {
+            focusedJournalNoteId = journalReturnId
+            journalReturnId = nil
+        }) {
+            CountdownJournalZoomOverlay(controller: journalZoom, now: now)
+                .presentationBackground(.clear)
+                .interactiveDismissDisabled()
+        }
         .chromeDepth(.countdown, pathBinding.wrappedValue.count)
         .chromeSuppressed(.countdown, "countdown-search", searchPresented || editMode.isEditing)
-        .chromeSuppressed(.countdown, "countdown-preview", journalZoom.isActive)
+        .chromeSuppressed(.countdown, "countdown-preview", journalZoom.previewMounted)
         .onChromePopToRoot(.countdown) {
             pathBinding.wrappedValue = []
             if journalZoom.isActive { journalZoom.close() }
@@ -384,11 +393,12 @@ struct CountdownRootView: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("countdownJournalHost")) } action: { rect in
-                journalZoom.listPivot = CGPoint(x: rect.midX, y: rect.minY + rect.height * 0.35)
-            }
-            .scaleEffect(journalZoom.listContentScale, anchor: UnitPoint(x: 0.5, y: 0.35))
         }
+        // Scale around the viewport, independent of how many notes the lazy stack estimates.
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("countdownJournalHost")) } action: { rect in
+            journalZoom.listPivot = CGPoint(x: rect.midX, y: rect.minY + rect.height * 0.35)
+        }
+        .scaleEffect(journalZoom.listContentScale, anchor: UnitPoint(x: 0.5, y: 0.35))
         .background {
             CountdownJournalColors.page(isDark: dark).ignoresSafeArea()
             GeometryReader { geo in
@@ -440,7 +450,9 @@ struct CountdownRootView: View {
     }
 
     private func openJournal(_ entry: GridCell, slot: Int, fromPoster: Bool) {
+        guard !journalZoom.isActive else { return }
         let item = entry.item
+        journalReturnId = item.id
         let cover = CountdownCoverStore.cachedImage(for: item.imagePath, maxPixel: 300)
             ?? CountdownCoverStore.image(for: item.imagePath, maxPixel: 300)
         switch entry {

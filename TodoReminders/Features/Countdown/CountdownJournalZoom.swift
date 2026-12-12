@@ -131,6 +131,15 @@ struct JournalZoomFrame {
 @Observable
 final class CountdownJournalZoomController {
     private(set) var activeRoute: CountdownRoute?
+    private(set) var previewMounted = false
+    @ObservationIgnored private var pendingPresentation: Task<Void, Never>?
+
+    // The journal drives its own transition. Avoid a second system slide over the zoom.
+    private func present(_ route: CountdownRoute?) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { activeRoute = route }
+    }
     private(set) var retainedItem: CountdownItem?
     private(set) var retainedImportedSource: CountdownImportedSource?
     private(set) var frozenNoteItem: CountdownItem?
@@ -192,13 +201,13 @@ final class CountdownJournalZoomController {
 
     /// Journal note hidden while it is the zoom source.
     var hiddenSourceId: String? {
-        guard let id = activeId, !isFallbackDismiss, !openedFromPoster else { return nil }
+        guard previewMounted, let id = activeId, !isFallbackDismiss, !openedFromPoster else { return nil }
         return id
     }
 
     /// Carousel poster hidden (with its shadow) while it is the zoom source.
     var hiddenPosterId: String? {
-        guard let id = activeId, !isFallbackDismiss, openedFromPoster else { return nil }
+        guard previewMounted, let id = activeId, !isFallbackDismiss, openedFromPoster else { return nil }
         return id
     }
 
@@ -218,7 +227,8 @@ final class CountdownJournalZoomController {
     }
 
     var listContentScale: CGFloat {
-        guard activeRoute != nil else { return 1 }
+        // Reduce Motion opens at progress 1 even before the cover has a usable size.
+        guard previewMounted else { return 1 }
         if isClosing {
             let denom = max(dismissStartProgress, 0.05)
             let closeT = 1 - min(max(CGFloat(openTrack.value) / denom, 0), 1)
@@ -417,8 +427,7 @@ final class CountdownJournalZoomController {
         importedSource: CountdownImportedSource? = nil,
         fromPoster: Bool = false
     ) {
-        let timestamp = CACurrentMediaTime()
-        let resumingSame = activeRoute == route && openedFromPoster == fromPoster && (openTrack.value > 0.001 || isClosing)
+        guard !isActive else { return }
         openedFromPoster = fromPoster
         if fromPoster { posterHomeSize = posterRecords[item.id]?.rect.size ?? .zero }
         retainedItem = item
@@ -429,45 +438,6 @@ final class CountdownJournalZoomController {
         slotIndex = slot
         onCloseCompleted = nil
 
-        if UIAccessibility.isReduceMotionEnabled {
-            activeRoute = route
-            snapshotOriginRecord = activeRecords[item.id]
-            isClosing = false
-            isFallbackDismiss = false
-            isDragging = false
-            liveGestureActive = false
-            dismissStartRect = nil
-            openTrack.snap(to: 1)
-            pullTrack.snap(to: 0)
-            offsetXTrack.snap(to: 0)
-            offsetYTrack.snap(to: 0)
-            stopDisplayLink()
-            return
-        }
-
-        if resumingSame {
-            let resumeFrame = currentFrame()
-            isClosing = false
-            isFallbackDismiss = false
-            dismissStartRect = nil
-            let fullCenter = CGPoint(x: resumeFrame.hostSize.width * 0.5, y: resumeFrame.hostSize.height * 0.5)
-            let liveCenter = CGPoint(x: resumeFrame.outerRect.midX, y: resumeFrame.outerRect.midY)
-            let resumedPull = min(max((1 - resumeFrame.outerRect.width / max(resumeFrame.hostSize.width, 1)) / 0.22, 0), 1)
-            let resumedOpen = min(max(resumeFrame.progress, 0.05), 1)
-            activeRoute = route
-            liveGestureActive = false
-            openTrack.snap(to: Double(resumedOpen))
-            pullTrack.snap(to: Double(resumedPull))
-            offsetXTrack.snap(to: Double(liveCenter.x - fullCenter.x))
-            offsetYTrack.snap(to: Double(liveCenter.y - fullCenter.y))
-            openTrack.animate(to: 1, spec: .enter, now: timestamp, initialVelocity: 0)
-            pullTrack.animate(to: 0, spec: .recover, now: timestamp, initialVelocity: 0)
-            offsetXTrack.animate(to: 0, spec: .recoverOffset, now: timestamp, initialVelocity: 0)
-            offsetYTrack.animate(to: 0, spec: .recoverOffset, now: timestamp, initialVelocity: 0)
-            startDisplayLink()
-            return
-        }
-
         snapshotOriginRecord = activeRecords[item.id]
         isClosing = false
         isFallbackDismiss = false
@@ -476,12 +446,33 @@ final class CountdownJournalZoomController {
         liveGesturePull = 0
         liveGestureOffset = .zero
         dismissStartRect = nil
-        activeRoute = route
-        openTrack.snap(to: 0)
+        openTrack.snap(to: UIAccessibility.isReduceMotionEnabled ? 1 : 0)
         pullTrack.snap(to: 0)
         offsetXTrack.snap(to: 0)
         offsetYTrack.snap(to: 0)
-        openTrack.animate(to: 1, spec: .enter, now: timestamp, initialVelocity: 0)
+        DiagLog.shared.log("Journal preview requested poster=\(fromPoster)")
+        present(route)
+        // A competing presentation can leave the binding set without ever creating the cover.
+        // Release that request so a subsequent tap can try again.
+        pendingPresentation = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            guard !Task.isCancelled, let self, self.isActive, !self.previewMounted else { return }
+            DiagLog.shared.log("Journal preview did not mount")
+            self.finishCloseImmediately()
+        }
+    }
+
+    func previewAppeared(size: CGSize) {
+        guard isActive, !isClosing, size.width.isFinite, size.height.isFinite,
+              size.width > 0, size.height > 0 else { return }
+        hostSize = size
+        guard !previewMounted else { return }
+        pendingPresentation?.cancel()
+        pendingPresentation = nil
+        previewMounted = true
+        DiagLog.shared.log("Journal preview mounted size=\(size)")
+        guard openTrack.value < 1 else { return }
+        openTrack.animate(to: 1, spec: .enter, now: CACurrentMediaTime(), initialVelocity: 0)
         startDisplayLink()
     }
 
@@ -492,7 +483,7 @@ final class CountdownJournalZoomController {
         }
         onCloseCompleted = completion
 
-        if UIAccessibility.isReduceMotionEnabled {
+        if !previewMounted || UIAccessibility.isReduceMotionEnabled {
             finishCloseImmediately()
             return
         }
@@ -551,12 +542,16 @@ final class CountdownJournalZoomController {
     }
 
     private func finishCloseImmediately() {
+        DiagLog.shared.log("Journal preview closed")
+        pendingPresentation?.cancel()
+        pendingPresentation = nil
         stopDisplayLink()
         openTrack.snap(to: 0)
         pullTrack.snap(to: 0)
         offsetXTrack.snap(to: 0)
         offsetYTrack.snap(to: 0)
-        activeRoute = nil
+        previewMounted = false
+        present(nil)
         retainedItem = nil
         retainedImportedSource = nil
         frozenNoteItem = nil
@@ -619,7 +614,6 @@ final class CountdownJournalZoomController {
 struct CountdownJournalZoomOverlay: View {
     @Bindable var controller: CountdownJournalZoomController
     let now: Date
-    var onRestoreFocus: ((String) -> Void)? = nil
 
     @EnvironmentObject private var store: CountdownStore
     @EnvironmentObject private var reminderStore: ReminderStore
@@ -641,7 +635,6 @@ struct CountdownJournalZoomOverlay: View {
     @State private var openTimerAfterDetails = false
     @State private var showingTimer = false
     @State private var activeDragMode: DragMode?
-    @State private var lastOpenedId: String?
     @GestureState private var isDismissGestureActive = false
     @AccessibilityFocusState private var accessibilityFocus: AccessibilityTarget?
 
@@ -698,16 +691,18 @@ struct CountdownJournalZoomOverlay: View {
     private func infoDismissed() {
         guard openTimerAfterDetails else { return }
         openTimerAfterDetails = false
-        controller.close {
-            if showTimerTab, let chrome {
+        if showTimerTab, let chrome {
+            controller.close {
                 if chrome.tab != .timer { chrome.select(.timer) }
-            } else {
-                showingTimer = true
             }
+        } else {
+            showingTimer = true
         }
     }
 
     var body: some View {
+        // Observe the spring in the view itself, independently of geometry changes.
+        let frame = controller.currentFrame()
         GeometryReader { geo in
             let windowInsets = (UIApplication.shared.connectedScenes
                 .compactMap { $0 as? UIWindowScene }
@@ -716,29 +711,21 @@ struct CountdownJournalZoomOverlay: View {
             let safeTop = max(geo.safeAreaInsets.top, windowInsets.top)
             let safeBottom = max(geo.safeAreaInsets.bottom, windowInsets.bottom)
             let hostSize = geo.size
-            let frame = controller.currentFrame()
 
-            Color.clear
-                .onAppear { controller.hostSize = hostSize }
-                .onChange(of: hostSize) { _, newSize in controller.hostSize = newSize }
-                .overlay {
-                    if let item = currentItem, controller.isActive {
-                        overlayBody(item: item, frame: frame, hostSize: hostSize, safeTop: safeTop, safeBottom: safeBottom)
-                            .simultaneousGesture(dismissGesture(hostSize: hostSize, safeBottom: safeBottom))
-                            .accessibilityAddTraits(.isModal)
-                            .accessibilityAction(.escape) {
-                                controller.close()
-                            }
-                    }
-                }
+            if let item = currentItem {
+                overlayBody(item: item, frame: frame, hostSize: hostSize, safeTop: safeTop, safeBottom: safeBottom)
+                    .onChange(of: hostSize, initial: true) { _, size in controller.previewAppeared(size: size) }
+                    .simultaneousGesture(dismissGesture(hostSize: hostSize, safeBottom: safeBottom))
+                    .accessibilityAddTraits(.isModal)
+                    .accessibilityAction(.escape) { controller.close() }
+            }
         }
         .ignoresSafeArea()
         .allowsHitTesting(controller.isActive)
-        .onChange(of: controller.activeId) { oldId, newId in
+        .onChange(of: controller.activeId, initial: true) { _, newId in
             titleRectInCard = .zero
             activeDragMode = nil
             if let newId {
-                lastOpenedId = newId
                 let styles = CountdownPreviewStyle.allCases
                 // Opened from its poster, the detail shows the poster page (Android initialPage = editorialPage).
                 let saved: CountdownPreviewStyle = controller.openedFromPoster ? .editorial : CountdownPreviewStyleStore.get(newId)
@@ -754,11 +741,6 @@ struct CountdownJournalZoomOverlay: View {
             } else {
                 highResCover = nil
                 accessibilityFocus = nil
-                if let restoreId = oldId ?? lastOpenedId {
-                    DispatchQueue.main.async {
-                        onRestoreFocus?(restoreId)
-                    }
-                }
             }
         }
         .task(id: "\(controller.activeId ?? "")|\(currentItem?.imagePath ?? "")") {
@@ -949,6 +931,11 @@ struct CountdownJournalZoomOverlay: View {
                 .environment(\.countdownPreviewLeftEdgeSpace, "countdownJournalOverlay")
                 .environment(\.countdownPreviewGlowHidden, posterFlying)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { cardFrame = $0 }
+                .onChange(of: frame.isSettledOpen, initial: true) { _, settled in
+                    if settled {
+                        DiagLog.shared.log("Journal preview settled rect=\(frame.outerRect) alpha=\(cardAlpha)")
+                    }
+                }
                 .frame(width: restWidth, height: restHeight)
                 .scaleEffect(cardScale, anchor: .center)
                 .position(x: frame.outerRect.midX, y: currentTopY + restHeight * cardScale * 0.5)

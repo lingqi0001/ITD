@@ -7,6 +7,7 @@ on:
 
 jobs:
   build:
+    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[ios-ipa-only]')
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -156,6 +157,7 @@ jobs:
           path: TodoReminders.ipa
 
   mac:
+    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[ios-ipa-only]')
     # Mac Catalyst build of the same app. Unsigned build, then signed ad hoc so it can be opened on a Mac
     # for testing (Apple silicon and Intel). The Mac App Store build goes through TestFlight instead.
     runs-on: macos-15
