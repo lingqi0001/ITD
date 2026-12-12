@@ -102,7 +102,7 @@
 	<key>CountdownFace.postcardFuture %@ %lld</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
-		<string>%1$#@n@</string>
+		<string>%2$#@n@</string>
 		<key>n</key>
 		<dict>
 			<key>NSStringFormatSpecTypeKey</key>
@@ -120,7 +120,7 @@ and it’s %1$@.</string>
 	<key>CountdownFace.progressStory %@ %@ %lld %lld</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
-		<string>%3$#@n@</string>
+		<string>%4$#@n@</string>
 		<key>n</key>
 		<dict>
 			<key>NSStringFormatSpecTypeKey</key>
@@ -169,6 +169,60 @@ was %2$lld day ago.</string>
 			<key>other</key>
 			<string>%1$@
 was %2$lld days ago.</string>
+		</dict>
+	</dict>
+	<key>CountdownJournal.future %lld %@</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>In %1$lld day,
+it's %2$@.</string>
+			<key>other</key>
+			<string>In %1$lld days,
+it's %2$@.</string>
+		</dict>
+	</dict>
+	<key>CountdownJournal.greeting %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%1$lld thing this month
+is waiting for you.</string>
+			<key>other</key>
+			<string>%1$lld things this month
+are waiting for you.</string>
+		</dict>
+	</dict>
+	<key>CountdownJournal.past %lld %@</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%2$@,
+%1$lld day ago.</string>
+			<key>other</key>
+			<string>%2$@,
+%1$lld days so far.</string>
 		</dict>
 	</dict>
 </dict>

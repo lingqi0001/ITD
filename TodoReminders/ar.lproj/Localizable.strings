@@ -1642,3 +1642,12 @@
 "Capture page" = "التقاط الصفحة";
 "CountdownFace.monthDayPattern" = "d MMMM";
 "CountdownFace.yearPattern" = "uuuu";
+"List Style" = "نمط القائمة";
+"Journal" = "دفتر";
+"CountdownJournal.future %lld %@" = "بعد %1$lld يوم،\n%2$@.";
+"CountdownJournal.past %lld %@" = "%2$@،\nمنذ %1$lld يوم.";
+"CountdownJournal.today %@" = "اليوم:\n%@.";
+"CountdownJournal.greeting %lld" = "هذا الشهر\nينتظرك %lld.";
+"CountdownJournal.quiet" = "شهر هادئ.\nعلى مهلك.";
+"Looking Back" = "ما مضى";
+"Since %@" = "منذ %@";

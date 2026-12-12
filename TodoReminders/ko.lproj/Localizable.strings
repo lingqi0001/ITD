@@ -1660,3 +1660,12 @@
 "CountdownFace.postcardFuture %@ %lld" = "%2$lld일 뒤면\n%1$@.";
 "CountdownFace.yearMonthPattern" = "uuuu년 M월";
 "CountdownFace.fullDatePattern" = "uuuu년 M월 d일";
+"List Style" = "목록 스타일";
+"Journal" = "다이어리";
+"CountdownJournal.future %lld %@" = "%1$lld일 뒤면\n%2$@.";
+"CountdownJournal.past %lld %@" = "%2$@,\n벌써 %1$lld일째.";
+"CountdownJournal.today %@" = "오늘은\n%@.";
+"CountdownJournal.greeting %lld" = "이번 달에 %lld가지 일이\n기다리고 있어요.";
+"CountdownJournal.quiet" = "조용한 한 달,\n천천히 가요.";
+"Looking Back" = "지나온 날들";
+"Since %@" = "%@부터";

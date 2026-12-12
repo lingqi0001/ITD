@@ -1773,3 +1773,12 @@
 "CountdownFace.fullDatePattern" = "uuuu年M月d日";
 "Sync Images" = "同步图片";
 "Syncing images with %@…" = "正在与 %@ 同步图片…";
+"List Style" = "列表样式";
+"Journal" = "手账";
+"CountdownJournal.future %lld %@" = "再过 %1$lld 天，\n就是%2$@了。";
+"CountdownJournal.past %lld %@" = "%2$@，\n已经 %1$lld 天了。";
+"CountdownJournal.today %@" = "就是今天：\n%@。";
+"CountdownJournal.greeting %lld" = "这个月还有 %lld 件事\n在等你。";
+"CountdownJournal.quiet" = "这个月很安静，\n慢慢来。";
+"Looking Back" = "已经走过的";
+"Since %@" = "从 %@ 开始";

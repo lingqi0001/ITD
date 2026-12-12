@@ -25,9 +25,7 @@ struct TimerRootView: View {
     @SceneStorage("timer.path") private var pathData = Data()
     @State private var presentedPath: [String] = []
     @State private var isFullscreen = false
-    @State private var searchPresented = false
-    @State private var searchText = ""
-    @State private var editingReminderId: String?
+    @State private var windowIsLandscape = false
     @Namespace private var zoom
     @Environment(\.appSkin) private var skin
     private static let modeRailInset: CGFloat = 12
@@ -105,16 +103,19 @@ struct TimerRootView: View {
         presetRequest = TimerPresetRequest(preset: preset, isNew: true)
     }
 
-    private func performAddAction() {
-        if store.mode == .interval {
-            sequenceRequest = IntervalEditorRequest(sequence: .makeDefault(), isNew: true)
-        } else {
+    private func performAddAction(for mode: TimerMode) {
+        switch mode {
+        case .countdown:
             addPreset()
+        case .interval:
+            sequenceRequest = IntervalEditorRequest(sequence: .makeDefault(), isNew: true)
+        case .stopwatch:
+            break
         }
     }
 
     @ToolbarContentBuilder
-    private var legacyTrailingToolbar: some ToolbarContent {
+    private var trailingToolbarContent: some ToolbarContent {
         AppToolbarItemGroup(placement: .topBarTrailing) {
             Button {
                 openUtility(.timerSkin)
@@ -123,28 +124,22 @@ struct TimerRootView: View {
             }
             .tint(.primary)
             .accessibilityLabel("Skin")
-            AppMenu {
-                Button { openUtility(.sync) } label: { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
-                Button { openUtility(.settings) } label: { Label("Settings", systemImage: "gearshape") }
-            } label: { Image(systemName: "ellipsis") }
-                .tint(.primary)
-                .accessibilityLabel("More")
-            Button {
-                searchPresented = true
-            } label: {
-                Image(systemName: "magnifyingglass")
-            }
-            .tint(.primary)
-            .accessibilityLabel(Text("Search"))
             if addEnabled {
-                Button(action: performAddAction) {
-                    Image(systemName: "plus")
+                Button {
+                    performAddAction(for: store.mode)
+                } label: {
+                    TimerPixelToolbarIcon(systemName: "plus", grid: PixelIconGrids.plus)
                 }
                 .tint(.primary)
                 .accessibilityLabel(Text(store.mode == .interval ? "New Interval Timer" : "New Timer Shortcut"))
             }
         }
         .pixelHidesGlass()
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+        }
+        #endif
         AppToolbarItemGroup(placement: .topBarTrailing) {
             Button {
                 isFullscreen = true
@@ -171,11 +166,27 @@ struct TimerRootView: View {
         return String(localized: "Timer")
     }
 
+    private var actionsInToolbar: Bool {
+        #if targetEnvironment(macCatalyst)
+        true
+        #else
+        windowIsLandscape || onClose != nil
+        #endif
+    }
+
+    private var usesInlineTitleHeader: Bool {
+        !actionsInToolbar
+    }
+
+    private var hidesNavigationBar: Bool {
+        usesInlineTitleHeader && !(sizeClass == .regular && chrome != nil) && pathBinding.wrappedValue.isEmpty
+    }
+
     private var usesContentTitle: Bool {
         #if targetEnvironment(macCatalyst)
         onClose == nil
         #else
-        false
+        usesInlineTitleHeader
         #endif
     }
 
@@ -194,50 +205,49 @@ struct TimerRootView: View {
         let palette = store.palette
         let pageColor = TimerChrome.pageColor(dark: dark)
         NavigationStack(path: pathBinding) {
-            ZStack {
             GeometryReader { geo in
                 let sidebarOpen = sizeClass == .regular && (chrome?.sidebarExpanded == true)
                 // Only keep the side mode rail when enough width remains for both the rail and the two-pane stage.
-                let wide = sidebarOpen ? geo.size.width >= 890 : geo.size.width >= 700
+                let wide = sidebarOpen ? geo.size.width >= 820 : geo.size.width >= 600
                 let windowLandscape = (geo.size.width + (sidebarOpen ? 321 : 0)) > geo.size.height
                 ZStack {
                     TimerPageBackground(palette: palette, dark: dark)
-                    if wide {
-                        HStack(spacing: 0) {
-                            modeRail(palette)
-                                .frame(width: 190)
-                                .padding(.top, 12)
-                            pageContent(palette: palette, pageColor: pageColor, dark: dark)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    VStack(spacing: 0) {
+                        if usesInlineTitleHeader {
+                            inlineTitleHeader
                         }
-                        .chromeBottomClearance()
-                    } else {
-                        VStack(spacing: 8) {
-                            Group {
-                                if pixelOn {
-                                    TimerPixelModeSwitch(selection: $store.mode)
-                                } else {
-                                    TimerModeSwitch(selection: $store.mode, tint: palette.navTint)
-                                }
+                        if wide {
+                            HStack(spacing: 0) {
+                                modeRail(palette)
+                                    .frame(width: 184)
+                                    .padding(.top, usesInlineTitleHeader ? 4 : 12)
+                                pageContent(palette: palette, pageColor: pageColor, dark: dark)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                             }
-                                .frame(maxWidth: 480)
-                                .padding(.horizontal, 16)
-                            pageContent(palette: palette, pageColor: pageColor, dark: dark)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .chromeBottomClearance()
+                        } else {
+                            VStack(spacing: 8) {
+                                Group {
+                                    if pixelOn {
+                                        TimerPixelModeSwitch(selection: $store.mode)
+                                    } else {
+                                        TimerModeSwitch(selection: $store.mode, tint: palette.navTint)
+                                    }
+                                }
+                                    .frame(maxWidth: 480)
+                                    .padding(.horizontal, 16)
+                                pageContent(palette: palette, pageColor: pageColor, dark: dark)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            }
+                            // Keeps Start/Stop above the floating tab bar and "+".
+                            .chromeBottomClearance()
                         }
-                        // Keeps Start/Stop above the floating tab bar and "+".
-                        .chromeBottomClearance()
                     }
                 }
+                .onAppear { windowIsLandscape = windowLandscape }
+                .onChange(of: windowLandscape) { _, landscape in windowIsLandscape = landscape }
                 .environment(\.timerWindowLandscape, windowLandscape)
                 .animation(.easeOut(duration: 0.24), value: store.mode)
-            }
-                if searchPresented && !searchText.isEmpty {
-                    HomeSearchResults(query: searchText) { editingReminderId = $0 }
-                        .scrollContentBackground(.hidden)
-                        .background(Color(.systemBackground))
-                        .transition(.opacity)
-                }
             }
             #if targetEnvironment(macCatalyst)
             .safeAreaInset(edge: .top, spacing: 0) {
@@ -252,12 +262,10 @@ struct TimerRootView: View {
                 }
             }
             #endif
-            .animation(.easeOut(duration: 0.2), value: searchPresented && !searchText.isEmpty)
-            .bottomSearchBar(isPresented: $searchPresented, text: $searchText)
-            .chromeSuppressed(.timer, "timer-search", searchPresented)
             .navigationTitle(usesContentTitle ? "" : screenTitle)
             .appUtilityNavigation()
             .navigationBarTitleDisplayMode(usesContentTitle ? .inline : .large)
+            .toolbar(hidesNavigationBar ? .hidden : .visible, for: .navigationBar)
             .toolbar {
                 if let onClose {
                     AppToolbarItemGroup(placement: .topBarLeading) {
@@ -268,32 +276,9 @@ struct TimerRootView: View {
                     }
                     .pixelHidesGlass()
                 }
-                #if compiler(>=6.2)
-                if #available(iOS 26.0, *) {
-                    // Keep the trailing bar as one stable ToolbarItem with shared background hidden so
-                    // UINavigationBar never runs Liquid Glass platter morphing across the left pill and
-                    // the fullscreen button; the left pill expands/collapses "+" itself.
-                    ToolbarItem(placement: .topBarTrailing) {
-                        TimerTrailingGlassBar(
-                            addEnabled: addEnabled,
-                            addLabel: store.mode == .interval ? "New Interval Timer" : "New Timer Shortcut",
-                            fullscreenDisabled: store.mode == .interval && !store.interval.active,
-                            onSkin: { openUtility(.timerSkin) },
-                            onSync: { openUtility(.sync) },
-                            onSettings: { openUtility(.settings) },
-                            onSearch: { searchPresented = true },
-                            onAdd: performAddAction,
-                            onFullscreen: { isFullscreen = true }
-                        )
-                        .modifier(MacTimerToolbarFit())
-                    }
-                    .sharedBackgroundVisibility(.hidden)
-                } else {
-                    legacyTrailingToolbar
+                if actionsInToolbar {
+                    trailingToolbarContent
                 }
-                #else
-                legacyTrailingToolbar
-                #endif
             }
             .navigationDestination(for: String.self) { id in
                 IntervalDetailView(sequenceId: id, onEdit: { sequenceRequest = IntervalEditorRequest(sequence: $0, isNew: false) })
@@ -311,10 +296,6 @@ struct TimerRootView: View {
         .onAppear { store.attachReminderStore(reminderStore) }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { store.processPendingReminderCompletions() }
-        }
-        .sheet(item: Binding(get: { editingReminderId.map(TimerSearchEdit.init) },
-                             set: { editingReminderId = $0?.id })) { edit in
-            ReminderEditorView(mode: .edit(reminderId: edit.id)).appStores()
         }
         .sheet(item: $presetRequest) { req in
             TimerPresetEditor(
@@ -409,6 +390,33 @@ struct TimerRootView: View {
         .environment(\.pixelPalette, palette)
         .environment(\.appSkin, store.pixelSkin(base: skin))
     }
+    @ViewBuilder
+    private var inlineTitleHeader: some View {
+        HStack(spacing: 8) {
+            if pixelOn {
+                PixelChromeText(screenTitle, rows: 13, cell: 2.75, fit: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Text(screenTitle)
+                    .font(.largeTitle.bold())
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            TimerInlineActionBar(
+                addEnabled: addEnabled,
+                addLabel: store.mode == .interval ? "New Interval Timer" : "New Timer Shortcut",
+                fullscreenDisabled: store.mode == .interval && !store.interval.active,
+                onSkin: { openUtility(.timerSkin) },
+                onAdd: { performAddAction(for: store.mode) },
+                onFullscreen: { isFullscreen = true }
+            )
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 4)
+        .padding(.bottom, 8)
+        .accessibilityAddTraits(.isHeader)
+    }
 }
 
 /// Stopwatch / Timer / Interval as a glass capsule with a sliding platter (Android TimerModeSwitch, 36 dp).
@@ -449,152 +457,136 @@ struct TimerModeSwitch: View {
     }
 }
 
-#if compiler(>=6.2)
-/// Mac test switch (`MacGlass.timerToolbarFitKey`): when on, the strip keeps its full content width instead
-/// of taking whatever width the title bar offers. Off, and on iPhone / iPad, nothing changes.
-private struct MacTimerToolbarFit: ViewModifier {
-    @AppStorage(MacGlass.timerToolbarFitKey) private var fit = false
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if MacGlass.isMac && fit {
-            content.fixedSize()
-        } else {
-            content
-        }
-    }
-}
-
-/// Self-contained iOS 26 trailing toolbar: keeps the left action pill and the fullscreen button in
-/// separate glass layers so adding/removing "+" smoothly expands the left pill without merging across the gap.
-@available(iOS 26.0, *)
-private struct TimerTrailingGlassBar: View {
+/// Self-contained inline action bar used in portrait title header:
+/// Skin + conditional Plus in one pill, followed by the separate circular Fullscreen button.
+/// On iOS 26 Liquid Glass, `GlassEffectContainer` + `glassEffectID` + `glassEffectUnion` drive
+/// the native add/remove glass morph instead of a custom scale/spring transition.
+private struct TimerInlineActionBar: View {
     let addEnabled: Bool
     let addLabel: LocalizedStringKey
     let fullscreenDisabled: Bool
     let onSkin: () -> Void
-    let onSync: () -> Void
-    let onSettings: () -> Void
-    let onSearch: () -> Void
     let onAdd: () -> Void
     let onFullscreen: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var showPlus = false
-    @State private var reservePlusSlot = false
-
-    private let slotWidth: CGFloat = 38
-    private let pillPadding: CGFloat = 4
-    private let barHeight: CGFloat = 44
-    private var expandedPillWidth: CGFloat { slotWidth * 4 + pillPadding * 2 }
+    @Environment(\.isPixel) private var isPixel
+    @AppStorage(MacGlass.storageKey) private var macGlassStyle = MacGlass.liquid
+    @Namespace private var glassNS
 
     var body: some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *), !isPixel, MacGlass.usesLiquid(macGlassStyle) {
+            liquidGlassBar
+        } else {
+            fallbackBar
+        }
+        #else
+        fallbackBar
+        #endif
+    }
+
+    #if compiler(>=6.2)
+    @available(iOS 26.0, *)
+    private var liquidGlassBar: some View {
         HStack(spacing: 8) {
-            leftPill
+            GlassEffectContainer(spacing: 4) {
+                HStack(spacing: 0) {
+                    Button(action: onSkin) {
+                        Image(systemName: "paintpalette")
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundStyle(.primary)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(AppToolbarCellStyle())
+                    .glassEffect(.regular.interactive(MacGlass.interactive), in: Capsule())
+                    .glassEffectID("skin", in: glassNS)
+                    .glassEffectUnion(id: "actions", namespace: glassNS)
+                    .accessibilityLabel("Skin")
+
+                    if addEnabled {
+                        Button(action: onAdd) {
+                            Image(systemName: "plus")
+                                .font(.system(size: 17, weight: .medium))
+                                .foregroundStyle(.primary)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(AppToolbarCellStyle())
+                        .glassEffect(.regular.interactive(MacGlass.interactive), in: Capsule())
+                        .glassEffectID("plus", in: glassNS)
+                        .glassEffectUnion(id: "actions", namespace: glassNS)
+                        .accessibilityLabel(Text(addLabel))
+                    }
+                }
+                .padding(.horizontal, 4)
+                .frame(height: 44)
+            }
+            .animation(reduceMotion ? nil : .default, value: addEnabled)
+
             Button(action: onFullscreen) {
-                TimerPixelToolbarIcon(systemName: "arrow.up.left.and.arrow.down.right", grid: PixelIconGrids.enterFullscreen)
+                Image(systemName: "arrow.up.left.and.arrow.down.right")
                     .font(.system(size: 17, weight: .medium))
                     .foregroundStyle(.primary)
-                    .frame(width: barHeight, height: barHeight)
+                    .frame(width: 44, height: 44)
                     .contentShape(Circle())
             }
             .buttonStyle(AppToolbarCellStyle())
             .opacity(fullscreenDisabled ? 0.38 : 1)
             .disabled(fullscreenDisabled)
-            .glassOrPixel(in: Circle(), interactive: !fullscreenDisabled)
+            .glassEffect(.regular.interactive(!fullscreenDisabled && MacGlass.interactive), in: Circle())
             .accessibilityLabel("Enter Full Screen")
         }
-        .onAppear {
-            showPlus = addEnabled
-            reservePlusSlot = addEnabled
-        }
-        .onChange(of: addEnabled) { _, on in
-            if reduceMotion {
-                showPlus = on
-                reservePlusSlot = on
-                return
-            }
-            if on {
-                reservePlusSlot = true
-                withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
-                    showPlus = true
-                }
-            } else {
-                withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
-                    showPlus = false
-                }
-            }
-        }
-        .task(id: addEnabled) {
-            guard !addEnabled, reservePlusSlot, !reduceMotion else { return }
-            try? await Task.sleep(for: .milliseconds(380))
-            guard !Task.isCancelled, !addEnabled else { return }
-            reservePlusSlot = false
-        }
     }
+    #endif
 
-    private var leftPill: some View {
-        HStack(spacing: 0) {
-            Button(action: onSkin) {
-                TimerPixelToolbarIcon(systemName: "paintpalette", grid: PixelIconGrids.palette)
+    private var fallbackBar: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 0) {
+                Button(action: onSkin) {
+                    TimerPixelToolbarIcon(systemName: "paintpalette", grid: PixelIconGrids.palette)
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(AppToolbarCellStyle())
+                .accessibilityLabel("Skin")
+                if addEnabled {
+                    Button(action: onAdd) {
+                        TimerPixelToolbarIcon(systemName: "plus", grid: PixelIconGrids.plus)
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundStyle(.primary)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(AppToolbarCellStyle())
+                    .accessibilityLabel(Text(addLabel))
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.35).combined(with: .opacity))
+                }
+            }
+            .padding(.horizontal, 4)
+            .frame(height: 44)
+            .reminderGlass(cornerRadius: 22)
+            .pixelToolbarScope(cellWidth: 44)
+            .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.84), value: addEnabled)
+
+            Button(action: onFullscreen) {
+                TimerPixelToolbarIcon(systemName: "arrow.up.left.and.arrow.down.right", grid: PixelIconGrids.enterFullscreen)
                     .font(.system(size: 17, weight: .medium))
                     .foregroundStyle(.primary)
-                    .frame(width: slotWidth, height: barHeight)
-                    .contentShape(Rectangle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(Circle())
             }
             .buttonStyle(AppToolbarCellStyle())
-            .accessibilityLabel("Skin")
-
-            AppMenu {
-                Button(action: onSync) { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
-                Button(action: onSettings) { Label("Settings", systemImage: "gearshape") }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(.primary)
-                    .frame(width: slotWidth, height: barHeight)
-                    .contentShape(Rectangle())
-            }
-            .tint(.primary)
-            .accessibilityLabel("More")
-
-            Button(action: onSearch) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(.primary)
-                    .frame(width: slotWidth, height: barHeight)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(AppToolbarCellStyle())
-            .accessibilityLabel(Text("Search"))
-
-            Button(action: onAdd) {
-                Image(systemName: "plus")
-                    .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(.primary)
-                    .frame(width: slotWidth, height: barHeight)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(AppToolbarCellStyle())
-            .scaleEffect(showPlus ? 1 : 0.35)
-            .opacity(showPlus ? 1 : 0)
-            .frame(width: showPlus ? slotWidth : 0, height: barHeight)
-            .clipped()
-            .disabled(!showPlus)
-            .accessibilityHidden(!showPlus)
-            .accessibilityLabel(Text(addLabel))
+            .opacity(fullscreenDisabled ? 0.38 : 1)
+            .disabled(fullscreenDisabled)
+            .reminderGlass(cornerRadius: 22)
+            .accessibilityLabel("Enter Full Screen")
         }
-        .padding(.horizontal, pillPadding)
-        .frame(height: barHeight)
-        .pixelAwareClip(Capsule())
-        .glassOrPixel(in: Capsule())
-        .pixelToolbarScope(cellWidth: slotWidth)
-        // Hold the expanded slot width while shrinking so UIKit doesn't clip the left edge mid-animation.
-        .frame(minWidth: reservePlusSlot ? expandedPillWidth : nil, alignment: .trailing)
-        .animation(nil, value: reservePlusSlot)
     }
 }
-#endif
 
 /// A native full-screen presentation that keeps the same state and controls while
 /// removing navigation chrome; the Close button deliberately remains discoverable.
@@ -1212,10 +1204,6 @@ struct TimerPresetPreview: View {
             }
         }
     }
-}
-
-private struct TimerSearchEdit: Identifiable {
-    let id: String
 }
 
 struct TimerPresetRequest: Identifiable {

@@ -90,7 +90,7 @@
 	<key>CountdownFace.postcardFuture %@ %lld</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
-		<string>%1$#@n@</string>
+		<string>%2$#@n@</string>
 		<key>n</key>
 		<dict>
 			<key>NSStringFormatSpecTypeKey</key>
@@ -145,6 +145,51 @@
 			<key>other</key>
 			<string>%1$@
 이후 %2$lld일이 지났어요.</string>
+		</dict>
+	</dict>
+	<key>CountdownJournal.future %lld %@</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>%1$lld일 뒤면
+%2$@.</string>
+		</dict>
+	</dict>
+	<key>CountdownJournal.greeting %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>이번 달에 %1$lld가지 일이
+기다리고 있어요.</string>
+		</dict>
+	</dict>
+	<key>CountdownJournal.past %lld %@</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>%2$@,
+벌써 %1$lld일째.</string>
 		</dict>
 	</dict>
 </dict>

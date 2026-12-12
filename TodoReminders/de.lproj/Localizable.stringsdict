@@ -67,5 +67,59 @@
 			<string>%1$lld Phasen</string>
 		</dict>
 	</dict>
+	<key>CountdownJournal.future %lld %@</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>In %1$lld Tag:
+%2$@.</string>
+			<key>other</key>
+			<string>In %1$lld Tagen:
+%2$@.</string>
+		</dict>
+	</dict>
+	<key>CountdownJournal.greeting %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Diesen Monat wartet
+%1$lld Sache auf dich.</string>
+			<key>other</key>
+			<string>Diesen Monat warten
+%1$lld Dinge auf dich.</string>
+		</dict>
+	</dict>
+	<key>CountdownJournal.past %lld %@</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%2$@,
+seit %1$lld Tag.</string>
+			<key>other</key>
+			<string>%2$@,
+schon %1$lld Tage.</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

@@ -959,8 +959,7 @@ private struct FlipFace: View {
                     Spacer(minLength: 0)
                     Text(d.title).font(s.font(18, .semibold)).foregroundStyle(Color(argb: 0xFFEBEBF0))
                         .multilineTextAlignment(.center).lineLimit(2)
-                    Circle().fill(p.accentOnDark).frame(width: s.v(6), height: s.v(6))
-                        .padding(.top, s.v(12)).padding(.bottom, s.v(28))
+                        .padding(.bottom, s.v(46))
                     HStack(alignment: .bottom, spacing: s.v(6)) {
                         ForEach(Array(chars.enumerated()), id: \.offset) { i, ch in
                             ZStack {
@@ -1051,15 +1050,13 @@ private struct CalendarFace: View {
 /// dots stretches from dot to dot; tap a dot to travel there, or press and drag along the dots to scrub, then let go
 /// to settle on the nearest one. Same behavior as Android and the web.
 struct CountdownPreviewPagerControls: View {
-    let count: Int
-    let current: Int
-    let select: (Int) -> Void
+    let pager: CountdownPreviewPager
 
+    private let count = CountdownPreviewStyle.allCases.count
     private let gap: CGFloat = 24
     private let reach: CGFloat = 12
-    /// Where the finger is while scrubbing, in pages; nil otherwise.
-    @State private var scrub: CGFloat?
-    @State private var settled: CGFloat = 0
+    @GestureState private var touching = false
+    @State private var scrubbing = false
 
     var body: some View {
         ZStack(alignment: .leading) {
@@ -1071,11 +1068,11 @@ struct CountdownPreviewPagerControls: View {
                         .frame(width: gap, height: 44)
                         .accessibilityElement()
                         .accessibilityLabel(Text(verbatim: "\(i + 1) / \(count)"))
-                        .accessibilityAddTraits(i == current ? [.isButton, .isSelected] : .isButton)
-                        .accessibilityAction { select(i) }
+                        .accessibilityAddTraits(i == pager.selectedPage ? [.isButton, .isSelected] : .isButton)
+                        .accessibilityAction { pager.travel(to: i) }
                 }
             }
-            WormShape(position: scrub ?? settled, gap: gap, last: CGFloat(max(count - 1, 0)))
+            WormShape(position: pager.position, gap: gap, last: CGFloat(count - 1))
                 .fill(Color.white.opacity(0.95))
                 .frame(width: gap * CGFloat(count), height: 44)
                 .allowsHitTesting(false)
@@ -1085,33 +1082,33 @@ struct CountdownPreviewPagerControls: View {
         .contentShape(Rectangle())
         .gesture(
             DragGesture(minimumDistance: 0)
+                .updating($touching) { _, active, _ in active = true }
                 .onChanged { value in
-                    // Past a 10pt slop it is a scrub: the worm follows the finger and the pages follow the nearest dot.
-                    guard abs(value.translation.width) >= 10 || scrub != nil else { return }
-                    let p = position(at: value.location.x)
-                    scrub = p
-                    let nearest = Int(p.rounded())
-                    if nearest != current { select(nearest) }
+                    if !scrubbing {
+                        guard abs(value.translation.width) >= 10 else { return }
+                        pager.stop()
+                        scrubbing = true
+                    }
+                    pager.scrub(to: position(at: value.location.x))
                 }
                 .onEnded { value in
-                    // A tap travels to the dot it went down on; a scrub settles on the dot it let go near.
-                    let target = Int((scrub ?? position(at: value.startLocation.x)).rounded())
-                    let distance = abs(CGFloat(target) - (scrub ?? settled))
-                    withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: scrub != nil ? 0.18 : 0.28 + 0.02 * max(distance - 1, 0))) {
-                        scrub = nil
-                        settled = CGFloat(target)
+                    if scrubbing {
+                        scrubbing = false
+                        pager.settle(near: position(at: value.location.x))
+                    } else {
+                        pager.travel(to: Int(position(at: value.startLocation.x).rounded()))
                     }
-                    if target != current { select(target) }
                 }
         )
-        .onAppear { settled = CGFloat(current) }
-        .onChange(of: current) { _, page in
-            guard scrub == nil, CGFloat(page) != settled else { return }
-            let distance = abs(CGFloat(page) - settled)
-            withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.28 + 0.02 * max(distance - 1, 0))) {
-                settled = CGFloat(page)
+        .onChange(of: touching) { _, active in
+            guard !active else { return }
+            Task { @MainActor in
+                guard !touching, scrubbing else { return }
+                scrubbing = false
+                pager.settle(near: pager.position)
             }
         }
+        .environment(\.layoutDirection, .leftToRight)
     }
 
     /// Finger x (in the padded strip) to a position in pages, measured from the first dot.
@@ -1121,16 +1118,11 @@ struct CountdownPreviewPagerControls: View {
 }
 
 /// The worm: a 6pt pill whose leading edge reaches the next dot in the first half of a move and whose trailing edge
-/// follows in the second half, so halfway it spans both dots. Animatable, so it stretches through every frame.
+/// follows in the second half, so halfway it spans both dots.
 private struct WormShape: Shape {
     var position: CGFloat
     let gap: CGFloat
     let last: CGFloat
-
-    var animatableData: CGFloat {
-        get { position }
-        set { position = newValue }
-    }
 
     func path(in rect: CGRect) -> Path {
         func smooth(_ t: CGFloat) -> CGFloat { t * t * (3 - 2 * t) }

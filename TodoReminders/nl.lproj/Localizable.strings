@@ -1642,3 +1642,12 @@
 "Capture page" = "Pagina vastleggen";
 "CountdownFace.monthDayPattern" = "d MMMM";
 "CountdownFace.yearPattern" = "uuuu";
+"List Style" = "Lijststijl";
+"Journal" = "Notitieboek";
+"CountdownJournal.future %lld %@" = "Over %1$lld dagen:\n%2$@.";
+"CountdownJournal.past %lld %@" = "%2$@,\nal %1$lld dagen.";
+"CountdownJournal.today %@" = "Vandaag:\n%@.";
+"CountdownJournal.greeting %lld" = "Deze maand wachten er\n%lld dingen op je.";
+"CountdownJournal.quiet" = "Een rustige maand.\nRustig aan.";
+"Looking Back" = "Terugblik";
+"Since %@" = "Sinds %@";

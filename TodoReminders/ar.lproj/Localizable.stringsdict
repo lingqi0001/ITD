@@ -99,5 +99,95 @@
 			<string>%1$lld مرحلة</string>
 		</dict>
 	</dict>
+	<key>CountdownJournal.future %lld %@</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>بعد %1$lld يوم،
+%2$@.</string>
+			<key>one</key>
+			<string>بعد %1$lld يوم،
+%2$@.</string>
+			<key>two</key>
+			<string>بعد %1$lld يوم،
+%2$@.</string>
+			<key>few</key>
+			<string>بعد %1$lld يوم،
+%2$@.</string>
+			<key>many</key>
+			<string>بعد %1$lld يوم،
+%2$@.</string>
+			<key>other</key>
+			<string>بعد %1$lld يوم،
+%2$@.</string>
+		</dict>
+	</dict>
+	<key>CountdownJournal.greeting %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>هذا الشهر
+ينتظرك %1$lld.</string>
+			<key>one</key>
+			<string>هذا الشهر
+ينتظرك %1$lld.</string>
+			<key>two</key>
+			<string>هذا الشهر
+ينتظرك %1$lld.</string>
+			<key>few</key>
+			<string>هذا الشهر
+ينتظرك %1$lld.</string>
+			<key>many</key>
+			<string>هذا الشهر
+ينتظرك %1$lld.</string>
+			<key>other</key>
+			<string>هذا الشهر
+ينتظرك %1$lld.</string>
+		</dict>
+	</dict>
+	<key>CountdownJournal.past %lld %@</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>%2$@،
+منذ %1$lld يوم.</string>
+			<key>one</key>
+			<string>%2$@،
+منذ %1$lld يوم.</string>
+			<key>two</key>
+			<string>%2$@،
+منذ %1$lld يوم.</string>
+			<key>few</key>
+			<string>%2$@،
+منذ %1$lld يوم.</string>
+			<key>many</key>
+			<string>%2$@،
+منذ %1$lld يوم.</string>
+			<key>other</key>
+			<string>%2$@،
+منذ %1$lld يوم.</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

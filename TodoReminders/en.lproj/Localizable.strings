@@ -200,3 +200,8 @@
 "CountdownFace.postcardFuture %@ %lld" = "%2$lld more days,\nand it’s %1$@.";
 "CountdownFace.yearMonthPattern" = "MMMM uuuu";
 "CountdownFace.fullDatePattern" = "uuuu MMMM d";
+"CountdownJournal.future %lld %@" = "In %1$lld days,\nit's %2$@.";
+"CountdownJournal.past %lld %@" = "%2$@,\n%1$lld days so far.";
+"CountdownJournal.today %@" = "Today:\n%@.";
+"CountdownJournal.greeting %lld" = "%lld things this month\nare waiting for you.";
+"CountdownJournal.quiet" = "A quiet month.\nTake it slow.";

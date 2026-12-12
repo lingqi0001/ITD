@@ -35,11 +35,29 @@ struct CountdownRootView: View {
     @State private var resizeMoved = false
     /// Height of the row being resized, following the finger; saved when the finger lifts.
     @State private var liveHeight: CGFloat?
+    @State private var listStyle: CountdownListStyle = CountdownListStyle.load()
+    @State private var journalZoom = CountdownJournalZoomController()
+    @AccessibilityFocusState private var focusedJournalNoteId: String?
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isPixel) private var isPixel
     @Environment(\.displayScale) private var displayScale
     @Environment(\.openAppUtility) private var openUtility
     @PixelTheme private var px
     @Namespace private var zoom
+
+    private var isJournal: Bool { listStyle == .journal && !isPixel }
+
+    private func setListStyle(_ style: CountdownListStyle) {
+        listStyle = style
+        CountdownListStyle.save(style)
+        if style == .journal && editMode.isEditing {
+            finishResizing()
+            editMode = .inactive
+        }
+        if style != .journal && journalZoom.isActive {
+            journalZoom.close()
+        }
+    }
 
     /// Columns follow the width the page actually gets (Android CountdownMinColumnWidth = 340).
     private var columns: Int { max(1, min(3, Int((width - 32) / 340))) }
@@ -62,33 +80,52 @@ struct CountdownRootView: View {
 
     var body: some View {
         let _ = DiagLog.shared.count("CountdownRootView.body")
-        NavigationStack(path: pathBinding) {
-            page
-                .background {
-                    GeometryReader { geo in
-                        Color.clear
-                            .onAppear { width = geo.size.width }
-                            .onChange(of: geo.size.width) { _, newWidth in width = newWidth }
+        ZStack {
+            NavigationStack(path: pathBinding) {
+                page
+                    .background {
+                        GeometryReader { geo in
+                            Color.clear
+                                .onAppear { width = geo.size.width }
+                                .onChange(of: geo.size.width) { _, newWidth in width = newWidth }
+                        }
                     }
-                }
-                .navigationTitle("Countdown")
-                .appUtilityNavigation()
-                // Android: search opens a bar at the bottom of the screen, not under the title.
-                .bottomSearchBar(isPresented: $searchPresented, text: $searchText)
-                .toolbar { toolbarContent }
-                .navigationDestination(for: CountdownRoute.self) { route in
-                    CountdownItemDetailView(route: route)
-                        .zoomDestination(id: route, in: zoom)
-                }
-                .sidebarToggleButton()
-                // Monochrome "+" (black in light mode, white in dark) handled by ChromeAddOverlay when tint is nil.
-                .chromeAddAction(.countdown, id: "countdown", rootOnly: true, label: "New Countdown") {
-                    editorTarget = CountdownEditorTarget(item: nil)
-                }
+                    .navigationTitle("Countdown")
+                    .appUtilityNavigation()
+                    // Android: search opens a bar at the bottom of the screen, not under the title.
+                    .bottomSearchBar(isPresented: $searchPresented, text: $searchText)
+                    .toolbar { toolbarContent }
+                    .navigationDestination(for: CountdownRoute.self) { route in
+                        CountdownItemDetailView(route: route)
+                            .zoomDestination(id: route, in: zoom)
+                    }
+                    .sidebarToggleButton()
+                    // Monochrome "+" (black in light mode, white in dark) handled by ChromeAddOverlay when tint is nil.
+                    .chromeAddAction(.countdown, id: "countdown", rootOnly: true, label: "New Countdown") {
+                        editorTarget = CountdownEditorTarget(item: nil)
+                    }
+            }
+            .accessibilityHidden(journalZoom.isActive)
+            CountdownJournalZoomOverlay(controller: journalZoom, now: now) { restoredId in
+                focusedJournalNoteId = restoredId
+            }
         }
+        .coordinateSpace(name: "countdownJournalHost")
         .chromeDepth(.countdown, pathBinding.wrappedValue.count)
         .chromeSuppressed(.countdown, "countdown-search", searchPresented || editMode.isEditing)
-        .onChromePopToRoot(.countdown) { pathBinding.wrappedValue = [] }
+        .chromeSuppressed(.countdown, "countdown-preview", journalZoom.isActive)
+        .onChromePopToRoot(.countdown) {
+            pathBinding.wrappedValue = []
+            if journalZoom.isActive { journalZoom.close() }
+        }
+        .onChange(of: isJournal) { _, journal in
+            if journal && editMode.isEditing {
+                finishResizing()
+                editMode = .inactive
+            } else if !journal && journalZoom.isActive {
+                journalZoom.close()
+            }
+        }
         .sheet(item: $editorTarget) { target in
             CountdownItemEditor(original: target.item).appStores()
         }
@@ -285,7 +322,117 @@ struct CountdownRootView: View {
 
     private var editing: Bool { editMode.isEditing }
 
+    @ViewBuilder
     private func list(_ s: Sections, starts: Set<String>) -> some View {
+        if isJournal {
+            journalList(s)
+        } else {
+            groupedList(s, starts: starts)
+        }
+    }
+
+    private func journalList(_ s: Sections) -> some View {
+        let dark = colorScheme == .dark
+        let pinnedEntries = s.pinned.map(GridCell.own) + s.pinnedImported.map(GridCell.imported)
+        let active = (pinnedEntries + s.upcoming.map(GridCell.own)).filter { !$0.item.isEnded(now: now) }
+        let upcoming = active.filter { $0.item.pinned } +
+            active.filter { !$0.item.pinned }.sorted { journalSortKey($0.item, now: now) < journalSortKey($1.item, now: now) }
+        let importedNotes = s.imported.map(GridCell.imported).sorted { journalSortKey($0.item, now: now) < journalSortKey($1.item, now: now) }
+        let past = pinnedEntries.filter { $0.item.isEnded(now: now) } + s.ended.map(GridCell.own)
+
+        return ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if !s.isEmpty {
+                    let greetingItems = (upcoming + importedNotes.filter { !$0.item.isEnded(now: now) })
+                        .map(\.item)
+                        .sorted { journalSortKey($0, now: now) < journalSortKey($1, now: now) }
+                    CountdownJournalGreeting(upcoming: greetingItems, now: now)
+                }
+                ForEach(Array(upcoming.enumerated()), id: \.element.id) { index, entry in
+                    let previous: CountdownItem? = (index > 0 && !upcoming[index - 1].item.pinned && !entry.item.pinned)
+                        ? upcoming[index - 1].item
+                        : nil
+                    journalRow(entry, index: index, previous: previous)
+                }
+                if !importedNotes.isEmpty {
+                    CountdownJournalSectionTitle(title: "From Calendar & Reminders")
+                    ForEach(Array(importedNotes.enumerated()), id: \.element.id) { index, entry in
+                        let previous = index > 0 ? importedNotes[index - 1].item : nil
+                        journalRow(entry, index: index, previous: previous)
+                    }
+                }
+                if !past.isEmpty {
+                    CountdownJournalSectionTitle(title: "Looking Back")
+                    ForEach(Array(past.enumerated()), id: \.element.id) { index, entry in
+                        journalRow(entry, index: index + 2, previous: nil)
+                    }
+                }
+                // Let the bottommost note scroll completely clear of the floating "+" button.
+                Color.clear.frame(height: 150)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("countdownJournalHost")) } action: { rect in
+                journalZoom.listPivot = CGPoint(x: rect.midX, y: rect.minY + rect.height * 0.35)
+            }
+            .scaleEffect(journalZoom.listContentScale, anchor: UnitPoint(x: 0.5, y: 0.35))
+        }
+        .background {
+            CountdownJournalColors.page(isDark: dark).ignoresSafeArea()
+            GeometryReader { geo in
+                let frame = geo.frame(in: .named("countdownJournalHost"))
+                let insets = geo.safeAreaInsets
+                let visible = CGRect(
+                    x: frame.minX + insets.leading,
+                    y: frame.minY + insets.top,
+                    width: max(0, frame.width - insets.leading - insets.trailing),
+                    height: max(0, frame.height - insets.top - insets.bottom)
+                )
+                Color.clear
+                    .onAppear { journalZoom.scrollViewportRect = visible }
+                    .onChange(of: visible) { _, newRect in
+                        journalZoom.scrollViewportRect = newRect
+                    }
+            }
+        }
+        .safeAreaPadding(.bottom, searchPresented ? 72 : 0)
+    }
+
+    @ViewBuilder
+    private func journalRow(_ entry: GridCell, index: Int, previous: CountdownItem?) -> some View {
+        let item = entry.item
+        let hidden = store.isHidden(item.id)
+        let spaceAbove = journalSpaceAbove(previous: previous, item: item, now: now)
+        JournalNoteRowView(
+            item: item,
+            index: index,
+            now: now,
+            spaceAbove: spaceAbove,
+            hidden: hidden,
+            zoom: journalZoom,
+            focusedJournalNoteId: $focusedJournalNoteId,
+            onOpen: {
+                let cover = CountdownCoverStore.cachedImage(for: item.imagePath, maxPixel: 300)
+                    ?? CountdownCoverStore.image(for: item.imagePath, maxPixel: 300)
+                switch entry {
+                case .own(let ownItem):
+                    journalZoom.open(route: .own(ownItem.id), item: ownItem, slot: index, now: now, cover: cover)
+                case .imported(let imp):
+                    journalZoom.open(route: .imported(imp.id), item: imp.item, slot: index, now: now, cover: cover, importedSource: imp.source)
+                }
+            },
+            menu: {
+                switch entry {
+                case .own(let ownItem):
+                    ownMenu(ownItem, hidden: hidden)
+                case .imported(let imp):
+                    importedMenu(imp, hidden: hidden)
+                }
+            }
+        )
+    }
+
+    private func groupedList(_ s: Sections, starts: Set<String>) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: isPixel ? 0 : 20) {
                 if !s.pinned.isEmpty || !s.pinnedImported.isEmpty {
@@ -942,7 +1089,7 @@ struct CountdownRootView: View {
                     .appConfirmationButton()
                     .fontWeight(.semibold)
             } else {
-                let canEditList = !store.items.isEmpty || !sections(now: now).isEmpty
+                let canEditList = !isJournal && (!store.items.isEmpty || !sections(now: now).isEmpty)
                 if isPixel {
                     AppMenu {
                         optionsMenu
@@ -951,6 +1098,29 @@ struct CountdownRootView: View {
                     }
                     .tint(.primary)
                 } else {
+                    AppMenu {
+                        Button {
+                            setListStyle(.list)
+                        } label: {
+                            if listStyle == .list {
+                                Label("List", systemImage: "checkmark")
+                            } else {
+                                Text("List")
+                            }
+                        }
+                        Button {
+                            setListStyle(.journal)
+                        } label: {
+                            if listStyle == .journal {
+                                Label("Journal", systemImage: "checkmark")
+                            } else {
+                                Text("Journal")
+                            }
+                        }
+                    } label: {
+                        Label("List Style", systemImage: "paintpalette")
+                    }
+                    .tint(.primary)
                     // Native UIKit menu so choosing several sources keeps it open (see the type).
                     CountdownOptionsMenuButton(
                         store: store, reminderStore: reminderStore, calendarStore: calendarStore,
@@ -1376,6 +1546,69 @@ private struct CountdownInteractiveRow<Background: View, MenuContent: View>: Vie
                     }
             )
             .accessibilityLabel(Text("Resize"))
+    }
+}
+
+private struct JournalNoteRowView<MenuContent: View>: View {
+    let item: CountdownItem
+    let index: Int
+    let now: Date
+    let spaceAbove: CGFloat
+    let hidden: Bool
+    let zoom: CountdownJournalZoomController
+    let focusedJournalNoteId: AccessibilityFocusState<String?>.Binding
+    let onOpen: () -> Void
+    @ViewBuilder let menu: () -> MenuContent
+
+    @State private var noteWidth: CGFloat = 0
+
+    var body: some View {
+        let slot = ((index % CountdownJournalMetrics.tilts.count) + CountdownJournalMetrics.tilts.count) % CountdownJournalMetrics.tilts.count
+        let hasCover = (CountdownCoverStore.cachedImage(for: item.imagePath, maxPixel: 300)
+            ?? CountdownCoverStore.image(for: item.imagePath, maxPixel: 300)) != nil
+        let overTop = hasCover
+            ? CountdownJournalMetrics.printOverTop
+            : (item.pinned ? CountdownJournalMetrics.tapeOverTop : 0)
+        let overEnd = hasCover ? CountdownJournalMetrics.printOverEnd : 0
+        let tilt = CountdownJournalMetrics.tilt(for: slot)
+
+        CountdownJournalNote(item: item, index: index, now: now, spaceAbove: spaceAbove)
+            .opacity(hidden ? 0.5 : 1)
+            .background {
+                GeometryReader { geo in
+                    let frame = geo.frame(in: .named("countdownJournalHost"))
+                    Color.clear
+                        .onAppear {
+                            noteWidth = geo.size.width
+                            zoom.recordSourceFrame(id: item.id, frame: frame, layoutSize: geo.size)
+                        }
+                        .onChange(of: frame) { _, newFrame in
+                            noteWidth = geo.size.width
+                            zoom.recordSourceFrame(id: item.id, frame: newFrame, layoutSize: geo.size)
+                        }
+                        .onChange(of: geo.size) { _, newSize in
+                            noteWidth = newSize.width
+                            zoom.recordSourceFrame(id: item.id, frame: frame, layoutSize: newSize)
+                        }
+                }
+            }
+            .onDisappear { zoom.removeSourceFrame(id: item.id) }
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onOpen)
+            .accessibilityFocused(focusedJournalNoteId, equals: item.id)
+            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contextMenu {
+                menu()
+            } preview: {
+                CountdownJournalNote(item: item, index: index, now: now, bare: true)
+                    .frame(width: noteWidth > 0 ? noteWidth : 320, alignment: .leading)
+            }
+            .rotationEffect(.degrees(tilt))
+            .opacity(zoom.hiddenSourceId == item.id ? 0 : 1)
+            .padding(.top, max(0, 10 + spaceAbove - overTop))
+            .padding(.bottom, 10)
+            .padding(.leading, CountdownJournalMetrics.startInsets[slot])
+            .padding(.trailing, max(0, CountdownJournalMetrics.endInsets[slot] - overEnd))
     }
 }
 

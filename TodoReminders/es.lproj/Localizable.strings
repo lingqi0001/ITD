@@ -1642,3 +1642,12 @@
 "Capture page" = "Capturar página";
 "CountdownFace.monthDayPattern" = "d 'de' MMMM";
 "CountdownFace.yearPattern" = "uuuu";
+"List Style" = "Estilo de lista";
+"Journal" = "Diario";
+"CountdownJournal.future %lld %@" = "En %1$lld días,\n%2$@.";
+"CountdownJournal.past %lld %@" = "%2$@,\nya %1$lld días.";
+"CountdownJournal.today %@" = "Hoy:\n%@.";
+"CountdownJournal.greeting %lld" = "Este mes te esperan\n%lld cosas.";
+"CountdownJournal.quiet" = "Un mes tranquilo.\nCon calma.";
+"Looking Back" = "Lo vivido";
+"Since %@" = "Desde el %@";

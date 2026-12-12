@@ -727,11 +727,37 @@ enum CountdownCoverStore {
         return FileManager.default.fileExists(atPath: fallback.path) ? fallback : nil
     }
 
+    /// Returns a cached cover thumbnail without performing disk I/O.
+    static func cachedImage(for path: String?, maxPixel: Int = 1400) -> UIImage? {
+        guard let url = url(for: path) else { return nil }
+        return cache.object(forKey: "\(url.path)@\(maxPixel)" as NSString)
+    }
+
     /// Decoded, downsampled cover (longest side <= maxPixel), cached.
     static func image(for path: String?, maxPixel: Int = 1400) -> UIImage? {
         guard let url = url(for: path) else { return nil }
         let key = "\(url.path)@\(maxPixel)" as NSString
         if let hit = cache.object(forKey: key) { return hit }
+        guard let decoded = decodeThumbnail(at: url, maxPixel: maxPixel) else { return nil }
+        cache.setObject(decoded, forKey: key)
+        return decoded
+    }
+
+    /// Decodes a downsampled cover off the main thread, returning any cached image immediately.
+    static func loadImage(for path: String?, maxPixel: Int = 1400) async -> UIImage? {
+        guard let url = url(for: path) else { return nil }
+        let key = "\(url.path)@\(maxPixel)" as NSString
+        if let hit = cache.object(forKey: key) { return hit }
+        let decoded: UIImage? = await Task.detached(priority: .userInitiated) {
+            decodeThumbnail(at: url, maxPixel: maxPixel)
+        }.value
+        if let decoded {
+            cache.setObject(decoded, forKey: key)
+        }
+        return decoded
+    }
+
+    private nonisolated static func decodeThumbnail(at url: URL, maxPixel: Int) -> UIImage? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -741,10 +767,7 @@ enum CountdownCoverStore {
         let decoded = DiagLog.shared.measure("cover.decode", "\(maxPixel)px \(url.lastPathComponent)") {
             CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
         }
-        guard let cg = decoded else { return nil }
-        let image = UIImage(cgImage: cg)
-        cache.setObject(image, forKey: key)
-        return image
+        return decoded.map(UIImage.init(cgImage:))
     }
 
     static func deleteFile(_ path: String) {

@@ -18,10 +18,9 @@ struct CountdownItemDetailView: View {
     @State private var sourceSheet: CalendarSheet?
     @State private var openTimerAfterDetails = false
     @State private var showingTimer = false
-    @State private var cardSize: CGSize = .zero
+    @State private var pager = CountdownPreviewPager()
     @State private var cardFrame: CGRect = .zero
     @State private var pageFrame: CGRect = .zero
-    @State private var face: CountdownPreviewStyle? = nil
 
     private var resolved: CountdownItem? {
         switch route {
@@ -104,111 +103,63 @@ struct CountdownItemDetailView: View {
         }
     }
 
-    /// One face of the card: the classic cover, or one of the preview styles with its own glow.
-    @ViewBuilder
-    private func faceCard(_ style: CountdownPreviewStyle, _ item: CountdownItem, cover: UIImage?,
-                          palette: CountdownStylePalette, data: CountdownStyleData) -> some View {
-        if style == .cover {
-            CountdownDetailCard(item: item, now: now, cover: cover)
-        } else {
-            // A real print gets photo-paper corners instead of the card's soft ones.
-            // Every face keeps the cover's own light; faces where the photo fills the card also get its rim.
-            let base = Color(argb: item.resolvedArgb)
-            let shape = RoundedRectangle(cornerRadius: style == .polaroid ? 10 : 30, style: .continuous)
-            let fullBleed = cover != nil && [.sentence, .grid, .flip].contains(style)
-            CountdownStyleFace(style: style, data: data, palette: palette, photo: cover)
-                .clipShape(shape)
-                .overlay {
-                    if fullBleed {
-                        shape.strokeBorder(
-                            LinearGradient(
-                                stops: [
-                                    .init(color: Color.white.opacity(0.10), location: 0),
-                                    .init(color: Color.white.opacity(0.06), location: 0.55),
-                                    .init(color: CountdownPalette.mix(cover?.dominantCoverColor ?? base, Color.white, 0.55).opacity(0.75), location: 1),
-                                ],
-                                startPoint: .top, endPoint: .bottom
-                            ),
-                            lineWidth: 1.2
-                        )
-                    }
-                }
-                .shadow(color: (cover?.dominantCoverColor ?? base).opacity(0.75), radius: 30)
-        }
-    }
-
-    /// The whole page without its buttons and page controls: backdrop, glow and the current face.
-    private func shareScene(_ item: CountdownItem, cover: UIImage?, palette: CountdownStylePalette,
-                            data: CountdownStyleData) -> some View {
-        ZStack(alignment: .topLeading) {
-            CountdownDetailBackdrop(argb: item.resolvedArgb, cover: cover, transparent: item.isTransparent)
-            faceCard(face ?? .cover, item, cover: cover, palette: palette, data: data)
-                .frame(width: cardFrame.width, height: cardFrame.height)
-                .offset(x: cardFrame.minX - pageFrame.minX, y: cardFrame.minY - pageFrame.minY)
-        }
-    }
-
     private func content(_ item: CountdownItem) -> some View {
         let cover = CountdownCoverStore.image(for: item.imagePath, maxPixel: 1400)
         let pageDark = cover != nil || item.isTransparent || CountdownPalette.pageIsDark(item.resolvedArgb)
         let palette = CountdownStylePalette(argb: item.resolvedArgb)
         let data = CountdownStyleData(item: item, now: now)
+        let appearance = CountdownPreviewAppearance(argb: item.resolvedArgb, cover: cover, transparent: item.isTransparent)
         let styles = CountdownPreviewStyle.allCases
-        let index = styles.firstIndex(of: face ?? .cover) ?? 0
+        let selectedPage = pager.selectedPage
+        let backdrop = CountdownDetailBackdrop(argb: item.resolvedArgb, cover: cover, transparent: item.isTransparent)
         return VStack(spacing: 0) {
-            ScrollView(.horizontal) {
-                LazyHStack(spacing: 0) {
-                    ForEach(styles) { style in
-                        faceCard(style, item, cover: cover, palette: palette, data: data)
-                            .background(GeometryReader { geo in
-                                Color.clear.preference(key: PreviewCardFrameKey.self,
-                                                       value: style == (face ?? .cover) ? geo.frame(in: .global) : nil)
-                            })
-                            .padding(.horizontal, 16)
-                            .padding(.top, 8)
-                            .padding(.bottom, 8)
-                            .containerRelativeFrame(.horizontal)
-                            .id(style)
-                    }
-                }
-                .scrollTargetLayout()
+            CountdownPreviewViewport(pager: pager, appearance: appearance) { style in
+                CountdownDetailFace(style: style, item: item, now: now, cover: cover, palette: palette, data: data)
             }
-            .scrollTargetBehavior(.paging)
-            .scrollPosition(id: $face)
-            .scrollIndicators(.hidden)
-            .scrollClipDisabled()
-            .onPreferenceChange(PreviewCardFrameKey.self) { frame in
-                if let frame {
-                    cardFrame = frame
-                    cardSize = frame.size
-                }
-            }
-            CountdownPreviewPagerControls(count: styles.count, current: index) { i in
-                withAnimation(.snappy) { face = styles[min(max(i, 0), styles.count - 1)] }
-            }
-            .padding(.bottom, 6)
+            .background(GeometryReader { geometry in
+                Color.clear.preference(key: PreviewCardFrameKey.self, value: geometry.frame(in: .global))
+            })
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+
+            CountdownPreviewPagerControls(pager: pager)
+                .padding(.bottom, 6)
         }
-            .liftedCardEntrance()
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background {
-                CountdownDetailBackdrop(argb: item.resolvedArgb, cover: cover, transparent: item.isTransparent)
-                    .ignoresSafeArea()
-                    .background(GeometryReader { geo in
-                        Color.clear.preference(key: PreviewPageFrameKey.self, value: geo.frame(in: .global))
-                    })
-            }
-            .onPreferenceChange(PreviewPageFrameKey.self) { pageFrame = $0 }
-            .onAppear { if face == nil { face = CountdownPreviewStyleStore.get(item.id) } }
-            .onChange(of: face) { _, new in
-                if let new { CountdownPreviewStyleStore.set(item.id, new) }
-            }
+        .liftedCardEntrance()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            backdrop.ignoresSafeArea()
+                .background(GeometryReader { geometry in
+                    Color.clear.preference(key: PreviewPageFrameKey.self, value: geometry.frame(in: .global))
+                })
+        }
+        .onPreferenceChange(PreviewCardFrameKey.self) { frame in
+            if let frame { cardFrame = frame }
+        }
+        .onPreferenceChange(PreviewPageFrameKey.self) { pageFrame = $0 }
+        .onChange(of: item.id, initial: true) { _, id in
+            let saved = CountdownPreviewStyleStore.get(id)
+            pager.reset(to: styles.firstIndex(of: saved) ?? 0)
+        }
+        .onChange(of: selectedPage) { _, page in
+            CountdownPreviewStyleStore.set(item.id, styles[page])
+        }
+        .onDisappear { pager.reset(to: pager.selectedPage) }
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbarColorScheme(pageDark ? .dark : .light, for: .navigationBar)
         .toolbar {
             AppToolbarItemGroup(placement: .topBarTrailing) {
                 PreviewCardShareButton(size: pageFrame.size) {
-                    shareScene(item, cover: cover, palette: palette, data: data)
+                    ZStack(alignment: .topLeading) {
+                        backdrop
+                        CountdownDetailFace(
+                            style: styles[selectedPage], item: item, now: now, cover: cover, palette: palette, data: data
+                        )
+                        .modifier(appearance.frame(at: CGFloat(selectedPage)))
+                        .frame(width: cardFrame.width, height: cardFrame.height)
+                        .offset(x: cardFrame.minX - pageFrame.minX, y: cardFrame.minY - pageFrame.minY)
+                    }
                 } label: {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
@@ -292,6 +243,17 @@ struct PreviewCardShareButton<Card: View, Label: View>: View {
     }
 }
 
+private struct CountdownTitleGeometryReportKey: EnvironmentKey {
+    static let defaultValue: ((CGRect) -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    var countdownTitleGeometryReport: ((CGRect) -> Void)? {
+        get { self[CountdownTitleGeometryReportKey.self] }
+        set { self[CountdownTitleGeometryReportKey.self] = newValue }
+    }
+}
+
 // MARK: - Card
 
 /// The portrait card itself. Light gradients get dark text, photos and dark gradients white text.
@@ -299,6 +261,8 @@ struct CountdownDetailCard: View {
     let item: CountdownItem
     let now: Date
     let cover: UIImage?
+
+    @Environment(\.countdownTitleGeometryReport) private var reportTitleGeometry
 
     var body: some View {
         let argb = item.resolvedArgb
@@ -309,7 +273,6 @@ struct CountdownDetailCard: View {
         let subText = textColor.opacity(0.78)
         let phrase = CountdownFormat.detailPhrase(for: item, now: now)
         let lines = CountdownFormat.dateLines(for: item, now: now)
-        let shape = RoundedRectangle(cornerRadius: 30, style: .continuous)
 
         ZStack(alignment: .bottom) {
             if let cover {
@@ -356,6 +319,9 @@ struct CountdownDetailCard: View {
                     .font(.system(size: 22, weight: .medium))
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("countdownCard")) } action: { rect in
+                        reportTitleGeometry?(rect)
+                    }
                 HStack(alignment: .lastTextBaseline, spacing: 6) {
                     Text(phrase.value)
                         .font(.system(size: phrase.value.count > 4 ? 56 : 84, weight: .heavy))
@@ -387,25 +353,7 @@ struct CountdownDetailCard: View {
             .padding(.horizontal, 24)
             .padding(.bottom, 30)
         }
-        .clipShape(shape)
-        .overlay {
-            shape.strokeBorder(
-                LinearGradient(
-                    stops: [
-                        .init(color: Color.white.opacity(0.10), location: 0),
-                        .init(color: Color.white.opacity(0.06), location: 0.55),
-                        .init(color: transparent
-                              ? Color.white.opacity(0.30)
-                              : CountdownPalette.mix(gradient[0], Color.white, 0.55).opacity(0.75), location: 1),
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                ),
-                lineWidth: 1.2
-            )
-        }
-        .shadow(color: cover?.dominantCoverColor?.opacity(0.75)
-                ?? (transparent ? Color.black.opacity(0.35) : gradient[0].opacity(0.75)), radius: 30)
+        .coordinateSpace(name: "countdownCard")
         .accessibilityElement(children: .combine)
     }
 }
@@ -840,6 +788,7 @@ private struct CountdownInfoTextRow: View {
     r.dueAt = Calendar.current.date(byAdding: .day, value: 42, to: Date())
     let item = CountdownItem(reminder: r, descriptionText: "Beach, books and no alarms", icon: "airplane", colorArgb: 0xFF5AC8FA)
     return CountdownDetailCard(item: item, now: Date(), cover: nil)
+        .modifier(CountdownPreviewAppearance(argb: item.resolvedArgb, cover: nil).frame(at: 0))
         .padding()
         .background(Color.black)
 }

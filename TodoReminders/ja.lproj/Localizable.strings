@@ -1660,3 +1660,12 @@
 "CountdownFace.postcardFuture %@ %lld" = "あと %2$lld 日で、\n%1$@。";
 "CountdownFace.yearMonthPattern" = "uuuu年M月";
 "CountdownFace.fullDatePattern" = "uuuu年M月d日";
+"List Style" = "リストのスタイル";
+"Journal" = "手帳";
+"CountdownJournal.future %lld %@" = "あと %1$lld 日で、\n%2$@。";
+"CountdownJournal.past %lld %@" = "%2$@、\nもう %1$lld 日。";
+"CountdownJournal.today %@" = "今日は\n%@。";
+"CountdownJournal.greeting %lld" = "今月はあと %lld 件、\nあなたを待っています。";
+"CountdownJournal.quiet" = "静かな一か月。\nゆっくりいこう。";
+"Looking Back" = "これまでの日々";
+"Since %@" = "%@ から";

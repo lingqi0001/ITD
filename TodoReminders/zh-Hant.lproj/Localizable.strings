@@ -1668,3 +1668,12 @@
 "CountdownFace.postcardFuture %@ %lld" = "再過 %2$lld 天，\n就是%1$@。";
 "CountdownFace.yearMonthPattern" = "uuuu年M月";
 "CountdownFace.fullDatePattern" = "uuuu年M月d日";
+"List Style" = "列表樣式";
+"Journal" = "手帳";
+"CountdownJournal.future %lld %@" = "再過 %1$lld 天，\n就是%2$@了。";
+"CountdownJournal.past %lld %@" = "%2$@，\n已經 %1$lld 天了。";
+"CountdownJournal.today %@" = "就是今天：\n%@。";
+"CountdownJournal.greeting %lld" = "這個月還有 %lld 件事\n在等你。";
+"CountdownJournal.quiet" = "這個月很安靜，\n慢慢來。";
+"Looking Back" = "已經走過的";
+"Since %@" = "從 %@ 開始";
