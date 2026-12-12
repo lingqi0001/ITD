@@ -69,6 +69,14 @@ struct DesktopWidgetRow: Codable, Equatable, Identifiable {
     var dateText: String? = nil
     var isPinned: Bool? = nil
     var isRepeating: Bool? = nil
+    var completionToken: String? = nil
+    var isReadOnly: Bool? = nil
+
+    // A second tap on a stale timeline must never advance the next occurrence.
+    static func occurrence(created: Date, due: Date?) -> String {
+        func millis(_ date: Date) -> String { String(Int64((date.timeIntervalSince1970 * 1000).rounded())) }
+        return millis(created) + "/" + (due.map(millis) ?? "-")
+    }
 
     func isCurrent(at date: Date) -> Bool {
         guard !allDay, let start, let end else { return false }

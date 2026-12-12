@@ -59,8 +59,12 @@ struct TodoRemindersApp: App {
         _sharing = StateObject(wrappedValue: share)
         AppStores.register(reminders: reminders, countdowns: countdowns, calendars: calendars, timer: timer,
                            courses: courses, backup: backup, cloudSync: cloud, sharing: share)
-        _desktopWidgets = StateObject(wrappedValue: DesktopWidgetPublisher(reminders: reminders, countdowns: countdowns,
-                                                                         calendar: calendars, courses: courses, timer: timer))
+        let widgets = DesktopWidgetPublisher(reminders: reminders, countdowns: countdowns,
+                                             calendar: calendars, courses: courses, timer: timer)
+        _desktopWidgets = StateObject(wrappedValue: widgets)
+        CompleteDesktopReminderIntent.complete = { id, token in
+            await widgets.completeReminder(id: id, token: token)
+        }
     }
 
     @MainActor

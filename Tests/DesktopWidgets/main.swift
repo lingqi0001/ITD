@@ -5,6 +5,13 @@ func check(_ condition: @autoclosure () -> Bool, _ message: String) {
 }
 
 let now = Date(timeIntervalSince1970: 1_800_000_000)
+let firstOccurrence = DesktopWidgetRow.occurrence(created: now, due: now)
+check(firstOccurrence != DesktopWidgetRow.occurrence(created: now, due: now.addingTimeInterval(86400)),
+      "A stale check must not complete the next occurrence")
+check(firstOccurrence != DesktopWidgetRow.occurrence(created: now, due: nil),
+      "Removing a due date invalidates the old control")
+check(firstOccurrence == DesktopWidgetRow.occurrence(created: now.addingTimeInterval(0.000001), due: now),
+      "Sub-millisecond storage roundoff should not disable a check")
 let background = DesktopWidgetBackground(colors: [0xFF7AC6FC, 0xFF65B6F2, 0xFF4E9FE7])
 let selectedID = "w:countdown:__imported__:e:中文/& ?#🙂"
 let card = DesktopWidgetCard(id: selectedID, kind: .countdown, title: "Trip", symbol: "clock",

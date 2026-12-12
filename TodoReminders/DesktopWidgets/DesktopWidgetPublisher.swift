@@ -64,6 +64,26 @@ final class DesktopWidgetPublisher: ObservableObject {
         schedule()
     }
 
+    func completeReminder(id: String, token: String) async {
+        if let ref = reminders.reminder(id: id), !ref.reminder.completed, !ref.reminder.externalRemoved,
+           reminders.list(id: ref.listId)?.isAppleReadOnly == false,
+           DesktopWidgetRow.occurrence(created: ref.reminder.createdAt, due: ref.reminder.effectiveDueAt) == token {
+            reminders.toggleCompleted(id)
+            // Let the optimistic check finish before a fast export replaces the row.
+            if !UIAccessibility.isReduceMotionEnabled {
+                try? await Task.sleep(for: .milliseconds(300))
+            }
+        }
+        // WidgetKit requests its next timeline when perform returns. Also repair
+        // stale cards when the reminder has already moved or been deleted.
+        refreshNow()
+        await reminders.waitForPendingWrites()
+        await UrgentAlarms.flush()
+        await withCheckedContinuation { continuation in
+            Self.saveQueue.async { continuation.resume() }
+        }
+    }
+
     func refreshNow() {
         pending?.cancel()
         pending = nil
@@ -160,10 +180,14 @@ private func makeDesktopReminderCards(store: ReminderStore, dates: [Date], now: 
     let lists = store.reminderLists
     let colors = Dictionary(lists.map { ($0.id, $0.colorArgb) }, uniquingKeysWith: { first, _ in first })
     let rowLimit = 12
+    let readOnlyLists = Set(lists.filter { $0.isAppleReadOnly }.map(\.id))
 
     func row(_ reminder: Reminder, list: String) -> DesktopWidgetRow {
         DesktopWidgetRow(id: reminder.id, title: reminder.title, argb: colors[list] ?? ListPalette.defaultArgb,
-                         start: reminder.effectiveDueAt, allDay: !reminder.timeEnabled)
+                         start: reminder.effectiveDueAt, allDay: !reminder.timeEnabled,
+                         completionToken: readOnlyLists.contains(list) ? nil :
+                            DesktopWidgetRow.occurrence(created: reminder.createdAt, due: reminder.effectiveDueAt),
+                         isReadOnly: readOnlyLists.contains(list))
     }
 
     func card(id: String, title: String, symbol: String, accent: UInt32,

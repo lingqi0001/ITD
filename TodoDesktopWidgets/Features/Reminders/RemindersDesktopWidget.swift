@@ -18,13 +18,37 @@ struct RemindersDesktopWidget: Widget {
             DesktopWidgetSurface(entry: entry) { RemindersDesktopContent(entry: entry) }
         }
         .configurationDisplayName("Reminders")
-        .description("Open reminders from a list you choose.")
+        .description("Check off reminders right on your Home Screen.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }
 
-/// Header with the list name and count, then one line per open reminder: a hollow ring in its list's color,
-/// the title, and on wider sizes a quiet due label that turns red only when overdue.
+// WidgetKit renders both states ahead of time and switches to the checked
+// state immediately, while the app persists the change and prepares new rows.
+private struct ReminderCheckStyle: ToggleStyle {
+    let tint: Color
+    let diameter: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        let done = configuration.isOn
+        ZStack {
+            Circle().strokeBorder(tint, lineWidth: 1.6)
+            Circle().fill(tint).scaleEffect(done ? 1 : 0.5).opacity(done ? 1 : 0)
+            Image(systemName: "checkmark")
+                .font(.system(size: diameter * 0.58, weight: .bold))
+                .blendMode(.destinationOut)
+                .scaleEffect(done ? 1 : 0.35).opacity(done ? 1 : 0)
+        }
+        .compositingGroup()
+        .frame(width: diameter, height: diameter)
+        .widgetAccentable()
+        .animation(reduceMotion ? nil : .spring(duration: 0.28, bounce: 0.22), value: done)
+        .frame(width: diameter + 10, height: diameter + 10)
+        .contentShape(Rectangle())
+    }
+}
+
 struct RemindersDesktopContent: View {
     let entry: DesktopWidgetEntry
     @Environment(\.widgetFamily) private var family
@@ -36,7 +60,7 @@ struct RemindersDesktopContent: View {
     private var titleSize: CGFloat { (isSmall ? 14 : 15) * scale }
     private var rowSize: CGFloat { (family == .systemLarge ? 14 : 13) * scale }
     private var labelSize: CGFloat { 11.5 * scale }
-    private var rowHeight: CGFloat { (family == .systemLarge ? 27 : 22) * scale }
+    private var rowHeight: CGFloat { (family == .systemLarge ? 32 : 28) * scale }
     private var headerHeight: CGFloat { 20 * scale }
     private var headerGap: CGFloat { family == .systemLarge ? 10 : 6 }
     private var footerHeight: CGFloat { 14 * scale }
@@ -56,13 +80,18 @@ struct RemindersDesktopContent: View {
                     .frame(height: headerHeight)
                     .padding(.bottom, headerGap)
                 if rows.isEmpty {
-                    Text("No Reminders")
-                        .font(.system(size: rowSize))
-                        .foregroundStyle(ink.dim)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    VStack(spacing: 6) {
+                        Image(systemName: "checkmark.circle")
+                            .font(.system(size: 23 * scale, weight: .light))
+                            .foregroundStyle(accent).widgetAccentable()
+                        Text("No Reminders").font(.system(size: rowSize)).foregroundStyle(ink.dim)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     ForEach(shown) { row in
                         rowView(row).frame(height: rowHeight)
+                            .id(row.id + (row.completionToken ?? ""))
+                            .transition(.opacity)
                     }
                     Spacer(minLength: 0)
                     if total > shown.count {
@@ -76,7 +105,6 @@ struct RemindersDesktopContent: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .accessibilityElement(children: .combine)
     }
 
     private func header(total: Int) -> some View {
@@ -90,6 +118,7 @@ struct RemindersDesktopContent: View {
                 .widgetAccentable()
             if total > 0 {
                 Text(String(total))
+                    .contentTransition(.numericText())
                     .font(.system(size: titleSize, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(ink.dim)
@@ -100,12 +129,23 @@ struct RemindersDesktopContent: View {
 
     private func rowView(_ row: DesktopWidgetRow) -> some View {
         let label = isSmall ? nil : dueLabel(row)
-        return HStack(spacing: 8) {
-            Circle()
-                .strokeBorder(Color(desktopARGB: row.argb), lineWidth: 1.4)
-                .frame(width: 13 * scale, height: 13 * scale)
-                .widgetAccentable()
-                .accessibilityHidden(true)
+        let diameter = 17 * scale
+        let tint = Color(desktopARGB: row.argb)
+        return HStack(spacing: 4) {
+            if let token = row.completionToken, row.isReadOnly != true {
+                Toggle(isOn: false, intent: CompleteDesktopReminderIntent(id: row.id, token: token)) {
+                    Text(row.title)
+                }
+                .toggleStyle(ReminderCheckStyle(tint: tint, diameter: diameter))
+                .accessibilityLabel(Text(row.title))
+            } else if row.isReadOnly == true {
+                Image(systemName: "lock").font(.system(size: rowSize))
+                    .foregroundStyle(ink.dim).frame(width: diameter + 10)
+            } else {
+                Circle().strokeBorder(tint, lineWidth: 1.6)
+                    .frame(width: diameter, height: diameter).frame(width: diameter + 10)
+                    .widgetAccentable().accessibilityHidden(true)
+            }
             Text(row.title)
                 .font(.system(size: rowSize))
                 .lineLimit(1)
@@ -120,6 +160,7 @@ struct RemindersDesktopContent: View {
                     .fixedSize()
             }
         }
+        .padding(.leading, -5)
     }
 
     /// Relative to the entry's own date, so a timeline entry at midnight or at a due time re-labels itself.

@@ -1101,6 +1101,12 @@ final class ReminderStore: ObservableObject {
     /// Serial queue: writes land in order, so an older snapshot can never overwrite a newer edit.
     private static let writeQueue = DispatchQueue(label: "ReminderStore.write", qos: .utility)
 
+    func waitForPendingWrites() async {
+        await withCheckedContinuation { continuation in
+            Self.writeQueue.async { continuation.resume() }
+        }
+    }
+
     /// Snapshots the state on the main actor, then encodes and writes it off the main thread
     /// (encoding the whole file synchronously on every tap made the UI hitch).
     private func persist() {
