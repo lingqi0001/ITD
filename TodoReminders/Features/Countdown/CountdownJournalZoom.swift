@@ -1069,7 +1069,7 @@ struct CountdownJournalZoomOverlay: View {
                     .buttonStyle(.plain)
                     .toolbarGlassCircle()
                     .accessibilityLabel(Text("Editorial.skin"))
-                    .transition(.blurReplace.combined(with: .scale(scale: 0.6)))
+                    .transition(.blurReplace.combined(with: .scale(0.6)))
                 }
 
                 // The share menu follows the app's light / dark appearance, not the photo-driven page glass.
