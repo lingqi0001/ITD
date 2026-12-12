@@ -110,11 +110,25 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>one</key>
-			<string>%2$lld more day,
-and it’s %1$@.</string>
+			<string>%2$lld day until %1$@</string>
 			<key>other</key>
-			<string>%2$lld more days,
-and it’s %1$@.</string>
+			<string>%2$lld days until %1$@</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.progressBehind %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>day behind you</string>
+			<key>other</key>
+			<string>days behind you</string>
 		</dict>
 	</dict>
 	<key>CountdownFace.progressStory %@ %@ %lld %lld</key>
@@ -129,10 +143,28 @@ and it’s %1$@.</string>
 			<string>lld</string>
 			<key>one</key>
 			<string>From %1$@ to %2$@:
-%4$lld of %3$lld day behind you.</string>
+%4$lld of %3$lld day behind you</string>
 			<key>other</key>
 			<string>From %1$@ to %2$@:
-%4$lld of %3$lld days behind you.</string>
+%4$lld of %3$lld days behind you</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.progressUntil %@ %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%2$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>From today to %1$@
+%2$lld day to go</string>
+			<key>other</key>
+			<string>From today to %1$@
+%2$lld days to go</string>
 		</dict>
 	</dict>
 	<key>CountdownFace.sentenceFuture %@ %lld</key>
@@ -146,11 +178,9 @@ and it’s %1$@.</string>
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>one</key>
-			<string>%1$@
-is %2$lld day away.</string>
+			<string>%2$lld day until %1$@</string>
 			<key>other</key>
-			<string>%1$@
-is %2$lld days away.</string>
+			<string>%2$lld days until %1$@</string>
 		</dict>
 	</dict>
 	<key>CountdownFace.sentencePast %@ %lld</key>
@@ -164,11 +194,25 @@ is %2$lld days away.</string>
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>one</key>
-			<string>%1$@
-was %2$lld day ago.</string>
+			<string>%1$@ was %2$lld day ago</string>
 			<key>other</key>
-			<string>%1$@
-was %2$lld days ago.</string>
+			<string>%1$@ was %2$lld days ago</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.unitAgo %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>day ago</string>
+			<key>other</key>
+			<string>days ago</string>
 		</dict>
 	</dict>
 	<key>CountdownJournal.future %lld %@</key>
@@ -182,11 +226,9 @@ was %2$lld days ago.</string>
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>one</key>
-			<string>In %1$lld day,
-it's %2$@.</string>
+			<string>%1$lld day until %2$@</string>
 			<key>other</key>
-			<string>In %1$lld days,
-it's %2$@.</string>
+			<string>%1$lld days until %2$@</string>
 		</dict>
 	</dict>
 	<key>CountdownJournal.greeting %lld</key>
@@ -218,11 +260,41 @@ are waiting for you.</string>
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>one</key>
-			<string>%2$@,
-%1$lld day ago.</string>
+			<string>%2$@ was %1$lld day ago</string>
 			<key>other</key>
-			<string>%2$@,
-%1$lld days so far.</string>
+			<string>%2$@ was %1$lld days ago</string>
+		</dict>
+	</dict>
+	<key>Editorial.unitAgo %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>day ago</string>
+			<key>other</key>
+			<string>days ago</string>
+		</dict>
+	</dict>
+	<key>Editorial.unitLeft %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>day to go</string>
+			<key>other</key>
+			<string>days to go</string>
 		</dict>
 	</dict>
 </dict>

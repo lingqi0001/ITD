@@ -8,3 +8,4 @@
 "NSRemindersUsageDescription" = "Apple リマインダーのリストを Chrono に表示し、変更内容を元のリストに保存します。";
 "NSCalendarsFullAccessUsageDescription" = "Apple カレンダーの予定を Chrono に表示し、変更内容を元のカレンダーに保存します。";
 "NSCalendarsWriteOnlyAccessUsageDescription" = "Chrono の予定を Apple カレンダーに追加します。";
+"NSPhotoLibraryAddUsageDescription" = "カウントダウンの画像を写真ライブラリに保存します。";

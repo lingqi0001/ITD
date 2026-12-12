@@ -141,12 +141,18 @@ final class CountdownJournalZoomController {
     private(set) var isClosing = false
     private(set) var isDragging = false
     private(set) var isFallbackDismiss = false
+    /// Opened from a magazine poster: the detail flies from / back onto the poster, not the journal note.
+    private(set) var openedFromPoster = false
+    /// The home poster's size when the flight began (the flying copy keeps its home layout at this size).
+    private(set) var posterHomeSize: CGSize = .zero
 
     var hostSize: CGSize = .zero
     var scrollViewportRect: CGRect?
     var listPivot: CGPoint?
 
     private var sourceRecords: [String: JournalSourceRecord] = [:]
+    private var posterRecords: [String: JournalSourceRecord] = [:]
+    private var activeRecords: [String: JournalSourceRecord] { openedFromPoster ? posterRecords : sourceRecords }
     private var snapshotOriginRecord: JournalSourceRecord?
     private var dismissStartRect: CGRect?
     private var dismissStartProgress: CGFloat = 1
@@ -184,8 +190,15 @@ final class CountdownJournalZoomController {
         }
     }
 
+    /// Journal note hidden while it is the zoom source.
     var hiddenSourceId: String? {
-        guard let id = activeId, !isFallbackDismiss else { return nil }
+        guard let id = activeId, !isFallbackDismiss, !openedFromPoster else { return nil }
+        return id
+    }
+
+    /// Carousel poster hidden (with its shadow) while it is the zoom source.
+    var hiddenPosterId: String? {
+        guard let id = activeId, !isFallbackDismiss, openedFromPoster else { return nil }
         return id
     }
 
@@ -224,7 +237,21 @@ final class CountdownJournalZoomController {
     }
 
     func recordSourceFrame(id: String, frame: CGRect, layoutSize: CGSize) {
-        guard frame.width > 0, frame.height > 0, layoutSize.width > 0, layoutSize.height > 0 else { return }
+        guard let record = unscaledRecord(frame: frame, layoutSize: layoutSize) else { return }
+        sourceRecords[id] = record
+    }
+
+    func recordPosterFrame(id: String, frame: CGRect, layoutSize: CGSize) {
+        guard let record = unscaledRecord(frame: frame, layoutSize: layoutSize) else { return }
+        posterRecords[id] = record
+    }
+
+    func removePosterFrame(id: String) {
+        posterRecords.removeValue(forKey: id)
+    }
+
+    private func unscaledRecord(frame: CGRect, layoutSize: CGSize) -> JournalSourceRecord? {
+        guard frame.width > 0, frame.height > 0, layoutSize.width > 0, layoutSize.height > 0 else { return nil }
         let scale = listContentScale
         let center: CGPoint
         if scale >= 0.5 && scale <= 0.9995, let pivot = listPivot {
@@ -243,7 +270,7 @@ final class CountdownJournalZoomController {
             width: layoutSize.width,
             height: layoutSize.height
         )
-        sourceRecords[id] = JournalSourceRecord(rect: unscaledRect, layoutSize: layoutSize)
+        return JournalSourceRecord(rect: unscaledRect, layoutSize: layoutSize)
     }
 
     func removeSourceFrame(id: String) {
@@ -267,7 +294,7 @@ final class CountdownJournalZoomController {
 
     private func currentTargetSourceRecord() -> JournalSourceRecord {
         if let id = activeId {
-            if let live = sourceRecords[id] {
+            if let live = activeRecords[id] {
                 if isVisibleInViewport(live.rect) {
                     return live
                 }
@@ -387,10 +414,13 @@ final class CountdownJournalZoomController {
         slot: Int,
         now: Date,
         cover: UIImage?,
-        importedSource: CountdownImportedSource? = nil
+        importedSource: CountdownImportedSource? = nil,
+        fromPoster: Bool = false
     ) {
         let timestamp = CACurrentMediaTime()
-        let resumingSame = activeRoute == route && (openTrack.value > 0.001 || isClosing)
+        let resumingSame = activeRoute == route && openedFromPoster == fromPoster && (openTrack.value > 0.001 || isClosing)
+        openedFromPoster = fromPoster
+        if fromPoster { posterHomeSize = posterRecords[item.id]?.rect.size ?? .zero }
         retainedItem = item
         retainedImportedSource = importedSource
         frozenNoteItem = item
@@ -401,7 +431,7 @@ final class CountdownJournalZoomController {
 
         if UIAccessibility.isReduceMotionEnabled {
             activeRoute = route
-            snapshotOriginRecord = sourceRecords[item.id]
+            snapshotOriginRecord = activeRecords[item.id]
             isClosing = false
             isFallbackDismiss = false
             isDragging = false
@@ -438,7 +468,7 @@ final class CountdownJournalZoomController {
             return
         }
 
-        snapshotOriginRecord = sourceRecords[item.id]
+        snapshotOriginRecord = activeRecords[item.id]
         isClosing = false
         isFallbackDismiss = false
         isDragging = false
@@ -468,7 +498,7 @@ final class CountdownJournalZoomController {
         }
 
         let liveFrame = currentFrame()
-        let liveBounds = sourceRecords[id]?.rect
+        let liveBounds = activeRecords[id]?.rect
         let hasValidTarget = liveBounds.map(isVisibleInViewport) ?? false
 
         isFallbackDismiss = !hasValidTarget
@@ -533,6 +563,7 @@ final class CountdownJournalZoomController {
         frozenNoteCover = nil
         isClosing = false
         isFallbackDismiss = false
+        openedFromPoster = false
         isDragging = false
         liveGestureActive = false
         dismissStartRect = nil
@@ -595,7 +626,10 @@ struct CountdownJournalZoomOverlay: View {
     @EnvironmentObject private var calendarStore: CalendarStore
     @Environment(\.appChrome) private var chrome
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorScheme) private var appColorScheme
     @AppStorage("navigation.timer") private var showTimerTab = true
+    @State private var showSkin = false
+    @State private var showPosterEditor = false
 
     @State private var pager = CountdownPreviewPager()
     @State private var highResCover: UIImage?
@@ -675,12 +709,13 @@ struct CountdownJournalZoomOverlay: View {
 
     var body: some View {
         GeometryReader { geo in
-            let safeTop = geo.safeAreaInsets.top
-            let safeBottom = geo.safeAreaInsets.bottom
-            let hostSize = CGSize(
-                width: geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing,
-                height: geo.size.height + safeTop + safeBottom
-            )
+            let windowInsets = (UIApplication.shared.connectedScenes
+                .compactMap { $0 as? UIWindowScene }
+                .first { $0.activationState == .foregroundActive }?
+                .windows.first { $0.isKeyWindow })?.safeAreaInsets ?? .zero
+            let safeTop = max(geo.safeAreaInsets.top, windowInsets.top)
+            let safeBottom = max(geo.safeAreaInsets.bottom, windowInsets.bottom)
+            let hostSize = geo.size
             let frame = controller.currentFrame()
 
             Color.clear
@@ -689,7 +724,7 @@ struct CountdownJournalZoomOverlay: View {
                 .overlay {
                     if let item = currentItem, controller.isActive {
                         overlayBody(item: item, frame: frame, hostSize: hostSize, safeTop: safeTop, safeBottom: safeBottom)
-                            .simultaneousGesture(dismissGesture(hostSize: hostSize))
+                            .simultaneousGesture(dismissGesture(hostSize: hostSize, safeBottom: safeBottom))
                             .accessibilityAddTraits(.isModal)
                             .accessibilityAction(.escape) {
                                 controller.close()
@@ -705,7 +740,8 @@ struct CountdownJournalZoomOverlay: View {
             if let newId {
                 lastOpenedId = newId
                 let styles = CountdownPreviewStyle.allCases
-                let saved = CountdownPreviewStyleStore.get(newId)
+                // Opened from its poster, the detail shows the poster page (Android initialPage = editorialPage).
+                let saved: CountdownPreviewStyle = controller.openedFromPoster ? .editorial : CountdownPreviewStyleStore.get(newId)
                 pager.reset(to: styles.firstIndex(of: saved) ?? 0)
                 let path = currentItem?.imagePath
                 highResCover = CountdownCoverStore.cachedImage(for: path, maxPixel: 1400)
@@ -777,6 +813,24 @@ struct CountdownJournalZoomOverlay: View {
         }
         .calendarSheets($sourceSheet)
         .linkedTimerScreen(isPresented: $showingTimer)
+        .sheet(isPresented: $showSkin) {
+            CountdownSkinSheet {
+                showSkin = false
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(350))
+                    showPosterEditor = true
+                }
+            }
+        }
+        .sheet(isPresented: $showPosterEditor) {
+            if let item = currentItem {
+                EditorialEditorSheet(
+                    item: item,
+                    data: CountdownStyleData(item: item, now: now),
+                    photo: highResCover ?? CountdownCoverStore.cachedImage(for: item.imagePath, maxPixel: 1400)
+                )
+            }
+        }
     }
 
     @ViewBuilder
@@ -803,13 +857,26 @@ struct CountdownJournalZoomOverlay: View {
         let restHeight = max(hostSize.height - restTop - restBottom, 1)
         let restWidth = max(hostSize.width - 32, 1)
         let cardScale = frame.dragScale
+        let fromPoster = controller.openedFromPoster
         let endTopY = frame.outerRect.minY + restTop * cardScale
+        // From a poster the card grows out of the poster itself: its top starts at the poster's top.
         let currentTopY = frame.isFallbackDismiss
             ? endTopY
-            : journalLerp(frame.sourceRect.maxY, endTopY, min(max(frame.rawProgress, 0), 1.03))
+            : journalLerp(fromPoster ? frame.sourceRect.minY : frame.sourceRect.maxY, endTopY, min(max(frame.rawProgress, 0), 1.03))
+        // From a poster the morphing poster card is the only thing in flight; the real card takes over only at
+        // the very end, where the two are the same picture.
         let cardAlpha = frame.isFallbackDismiss
             ? frame.outerContainerAlpha
-            : journalSmoothstep(0.08, 0.56, frame.progress)
+            : (fromPoster ? journalSmoothstep(posterHandoverStart, 1, frame.progress) : journalSmoothstep(0.08, 0.56, frame.progress))
+        let posterFlying = fromPoster && !frame.isFallbackDismiss
+        // Geometry of the morphing poster card (Android PosterFlight.rect / morph).
+        let morph: CGFloat = frame.isFallbackDismiss ? 1 : min(max(frame.rawProgress / posterHandoverStart, 0), 1)
+        let flightRect: CGRect = {
+            let w = journalLerp(frame.sourceRect.width, restWidth * cardScale, morph)
+            let h = journalLerp(frame.sourceRect.height, restHeight * cardScale, morph)
+            let cx = journalLerp(frame.sourceRect.midX, frame.outerRect.midX, morph)
+            return CGRect(x: cx - w / 2, y: currentTopY, width: w, height: h)
+        }()
 
         let titleReveal: CGFloat = {
             if pager.selectedPage != 0 || titleRectInCard.height <= 0 {
@@ -821,7 +888,7 @@ struct CountdownJournalZoomOverlay: View {
             return cardAlpha * min(max((visibleBottom - top) / h, 0), 1)
         }()
 
-        let snapshotAlpha: CGFloat = frame.isFallbackDismiss
+        let snapshotAlpha: CGFloat = (frame.isFallbackDismiss || fromPoster)
             ? 0
             : 1 - max(
                 journalSmoothstep(0.10, 0.90, titleReveal),
@@ -841,8 +908,10 @@ struct CountdownJournalZoomOverlay: View {
 
         ZStack(alignment: .topLeading) {
             // Dim scrim behind the flying container.
+            // From a poster no dim falls over the home page: it would show through the half-faded detail page as
+            // a muddy veil mid-flight. The home page simply cross-fades into the detail page around the card.
             Color.black
-                .opacity(CountdownJournalZoomController.backgroundDimAlpha * frame.progress)
+                .opacity(fromPoster ? 0 : CountdownJournalZoomController.backgroundDimAlpha * frame.progress)
                 .ignoresSafeArea()
                 .accessibilityHidden(true)
 
@@ -855,6 +924,21 @@ struct CountdownJournalZoomOverlay: View {
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { pageFrame = $0 }
                     .accessibilityHidden(true)
 
+                // 2a. From a poster the colored halo belongs to the morphing card: it grows with its height and fades
+                // in with the morph (smoothstep 0.25…1) instead of popping in at the hand-over.
+                if posterFlying {
+                    let haloShape = RoundedRectangle(cornerRadius: 30 * cardScale, style: .continuous)
+                    haloShape.fill(.black)
+                        .shadow(color: appearance.glow, radius: 30)
+                        .overlay { haloShape.fill(.black).blendMode(.destinationOut) }
+                        .compositingGroup()
+                        .frame(width: flightRect.width, height: flightRect.height)
+                        .position(x: flightRect.midX, y: flightRect.midY)
+                        .opacity(journalSmoothstep(0.25, 1, morph) * (1 - frame.dragFraction * 0.4))
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+
                 // 2. Portrait preview card & horizontal style pager.
                 CountdownPreviewViewport(pager: pager, appearance: appearance) { style in
                     CountdownDetailFace(style: style, item: item, now: now, cover: cover, palette: palette, data: data)
@@ -863,6 +947,7 @@ struct CountdownJournalZoomOverlay: View {
                     if titleRectInCard != rect { titleRectInCard = rect }
                 }
                 .environment(\.countdownPreviewLeftEdgeSpace, "countdownJournalOverlay")
+                .environment(\.countdownPreviewGlowHidden, posterFlying)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { cardFrame = $0 }
                 .frame(width: restWidth, height: restHeight)
                 .scaleEffect(cardScale, anchor: .center)
@@ -874,6 +959,18 @@ struct CountdownJournalZoomOverlay: View {
                     .frame(maxWidth: .infinity)
                     .position(x: frame.outerRect.midX, y: frame.outerRect.maxY - safeBottom - 28 * cardScale)
                     .opacity(journalSmoothstep(0.70, 1.0, frame.progress) * (1 - frame.dragFraction))
+
+                // 4a. Flying poster: one rounded card from the home poster to the detail card.
+                if posterFlying && frame.progress < 0.999 {
+                    PosterFlyingSnapshot(
+                        item: noteItem,
+                        now: noteNow,
+                        frame: frame,
+                        restSize: CGSize(width: restWidth, height: restHeight),
+                        top: currentTopY,
+                        homeSize: controller.posterHomeSize
+                    )
+                }
 
                 // 4. Flying journal note snapshot (text + polaroid + tape move, un-tilt, and hand over together).
                 if snapshotAlpha > 0.001 {
@@ -959,17 +1056,27 @@ struct CountdownJournalZoomOverlay: View {
             Spacer(minLength: 8)
 
             HStack(spacing: 8) {
-                CountdownAddToHomeButton(itemId: item.id, eventId: homeWidgetEventId)
-                    .labelStyle(.iconOnly)
-                    .font(.system(size: 17, weight: .medium))
+                // Skin: texture weight and the poster editor; not on the cover page. ("Add to Home" was removed
+                // from the detail toolbar; it stays in the list's long-press menu.)
+                if pager.selectedPage != 0 {
+                    Button {
+                        showSkin = true
+                    } label: {
+                        Image(systemName: "paintpalette")
+                            .font(.system(size: 17, weight: .medium))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Circle())
+                    }
                     .buttonStyle(.plain)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Circle())
                     .toolbarGlassCircle()
+                    .accessibilityLabel(Text("Editorial.skin"))
+                }
 
-                PreviewCardShareButton(size: pageFrame.size, card: selectedFace) {
+                // The share menu follows the app's light / dark appearance, not the photo-driven page glass.
+                PreviewCardShareMenu(size: pageFrame.size, menuColorScheme: appColorScheme, card: selectedFace) {
                     Image(systemName: "square.and.arrow.up")
                         .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(pageDark ? Color.white : Color.black)
                         .frame(width: 44, height: 44)
                         .contentShape(Circle())
                 }
@@ -999,11 +1106,13 @@ struct CountdownJournalZoomOverlay: View {
         .opacity(toolbarPresence)
     }
 
-    private func dismissGesture(hostSize: CGSize) -> some Gesture {
+    private func dismissGesture(hostSize: CGSize, safeBottom: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 10, coordinateSpace: .local)
             .updating($isDismissGestureActive) { _, active, _ in active = true }
             .onChanged { value in
                 guard !controller.isClosing else { return }
+                // The page indicator owns the full bottom control strip, including vertical drift.
+                guard value.startLocation.y < hostSize.height - safeBottom - 58 else { return }
                 let dx = value.translation.width
                 let dy = value.translation.height
                 if activeDragMode == nil {

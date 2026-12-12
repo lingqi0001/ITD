@@ -8,3 +8,4 @@
 "NSRemindersUsageDescription" = "在晨序清单中显示你的 Apple 提醒事项列表，并把你的修改保存回去。";
 "NSCalendarsFullAccessUsageDescription" = "在晨序清单中显示你的 Apple 日历日程，并把你的修改保存回去。";
 "NSCalendarsWriteOnlyAccessUsageDescription" = "把晨序清单中的日程添加到 Apple 日历。";
+"NSPhotoLibraryAddUsageDescription" = "将倒数日图片保存到你的照片图库。";

@@ -98,8 +98,22 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>other</key>
-			<string>あと %2$lld 日で、
-%1$@。</string>
+			<string>%1$@まで
+あと %2$lld 日</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.progressBehind %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>日が過ぎました</string>
 		</dict>
 	</dict>
 	<key>CountdownFace.progressStory %@ %@ %lld %lld</key>
@@ -113,8 +127,23 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>other</key>
-			<string>%1$@ から %2$@ まで、
-全 %3$lld 日のうち %4$lld 日が過ぎました。</string>
+			<string>%1$@ から %2$@ まで
+全 %3$lld 日のうち %4$lld 日経過</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.progressUntil %@ %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%2$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>今日から %1$@ まで
+あと %2$lld 日</string>
 		</dict>
 	</dict>
 	<key>CountdownFace.sentenceFuture %@ %lld</key>
@@ -128,8 +157,8 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>other</key>
-			<string>%1$@
-まで、あと %2$lld 日。</string>
+			<string>%1$@まで
+あと %2$lld 日</string>
 		</dict>
 	</dict>
 	<key>CountdownFace.sentencePast %@ %lld</key>
@@ -143,8 +172,21 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>other</key>
-			<string>%1$@
-から %2$lld 日が過ぎました。</string>
+			<string>%1$@から %2$lld 日</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.unitAgo %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>日前</string>
 		</dict>
 	</dict>
 	<key>CountdownJournal.future %lld %@</key>
@@ -158,8 +200,8 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>other</key>
-			<string>あと %1$lld 日で、
-%2$@。</string>
+			<string>%2$@まで
+あと %1$lld 日</string>
 		</dict>
 	</dict>
 	<key>CountdownJournal.greeting %lld</key>
@@ -188,8 +230,39 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>other</key>
-			<string>%2$@、
-もう %1$lld 日。</string>
+			<string>%2$@から %1$lld 日</string>
+		</dict>
+	</dict>
+	<key>Editorial.unitAgo %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>日前</string>
+			<key>other</key>
+			<string>日前</string>
+		</dict>
+	</dict>
+	<key>Editorial.unitLeft %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>日後</string>
+			<key>other</key>
+			<string>日後</string>
 		</dict>
 	</dict>
 </dict>

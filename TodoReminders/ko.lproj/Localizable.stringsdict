@@ -70,7 +70,7 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>other</key>
-			<string>%1$lld일 지남</string>
+			<string>%1$lld일 전</string>
 		</dict>
 	</dict>
 	<key>CountdownFace.daysLeft %lld</key>
@@ -98,8 +98,22 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>other</key>
-			<string>%2$lld일 뒤면
-%1$@.</string>
+			<string>%1$@까지
+%2$lld일 남음</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.progressBehind %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>일이 지났어요</string>
 		</dict>
 	</dict>
 	<key>CountdownFace.progressStory %@ %@ %lld %lld</key>
@@ -113,8 +127,23 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>other</key>
-			<string>%1$@부터 %2$@까지,
-총 %3$lld일 중 %4$lld일이 지났어요.</string>
+			<string>%1$@부터 %2$@까지
+총 %3$lld일 중 %4$lld일 지남</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.progressUntil %@ %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%2$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>오늘부터 %1$@까지
+%2$lld일 남음</string>
 		</dict>
 	</dict>
 	<key>CountdownFace.sentenceFuture %@ %lld</key>
@@ -128,8 +157,8 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>other</key>
-			<string>%1$@
-까지 %2$lld일 남았어요.</string>
+			<string>%1$@까지
+%2$lld일 남음</string>
 		</dict>
 	</dict>
 	<key>CountdownFace.sentencePast %@ %lld</key>
@@ -143,8 +172,21 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>other</key>
-			<string>%1$@
-이후 %2$lld일이 지났어요.</string>
+			<string>%1$@ 지난 지 %2$lld일</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.unitAgo %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>일 전</string>
 		</dict>
 	</dict>
 	<key>CountdownJournal.future %lld %@</key>
@@ -158,8 +200,8 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>other</key>
-			<string>%1$lld일 뒤면
-%2$@.</string>
+			<string>%2$@까지
+%1$lld일 남음</string>
 		</dict>
 	</dict>
 	<key>CountdownJournal.greeting %lld</key>
@@ -188,8 +230,39 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>other</key>
-			<string>%2$@,
-벌써 %1$lld일째.</string>
+			<string>%2$@ 지난 지 %1$lld일</string>
+		</dict>
+	</dict>
+	<key>Editorial.unitAgo %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>일 전</string>
+			<key>other</key>
+			<string>일 전</string>
+		</dict>
+	</dict>
+	<key>Editorial.unitLeft %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>일 남음</string>
+			<key>other</key>
+			<string>일 남음</string>
 		</dict>
 	</dict>
 </dict>

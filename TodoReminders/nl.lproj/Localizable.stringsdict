@@ -67,6 +67,154 @@
 			<string>%1$lld fases</string>
 		</dict>
 	</dict>
+	<key>CountdownFace.daysAgo %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%1$lld dag geleden</string>
+			<key>other</key>
+			<string>%1$lld dagen geleden</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.daysLeft %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Nog %1$lld dag</string>
+			<key>other</key>
+			<string>Nog %1$lld dagen</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.postcardFuture %@ %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%2$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Nog %2$lld dag tot %1$@</string>
+			<key>other</key>
+			<string>Nog %2$lld dagen tot %1$@</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.progressBehind %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>dag achter je</string>
+			<key>other</key>
+			<string>dagen achter je</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.progressStory %@ %@ %lld %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%4$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Van %1$@ tot %2$@
+%4$lld van %3$lld dag voorbij</string>
+			<key>other</key>
+			<string>Van %1$@ tot %2$@
+%4$lld van %3$lld dagen voorbij</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.progressUntil %@ %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%2$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Van vandaag tot %1$@
+nog %2$lld dag</string>
+			<key>other</key>
+			<string>Van vandaag tot %1$@
+nog %2$lld dagen</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.sentenceFuture %@ %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%2$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Nog %2$lld dag tot %1$@</string>
+			<key>other</key>
+			<string>Nog %2$lld dagen tot %1$@</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.sentencePast %@ %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%2$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%1$@ was %2$lld dag geleden</string>
+			<key>other</key>
+			<string>%1$@ was %2$lld dagen geleden</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.unitAgo %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>dag geleden</string>
+			<key>other</key>
+			<string>dagen geleden</string>
+		</dict>
+	</dict>
 	<key>CountdownJournal.future %lld %@</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -78,11 +226,9 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>one</key>
-			<string>Over %1$lld dag:
-%2$@.</string>
+			<string>Nog %1$lld dag tot %2$@</string>
 			<key>other</key>
-			<string>Over %1$lld dagen:
-%2$@.</string>
+			<string>Nog %1$lld dagen tot %2$@</string>
 		</dict>
 	</dict>
 	<key>CountdownJournal.greeting %lld</key>
@@ -114,11 +260,41 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>one</key>
-			<string>%2$@,
-al %1$lld dag.</string>
+			<string>%2$@ was %1$lld dag geleden</string>
 			<key>other</key>
-			<string>%2$@,
-al %1$lld dagen.</string>
+			<string>%2$@ was %1$lld dagen geleden</string>
+		</dict>
+	</dict>
+	<key>Editorial.unitAgo %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>dag geleden</string>
+			<key>other</key>
+			<string>dagen geleden</string>
+		</dict>
+	</dict>
+	<key>Editorial.unitLeft %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>dag te gaan</string>
+			<key>other</key>
+			<string>dagen te gaan</string>
 		</dict>
 	</dict>
 </dict>

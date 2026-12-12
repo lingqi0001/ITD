@@ -12,8 +12,11 @@ struct CountdownItemDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appChrome) private var chrome
     @AppStorage("navigation.timer") private var showTimerTab = true
+    @Environment(\.colorScheme) private var appColorScheme
 
     @State private var now = Date()
+    @State private var showSkin = false
+    @State private var showPosterEditor = false
     @State private var showInfo = false
     @State private var sourceSheet: CalendarSheet?
     @State private var openTimerAfterDetails = false
@@ -93,6 +96,24 @@ struct CountdownItemDetailView: View {
         }
         .calendarSheets($sourceSheet)
         .linkedTimerScreen(isPresented: $showingTimer)
+        .sheet(isPresented: $showSkin) {
+            CountdownSkinSheet {
+                showSkin = false
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(350))
+                    showPosterEditor = true
+                }
+            }
+        }
+        .sheet(isPresented: $showPosterEditor) {
+            if let item = resolved {
+                EditorialEditorSheet(
+                    item: item,
+                    data: CountdownStyleData(item: item, now: now),
+                    photo: CountdownCoverStore.image(for: item.imagePath, maxPixel: 1400)
+                )
+            }
+        }
         .toolbar(.hidden, for: .tabBar)
         .restoreTabBarOnInteractivePop(clearing: "countdown-preview")
         .task {
@@ -149,8 +170,17 @@ struct CountdownItemDetailView: View {
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbarColorScheme(pageDark ? .dark : .light, for: .navigationBar)
         .toolbar {
+            if selectedPage != 0 {
+                AppToolbarItemGroup(placement: .topBarTrailing) {
+                    Button { showSkin = true } label: {
+                        Label("Editorial.skin", systemImage: "paintpalette")
+                    }
+                    .tint(.primary)
+                }
+                .pixelHidesGlass()
+            }
             AppToolbarItemGroup(placement: .topBarTrailing) {
-                PreviewCardShareButton(size: pageFrame.size) {
+                PreviewCardShareMenu(size: pageFrame.size, menuColorScheme: appColorScheme) {
                     ZStack(alignment: .topLeading) {
                         backdrop
                         CountdownDetailFace(
@@ -162,17 +192,12 @@ struct CountdownItemDetailView: View {
                     }
                 } label: {
                     Label("Share", systemImage: "square.and.arrow.up")
+                        .foregroundStyle(pageDark ? Color.white : Color.black)
                 }
                 .tint(.primary)
             }
             .pixelHidesGlass()
-            // Works from the Countdown tab and from a home widget (pushed on the Reminders stack); on the
-            // home grid already, HomeView ignores the duplicate.
-            AppToolbarItemGroup(placement: .topBarTrailing) {
-                CountdownAddToHomeButton(itemId: item.id, eventId: homeWidgetEventId)
-                    .tint(.primary)
-            }
-            .pixelHidesGlass()
+            // "Add to Home" was removed from the detail toolbar (Android); it stays in the list's long-press menu.
             #if compiler(>=6.2)
             if #available(iOS 26.0, *) {
                 ToolbarSpacer(.fixed, placement: .topBarTrailing)
@@ -240,6 +265,93 @@ struct PreviewCardShareButton<Card: View, Label: View>: View {
         } label: { label() }
         .disabled(size.width <= 0 || size.height <= 0)
         .activityShare(isPresented: $showingShare) { image.map { [$0] } ?? [] }
+    }
+}
+
+/// Share menu for a countdown card (Android detail share menu): Save to Photos, or Share Image. The image is the
+/// card exactly as shown in the preview. The menu itself follows the app's light / dark appearance.
+struct PreviewCardShareMenu<Card: View, Label: View>: View {
+    let size: CGSize
+    let menuColorScheme: ColorScheme
+    @ViewBuilder let card: () -> Card
+    @ViewBuilder let label: () -> Label
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.locale) private var locale
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.layoutDirection) private var layoutDirection
+    @State private var image: UIImage?
+    @State private var showingShare = false
+    @State private var saveFailed = false
+
+    var body: some View {
+        Menu {
+            Button {
+                guard let rendered = render() else { return }
+                PhotoLibrarySaver.save(rendered) { ok in
+                    if ok {
+                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                        UIAccessibility.post(notification: .announcement, argument: String(localized: "CountdownShare.saved"))
+                    } else {
+                        saveFailed = true
+                    }
+                }
+            } label: {
+                SwiftUI.Label("CountdownShare.saveToPhotos", systemImage: "square.and.arrow.down")
+            }
+            Button {
+                guard let rendered = render() else { return }
+                image = rendered
+                showingShare = true
+            } label: {
+                SwiftUI.Label("CountdownShare.shareImage", systemImage: "square.and.arrow.up")
+            }
+        } label: {
+            label()
+        }
+        .environment(\.colorScheme, menuColorScheme)
+        .disabled(size.width <= 0 || size.height <= 0)
+        .activityShare(isPresented: $showingShare) { image.map { [$0] } ?? [] }
+        .alert("CountdownShare.saveFailed", isPresented: $saveFailed) {
+            Button("OK", role: .cancel) {}
+        }
+    }
+
+    private func render() -> UIImage? {
+        guard size.width > 0, size.height > 0 else { return nil }
+        let renderer = ImageRenderer(content: card()
+            .frame(width: size.width, height: size.height)
+            .environment(\.locale, locale)
+            .environment(\.colorScheme, colorScheme)
+            .environment(\.dynamicTypeSize, dynamicTypeSize)
+            .environment(\.layoutDirection, layoutDirection))
+        renderer.scale = displayScale
+        return renderer.uiImage
+    }
+}
+
+/// UIImageWriteToSavedPhotosAlbum needs an Objective-C target for its completion callback.
+private final class PhotoLibrarySaver: NSObject {
+    private let completion: (Bool) -> Void
+    private static var pending: Set<PhotoLibrarySaver> = []
+
+    private init(_ completion: @escaping (Bool) -> Void) {
+        self.completion = completion
+    }
+
+    @MainActor
+    static func save(_ image: UIImage, completion: @escaping (Bool) -> Void) {
+        let saver = PhotoLibrarySaver(completion)
+        pending.insert(saver)
+        UIImageWriteToSavedPhotosAlbum(image, saver, #selector(saved(_:didFinishSavingWithError:contextInfo:)), nil)
+    }
+
+    @objc private func saved(_ image: UIImage, didFinishSavingWithError error: Error?, contextInfo: UnsafeRawPointer?) {
+        let ok = error == nil
+        DispatchQueue.main.async {
+            self.completion(ok)
+            PhotoLibrarySaver.pending.remove(self)
+        }
     }
 }
 

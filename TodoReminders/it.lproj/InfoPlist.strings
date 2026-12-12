@@ -8,3 +8,4 @@
 "NSRemindersUsageDescription" = "Mostra i tuoi elenchi di Promemoria Apple in Chrono e salva le modifiche apportate.";
 "NSCalendarsFullAccessUsageDescription" = "Mostra i tuoi eventi di Calendario Apple in Chrono e salva le modifiche apportate.";
 "NSCalendarsWriteOnlyAccessUsageDescription" = "Aggiungi gli eventi da Chrono a Calendario Apple.";
+"NSPhotoLibraryAddUsageDescription" = "Salva le immagini dei conti alla rovescia nella libreria Foto.";

@@ -299,6 +299,7 @@
 				INFOPLIST_FILE = "TodoReminders-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Chrono;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Take photos to attach to your reminders.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Save countdown images to your photo library.";
 				INFOPLIST_KEY_NSContactsUsageDescription = "Import birthdays from your contacts into Chrono.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Trigger location-based reminder alerts when you arrive at or leave a place.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Chrono uses your local network to sync with your other devices nearby and to connect to calendar subscription and sync servers you choose.";
@@ -341,6 +342,7 @@
 				INFOPLIST_FILE = "TodoReminders-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Chrono;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Take photos to attach to your reminders.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Save countdown images to your photo library.";
 				INFOPLIST_KEY_NSContactsUsageDescription = "Import birthdays from your contacts into Chrono.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Trigger location-based reminder alerts when you arrive at or leave a place.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Chrono uses your local network to sync with your other devices nearby and to connect to calendar subscription and sync servers you choose.";

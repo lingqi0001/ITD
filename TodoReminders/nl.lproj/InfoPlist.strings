@@ -8,3 +8,4 @@
 "NSRemindersUsageDescription" = "Toon je lijsten van Apple Herinneringen in Chrono en sla je wijzigingen erin op.";
 "NSCalendarsFullAccessUsageDescription" = "Toon je activiteiten van Apple Agenda in Chrono en sla je wijzigingen erin op.";
 "NSCalendarsWriteOnlyAccessUsageDescription" = "Voeg activiteiten vanuit Chrono toe aan Apple Agenda.";
+"NSPhotoLibraryAddUsageDescription" = "Bewaar aftelafbeeldingen in je fotobibliotheek.";

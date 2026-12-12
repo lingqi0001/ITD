@@ -8,3 +8,4 @@
 "NSRemindersUsageDescription" = "Zeige deine Apple-Erinnerungslisten in Chrono an und sichere deine Änderungen wieder darin.";
 "NSCalendarsFullAccessUsageDescription" = "Zeige deine Ereignisse aus Apple Kalender in Chrono an und sichere deine Änderungen wieder darin.";
 "NSCalendarsWriteOnlyAccessUsageDescription" = "Ereignisse aus Chrono zu Apple Kalender hinzufügen.";
+"NSPhotoLibraryAddUsageDescription" = "Countdown-Bilder in deiner Fotomediathek sichern.";

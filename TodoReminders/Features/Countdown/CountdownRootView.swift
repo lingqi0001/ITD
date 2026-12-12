@@ -334,38 +334,50 @@ struct CountdownRootView: View {
     private func journalList(_ s: Sections) -> some View {
         let dark = colorScheme == .dark
         let pinnedEntries = s.pinned.map(GridCell.own) + s.pinnedImported.map(GridCell.imported)
-        let active = (pinnedEntries + s.upcoming.map(GridCell.own)).filter { !$0.item.isEnded(now: now) }
-        let upcoming = active.filter { $0.item.pinned } +
-            active.filter { !$0.item.pinned }.sorted { journalSortKey($0.item, now: now) < journalSortKey($1.item, now: now) }
-        let importedNotes = s.imported.map(GridCell.imported).sorted { journalSortKey($0.item, now: now) < journalSortKey($1.item, now: now) }
-        let past = pinnedEntries.filter { $0.item.isEnded(now: now) } + s.ended.map(GridCell.own)
+        // Posters on top: pinned / added countdowns live only there; today's / the nearest one also stays below.
+        let posterSet = journalPosters(
+            pinnedEntries + s.upcoming.map(GridCell.own) + s.imported.map(GridCell.imported) + s.ended.map(GridCell.own),
+            item: { $0.item },
+            now: now
+        )
+        let notPosterOnly = { (e: GridCell) in !posterSet.posterOnly.contains(e.item.id) }
+        let upcoming = s.upcoming.map(GridCell.own)
+            .filter { !$0.item.isEnded(now: now) && notPosterOnly($0) }
+            .sorted { journalSortKey($0.item, now: now) < journalSortKey($1.item, now: now) }
+        let importedNotes = s.imported.map(GridCell.imported).filter(notPosterOnly)
+            .sorted { journalSortKey($0.item, now: now) < journalSortKey($1.item, now: now) }
+        let past = s.ended.map(GridCell.own).filter(notPosterOnly)
+        let posterIds = Set(posterSet.entries.map(\.item.id))
 
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                if !s.isEmpty {
-                    let greetingItems = (upcoming + importedNotes.filter { !$0.item.isEnded(now: now) })
-                        .map(\.item)
-                        .sorted { journalSortKey($0, now: now) < journalSortKey($1, now: now) }
-                    CountdownJournalGreeting(upcoming: greetingItems, now: now)
+                if !posterSet.entries.isEmpty {
+                    JournalPosterCarousel(
+                        items: posterSet.entries.map(\.item),
+                        now: now,
+                        pageWidth: width,
+                        columns: columns,
+                        inkColor: dark ? .white : .black,
+                        zoom: journalZoom,
+                        onOpen: { item in
+                            guard let entry = posterSet.entries.first(where: { $0.item.id == item.id }) else { return }
+                            openJournal(entry, slot: 0, fromPoster: true)
+                        },
+                        menu: { item in
+                            if let entry = posterSet.entries.first(where: { $0.item.id == item.id }) {
+                                posterMenu(entry)
+                            }
+                        }
+                    )
                 }
-                ForEach(Array(upcoming.enumerated()), id: \.element.id) { index, entry in
-                    let previous: CountdownItem? = (index > 0 && !upcoming[index - 1].item.pinned && !entry.item.pinned)
-                        ? upcoming[index - 1].item
-                        : nil
-                    journalRow(entry, index: index, previous: previous)
-                }
+                journalNotes(upcoming, indexBase: 0, posterIds: posterIds, chained: true)
                 if !importedNotes.isEmpty {
                     CountdownJournalSectionTitle(title: "From Calendar & Reminders")
-                    ForEach(Array(importedNotes.enumerated()), id: \.element.id) { index, entry in
-                        let previous = index > 0 ? importedNotes[index - 1].item : nil
-                        journalRow(entry, index: index, previous: previous)
-                    }
+                    journalNotes(importedNotes, indexBase: 0, posterIds: posterIds, chained: true)
                 }
                 if !past.isEmpty {
                     CountdownJournalSectionTitle(title: "Looking Back")
-                    ForEach(Array(past.enumerated()), id: \.element.id) { index, entry in
-                        journalRow(entry, index: index + 2, previous: nil)
-                    }
+                    journalNotes(past, indexBase: 2, posterIds: posterIds, chained: false)
                 }
                 // Let the bottommost note scroll completely clear of the floating "+" button.
                 Color.clear.frame(height: 150)
@@ -398,8 +410,84 @@ struct CountdownRootView: View {
         .safeAreaPadding(.bottom, searchPresented ? 72 : 0)
     }
 
+    /// One journal section: a single column of notes, or on wide screens rows of `columns` notes, tops aligned.
     @ViewBuilder
-    private func journalRow(_ entry: GridCell, index: Int, previous: CountdownItem?) -> some View {
+    private func journalNotes(_ list: [GridCell], indexBase: Int, posterIds: Set<String>, chained: Bool) -> some View {
+        if columns > 1 {
+            let rows = (list.count + columns - 1) / columns
+            ForEach(0..<rows, id: \.self) { r in
+                HStack(alignment: .top, spacing: 16) {
+                    ForEach(0..<columns, id: \.self) { c in
+                        let i = r * columns + c
+                        Group {
+                            if i < list.count {
+                                journalRow(list[i], index: i + indexBase, previous: nil, inPosters: posterIds.contains(list[i].item.id))
+                            } else {
+                                Color.clear.frame(height: 1)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                    }
+                }
+                .id(list[r * columns].id)
+            }
+        } else {
+            ForEach(Array(list.enumerated()), id: \.element.id) { index, entry in
+                let previous: CountdownItem? = (chained && index > 0) ? list[index - 1].item : nil
+                journalRow(entry, index: index + indexBase, previous: previous, inPosters: posterIds.contains(entry.item.id))
+            }
+        }
+    }
+
+    private func openJournal(_ entry: GridCell, slot: Int, fromPoster: Bool) {
+        let item = entry.item
+        let cover = CountdownCoverStore.cachedImage(for: item.imagePath, maxPixel: 300)
+            ?? CountdownCoverStore.image(for: item.imagePath, maxPixel: 300)
+        switch entry {
+        case .own(let ownItem):
+            journalZoom.open(route: .own(ownItem.id), item: ownItem, slot: slot, now: now, cover: cover, fromPoster: fromPoster)
+        case .imported(let imp):
+            journalZoom.open(route: .imported(imp.id), item: imp.item, slot: slot, now: now, cover: cover,
+                             importedSource: imp.source, fromPoster: fromPoster)
+        }
+    }
+
+    /// Long-press menu of a carousel poster: pin, edit, and "Remove from Posters" (which also unpins).
+    @ViewBuilder
+    private func posterMenu(_ entry: GridCell) -> some View {
+        let item = entry.item
+        switch entry {
+        case .own(let ownItem):
+            Button { store.togglePin(id: ownItem.id) } label: {
+                Label(ownItem.pinned ? "Unpin" : "Pin", systemImage: ownItem.pinned ? "pin.slash" : "pin")
+            }
+            Button { editorTarget = CountdownEditorTarget(item: ownItem) } label: {
+                Label("Edit", systemImage: "pencil")
+            }
+        case .imported(let imp):
+            Button { store.toggleImportedPin(id: imp.id) } label: {
+                Label(imp.item.pinned ? "Unpin" : "Pin", systemImage: imp.item.pinned ? "pin.slash" : "pin")
+            }
+        }
+        Button {
+            JournalPosterStore.shared.remove(item.id)
+            if item.pinned {
+                switch entry {
+                case .own(let ownItem): store.togglePin(id: ownItem.id)
+                case .imported(let imp): store.toggleImportedPin(id: imp.id)
+                }
+            }
+        } label: {
+            Label("Editorial.posterRemove", systemImage: "photo.slash")
+        }
+        if case .own(let ownItem) = entry {
+            AppMenuDivider()
+            ContextMenuDeleteButton { pendingDelete = ownItem }
+        }
+    }
+
+    @ViewBuilder
+    private func journalRow(_ entry: GridCell, index: Int, previous: CountdownItem?, inPosters: Bool) -> some View {
         let item = entry.item
         let hidden = store.isHidden(item.id)
         let spaceAbove = journalSpaceAbove(previous: previous, item: item, now: now)
@@ -411,22 +499,13 @@ struct CountdownRootView: View {
             hidden: hidden,
             zoom: journalZoom,
             focusedJournalNoteId: $focusedJournalNoteId,
-            onOpen: {
-                let cover = CountdownCoverStore.cachedImage(for: item.imagePath, maxPixel: 300)
-                    ?? CountdownCoverStore.image(for: item.imagePath, maxPixel: 300)
-                switch entry {
-                case .own(let ownItem):
-                    journalZoom.open(route: .own(ownItem.id), item: ownItem, slot: index, now: now, cover: cover)
-                case .imported(let imp):
-                    journalZoom.open(route: .imported(imp.id), item: imp.item, slot: index, now: now, cover: cover, importedSource: imp.source)
-                }
-            },
+            onOpen: { openJournal(entry, slot: index, fromPoster: false) },
             menu: {
                 switch entry {
                 case .own(let ownItem):
-                    ownMenu(ownItem, hidden: hidden)
+                    ownMenu(ownItem, hidden: hidden, poster: inPosters ? .remove : .add)
                 case .imported(let imp):
-                    importedMenu(imp, hidden: hidden)
+                    importedMenu(imp, hidden: hidden, poster: inPosters ? .remove : .add)
                 }
             }
         )
@@ -1023,11 +1102,31 @@ struct CountdownRootView: View {
         )
     }
 
+    private enum PosterMenuAction { case add, remove }
+
+    /// Journal notes: "Add to Posters" makes the countdown poster-only; "Remove from Posters" hides an automatic one.
     @ViewBuilder
-    private func ownMenu(_ item: CountdownItem, hidden: Bool) -> some View {
+    private func posterMenuButton(id: String, _ action: PosterMenuAction?) -> some View {
+        switch action {
+        case .add:
+            Button { JournalPosterStore.shared.add(id) } label: {
+                Label("Editorial.posterAdd", systemImage: "photo.badge.plus")
+            }
+        case .remove:
+            Button { JournalPosterStore.shared.remove(id) } label: {
+                Label("Editorial.posterRemove", systemImage: "photo.slash")
+            }
+        case nil:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private func ownMenu(_ item: CountdownItem, hidden: Bool, poster: PosterMenuAction? = nil) -> some View {
         Button { store.togglePin(id: item.id) } label: {
             Label(item.pinned ? "Unpin" : "Pin", systemImage: item.pinned ? "pin.slash" : "pin")
         }
+        posterMenuButton(id: item.id, poster)
         Button { editorTarget = CountdownEditorTarget(item: item) } label: {
             Label("Edit", systemImage: "pencil")
         }
@@ -1043,10 +1142,11 @@ struct CountdownRootView: View {
     }
 
     @ViewBuilder
-    private func importedMenu(_ imp: CountdownImportedItem, hidden: Bool) -> some View {
+    private func importedMenu(_ imp: CountdownImportedItem, hidden: Bool, poster: PosterMenuAction? = nil) -> some View {
         Button { store.toggleImportedPin(id: imp.id) } label: {
             Label(imp.item.pinned ? "Unpin" : "Pin", systemImage: imp.item.pinned ? "pin.slash" : "pin")
         }
+        posterMenuButton(id: imp.id, poster)
         AppMenuShareLink(item: CountdownFormat.shareText(for: imp.item, now: now)) {
             Label("Share", systemImage: "square.and.arrow.up")
         }

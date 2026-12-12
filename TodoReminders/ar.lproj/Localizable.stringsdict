@@ -99,6 +99,234 @@
 			<string>%1$lld مرحلة</string>
 		</dict>
 	</dict>
+	<key>CountdownFace.daysAgo %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>منذ %1$lld يوم</string>
+			<key>one</key>
+			<string>منذ %1$lld يوم</string>
+			<key>two</key>
+			<string>منذ %1$lld يومين</string>
+			<key>few</key>
+			<string>منذ %1$lld أيام</string>
+			<key>many</key>
+			<string>منذ %1$lld يوماً</string>
+			<key>other</key>
+			<string>منذ %1$lld يوم</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.daysLeft %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>باقي %1$lld يوم</string>
+			<key>one</key>
+			<string>باقي %1$lld يوم</string>
+			<key>two</key>
+			<string>باقي %1$lld يومين</string>
+			<key>few</key>
+			<string>باقي %1$lld أيام</string>
+			<key>many</key>
+			<string>باقي %1$lld يوماً</string>
+			<key>other</key>
+			<string>باقي %1$lld يوم</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.postcardFuture %@ %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%2$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>باقي %2$lld يوم على %1$@</string>
+			<key>one</key>
+			<string>باقي %2$lld يوم على %1$@</string>
+			<key>two</key>
+			<string>باقي %2$lld يومين على %1$@</string>
+			<key>few</key>
+			<string>باقي %2$lld أيام على %1$@</string>
+			<key>many</key>
+			<string>باقي %2$lld يوماً على %1$@</string>
+			<key>other</key>
+			<string>باقي %2$lld يوم على %1$@</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.progressBehind %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>يوم مضى</string>
+			<key>one</key>
+			<string>يوم مضى</string>
+			<key>two</key>
+			<string>يومان مضيا</string>
+			<key>few</key>
+			<string>أيام مضت</string>
+			<key>many</key>
+			<string>يومًا مضى</string>
+			<key>other</key>
+			<string>يوم مضى</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.progressStory %@ %@ %lld %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%4$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>من %1$@ إلى %2$@
+%4$lld من %3$lld يوم مضى</string>
+			<key>one</key>
+			<string>من %1$@ إلى %2$@
+%4$lld من %3$lld يوم مضى</string>
+			<key>two</key>
+			<string>من %1$@ إلى %2$@
+%4$lld من %3$lld يومين مضت</string>
+			<key>few</key>
+			<string>من %1$@ إلى %2$@
+%4$lld من %3$lld أيام مضت</string>
+			<key>many</key>
+			<string>من %1$@ إلى %2$@
+%4$lld من %3$lld يوماً مضت</string>
+			<key>other</key>
+			<string>من %1$@ إلى %2$@
+%4$lld من %3$lld يوم مضى</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.progressUntil %@ %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%2$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>من اليوم حتى %1$@
+بقي %2$lld يوم</string>
+			<key>one</key>
+			<string>من اليوم حتى %1$@
+بقي %2$lld يوم</string>
+			<key>two</key>
+			<string>من اليوم حتى %1$@
+بقي %2$lld يوم</string>
+			<key>few</key>
+			<string>من اليوم حتى %1$@
+بقي %2$lld يوم</string>
+			<key>many</key>
+			<string>من اليوم حتى %1$@
+بقي %2$lld يوم</string>
+			<key>other</key>
+			<string>من اليوم حتى %1$@
+بقي %2$lld يوم</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.sentenceFuture %@ %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%2$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>باقي %2$lld يوم على %1$@</string>
+			<key>one</key>
+			<string>باقي %2$lld يوم على %1$@</string>
+			<key>two</key>
+			<string>باقي %2$lld يومين على %1$@</string>
+			<key>few</key>
+			<string>باقي %2$lld أيام على %1$@</string>
+			<key>many</key>
+			<string>باقي %2$lld يوماً على %1$@</string>
+			<key>other</key>
+			<string>باقي %2$lld يوم على %1$@</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.sentencePast %@ %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%2$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>%1$@ كان منذ %2$lld يوم</string>
+			<key>one</key>
+			<string>%1$@ كان منذ %2$lld يوم</string>
+			<key>two</key>
+			<string>%1$@ كان منذ %2$lld يومين</string>
+			<key>few</key>
+			<string>%1$@ كان منذ %2$lld أيام</string>
+			<key>many</key>
+			<string>%1$@ كان منذ %2$lld يوماً</string>
+			<key>other</key>
+			<string>%1$@ كان منذ %2$lld يوم</string>
+		</dict>
+	</dict>
+	<key>CountdownFace.unitAgo %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>يوم مضى</string>
+			<key>one</key>
+			<string>يوم مضى</string>
+			<key>two</key>
+			<string>يومان مضيا</string>
+			<key>few</key>
+			<string>أيام مضت</string>
+			<key>many</key>
+			<string>يومًا مضى</string>
+			<key>other</key>
+			<string>يوم مضى</string>
+		</dict>
+	</dict>
 	<key>CountdownJournal.future %lld %@</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -110,23 +338,17 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>zero</key>
-			<string>بعد %1$lld يوم،
-%2$@.</string>
+			<string>باقي %1$lld يوم على %2$@</string>
 			<key>one</key>
-			<string>بعد %1$lld يوم،
-%2$@.</string>
+			<string>باقي %1$lld يوم على %2$@</string>
 			<key>two</key>
-			<string>بعد %1$lld يوم،
-%2$@.</string>
+			<string>باقي %1$lld يومين على %2$@</string>
 			<key>few</key>
-			<string>بعد %1$lld يوم،
-%2$@.</string>
+			<string>باقي %1$lld أيام على %2$@</string>
 			<key>many</key>
-			<string>بعد %1$lld يوم،
-%2$@.</string>
+			<string>باقي %1$lld يوماً على %2$@</string>
 			<key>other</key>
-			<string>بعد %1$lld يوم،
-%2$@.</string>
+			<string>باقي %1$lld يوم على %2$@</string>
 		</dict>
 	</dict>
 	<key>CountdownJournal.greeting %lld</key>
@@ -170,23 +392,49 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>zero</key>
-			<string>%2$@،
-منذ %1$lld يوم.</string>
+			<string>%2$@ كان منذ %1$lld يوم</string>
 			<key>one</key>
-			<string>%2$@،
-منذ %1$lld يوم.</string>
+			<string>%2$@ كان منذ %1$lld يوم</string>
 			<key>two</key>
-			<string>%2$@،
-منذ %1$lld يوم.</string>
+			<string>%2$@ كان منذ %1$lld يومين</string>
 			<key>few</key>
-			<string>%2$@،
-منذ %1$lld يوم.</string>
+			<string>%2$@ كان منذ %1$lld أيام</string>
 			<key>many</key>
-			<string>%2$@،
-منذ %1$lld يوم.</string>
+			<string>%2$@ كان منذ %1$lld يوماً</string>
 			<key>other</key>
-			<string>%2$@،
-منذ %1$lld يوم.</string>
+			<string>%2$@ كان منذ %1$lld يوم</string>
+		</dict>
+	</dict>
+	<key>Editorial.unitAgo %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>يوم مضى</string>
+			<key>other</key>
+			<string>أيام مضت</string>
+		</dict>
+	</dict>
+	<key>Editorial.unitLeft %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>يوم متبقٍ</string>
+			<key>other</key>
+			<string>أيام متبقية</string>
 		</dict>
 	</dict>
 </dict>

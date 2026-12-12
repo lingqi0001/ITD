@@ -249,20 +249,53 @@ struct CountdownDetailFace: View {
     var body: some View {
         if style == .cover {
             CountdownDetailCard(item: item, now: now, cover: cover)
+        } else if style == .editorial {
+            EditorialPosterFace(item: item, data: data, photo: cover)
         } else {
             CountdownStyleFace(style: style, data: data, palette: palette, photo: cover)
         }
     }
 }
 
+private struct CountdownPreviewGlowHiddenKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Set while the detail card flies from a magazine poster: the halo then follows the morphing card instead.
+    var countdownPreviewGlowHidden: Bool {
+        get { self[CountdownPreviewGlowHiddenKey.self] }
+        set { self[CountdownPreviewGlowHiddenKey.self] = newValue }
+    }
+}
+
+/// The card outline with the ticket's two punched notches (CountdownTicketGeometry: r = 14 × clamp(w / 270, 0.8, 1.4)
+/// at 66% height, as on Android), so the glow and shadow follow the notched outline instead of filling the holes.
+struct CountdownTicketCardShape: Shape {
+    var cornerRadius: CGFloat = 30
+
+    func path(in rect: CGRect) -> Path {
+        let base = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).path(in: rect)
+        let r = CountdownTicketGeometry.notchRadius(width: rect.width)
+        let y = rect.minY + rect.height * CountdownTicketGeometry.perforationAt
+        var holes = Path()
+        holes.addEllipse(in: CGRect(x: rect.minX - r, y: y - r, width: r * 2, height: r * 2))
+        holes.addEllipse(in: CGRect(x: rect.maxX - r, y: y - r, width: r * 2, height: r * 2))
+        return base.subtracting(holes)
+    }
+}
+
 struct CountdownPreviewFrame: ViewModifier {
     let position: CGFloat
     let appearance: CountdownPreviewAppearance
+    @Environment(\.countdownPreviewGlowHidden) private var glowHidden
 
     func body(content: Content) -> some View {
         let styles = CountdownPreviewStyle.allCases
         let printPage = styles.firstIndex(of: .polaroid) ?? 0
+        let ticketPage = styles.firstIndex(of: .ticket) ?? 0
         let shape = RoundedRectangle(cornerRadius: 30 - 20 * pageWeight(printPage), style: .continuous)
+        let ticketness = pageWeight(ticketPage)
         let coverWeight = pageWeight(0)
         let photoWeight = appearance.photoRim == nil ? 0 : (styles.indices
             .filter { [.sentence, .grid, .flip].contains(styles[$0]) }
@@ -272,11 +305,15 @@ struct CountdownPreviewFrame: ViewModifier {
         content
             .clipShape(shape)
             .background {
-                shape.fill(.black)
-                    .shadow(color: appearance.glow, radius: 30)
-                    .overlay { shape.fill(.black).blendMode(.destinationOut) }
-                    .compositingGroup()
-                    .allowsHitTesting(false)
+                Group {
+                    if ticketness > 0.5 {
+                        glow(CountdownTicketCardShape(cornerRadius: 30))
+                    } else {
+                        glow(shape)
+                    }
+                }
+                .opacity(glowHidden ? 0 : 1)
+                .allowsHitTesting(false)
             }
             .overlay {
                 shape.strokeBorder(
@@ -293,6 +330,13 @@ struct CountdownPreviewFrame: ViewModifier {
                 .opacity(max(coverWeight, photoWeight))
                 .allowsHitTesting(false)
             }
+    }
+
+    private func glow<S: Shape>(_ shape: S) -> some View {
+        shape.fill(.black)
+            .shadow(color: appearance.glow, radius: 30)
+            .overlay { shape.fill(.black).blendMode(.destinationOut) }
+            .compositingGroup()
     }
 
     private func pageWeight(_ page: Int) -> CGFloat {

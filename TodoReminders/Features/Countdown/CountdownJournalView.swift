@@ -289,13 +289,29 @@ struct CountdownJournalNote: View {
         dark: Bool
     ) -> Text {
         let titleMarker = "\u{0002}"
+        let langId = locale.language.languageCode?.identifier
+        let useRelativeDayPhrase = langId == "zh" || langId == "ja" || langId == "ko"
+        let isRelativeTomorrowOrDayAfter = useRelativeDayPhrase && !data.isToday && !data.ended && (data.days == 1 || data.days == 2)
         let pattern: String = {
             if data.target == nil {
                 return titleMarker
-            } else if data.isToday {
+            } else if data.isToday || data.days == 0 {
                 return String(localized: "CountdownJournal.today \(titleMarker)")
             } else if data.ended || data.days < 0 {
-                return String(localized: "CountdownJournal.past \(count) \(titleMarker)")
+                // "First met was" / "2 days ago": break before the count when the title leads, never "was 2" on
+                // one line (Android CountdownJournal.kt).
+                var p = String(localized: "CountdownJournal.past \(count) \(titleMarker)")
+                if let t = p.range(of: titleMarker),
+                   let n = p.range(of: #"\p{Nd}+"#, options: .regularExpression),
+                   t.lowerBound < n.lowerBound, n.lowerBound > p.startIndex {
+                    let space = p.index(before: n.lowerBound)
+                    if p[space] == " " { p.replaceSubrange(space..<n.lowerBound, with: "\n") }
+                }
+                return p
+            } else if useRelativeDayPhrase && count == 1 {
+                return String(localized: "CountdownFace.sentenceTomorrow \(titleMarker)")
+            } else if useRelativeDayPhrase && count == 2 {
+                return String(localized: "CountdownFace.sentenceDayAfter \(titleMarker)")
             } else {
                 return String(localized: "CountdownJournal.future \(count) \(titleMarker)")
             }
@@ -304,7 +320,7 @@ struct CountdownJournalNote: View {
         // Find the title marker and the localized number run before substituting the title text,
         // so digits inside `item.title` can never collide with `count`.
         let titleRange = pattern.range(of: titleMarker)
-        let numberRange: Range<String.Index>? = (data.target != nil && !data.isToday)
+        let numberRange: Range<String.Index>? = (data.target != nil && !data.isToday && data.days != 0 && !isRelativeTomorrowOrDayAfter)
             ? pattern.range(of: #"\p{Nd}+"#, options: .regularExpression)
             : nil
 
@@ -345,7 +361,7 @@ struct CountdownJournalNote: View {
             result = result + Text(Image(uiImage: chipImage).renderingMode(.original)).baselineOffset(-5.5)
         }
 
-        for part in parts {
+        for (idx, part) in parts.enumerated() {
             switch part {
             case .plain(let s):
                 result = result + Text(s)
@@ -357,9 +373,26 @@ struct CountdownJournalNote: View {
                     .tracking(-0.68)
                     .foregroundColor(tone.number)
             case .title:
+                let isZh = langId == "zh"
+                let prevChar: Character? = idx > 0 ? {
+                    if case .plain(let s) = parts[idx - 1] { return s.last }
+                    return nil
+                }() : nil
+                let nextChar: Character? = idx + 1 < parts.count ? {
+                    if case .plain(let s) = parts[idx + 1] { return s.first }
+                    return nil
+                }() : nil
+                let lead = (isZh && needsZhBoundarySpace(prevChar, item.title.first)) ? " " : ""
+                let trail = (isZh && needsZhBoundarySpace(item.title.last, nextChar)) ? " " : ""
+                if !lead.isEmpty {
+                    result = result + Text(lead).font(.system(size: 17, weight: .medium)).foregroundColor(ink)
+                }
                 result = result + Text(item.title)
                     .font(.system(size: 17, weight: .bold))
                     .foregroundColor(ink)
+                if !trail.isEmpty {
+                    result = result + Text(trail).font(.system(size: 17, weight: .medium)).foregroundColor(ink)
+                }
             }
         }
         return result

@@ -8,3 +8,4 @@
 "NSRemindersUsageDescription" = "عرض قوائم تذكيرات Apple في Chrono وحفظ التغييرات التي تجريها فيها.";
 "NSCalendarsFullAccessUsageDescription" = "عرض أحداث تقويم Apple في Chrono وحفظ التغييرات التي تجريها فيها.";
 "NSCalendarsWriteOnlyAccessUsageDescription" = "إضافة الأحداث من Chrono إلى تقويم Apple.";
+"NSPhotoLibraryAddUsageDescription" = "احفظ صور العد التنازلي في مكتبة الصور.";

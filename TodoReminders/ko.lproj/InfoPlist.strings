@@ -8,3 +8,4 @@
 "NSRemindersUsageDescription" = "Chrono에 Apple 리마인더 목록을 표시하고 변경한 내용을 다시 저장합니다.";
 "NSCalendarsFullAccessUsageDescription" = "Chrono에 Apple 캘린더 일정을 표시하고 변경한 내용을 다시 저장합니다.";
 "NSCalendarsWriteOnlyAccessUsageDescription" = "Chrono의 일정을 Apple 캘린더에 추가합니다.";
+"NSPhotoLibraryAddUsageDescription" = "카운트다운 이미지를 사진 보관함에 저장합니다.";

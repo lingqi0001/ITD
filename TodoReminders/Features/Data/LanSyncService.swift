@@ -700,7 +700,8 @@ final class LanSyncService: ObservableObject {
         // Both hellos offered images (older versions never do): exchange them after the data sync.
         if syncImages, (hello["media"] as? Bool) == true {
             statusText = String(format: String(localized: "Syncing images with %@…"), peerName)
-            try await LanMedia.run(connection, isClient: isClient, peerId: peerId, store: backup.reminders) { [weak self] in
+            try await LanMedia.run(connection, isClient: isClient, peerId: peerId, store: backup.reminders,
+                                     calendar: backup.calendar, countdowns: backup.countdown) { [weak self] in
                 self?.ignoreChangesUntil = Date().addingTimeInterval(2)
             }
         }

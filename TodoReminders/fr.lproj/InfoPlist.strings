@@ -8,3 +8,4 @@
 "NSRemindersUsageDescription" = "Affichez vos listes Rappels Apple dans Chrono et enregistrez-y les modifications que vous apportez.";
 "NSCalendarsFullAccessUsageDescription" = "Affichez vos événements Calendrier Apple dans Chrono et enregistrez-y les modifications que vous apportez.";
 "NSCalendarsWriteOnlyAccessUsageDescription" = "Ajoutez des événements de Chrono au Calendrier Apple.";
+"NSPhotoLibraryAddUsageDescription" = "Enregistrez les images de compte à rebours dans votre photothèque.";
